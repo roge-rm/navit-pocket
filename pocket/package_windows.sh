@@ -7,7 +7,9 @@ test -f "$kit/runtime/navit.exe"
 test -f "$kit/navit-update.exe"
 cmake -S . -B build/windows-maptool -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DSAMPLE_MAP=OFF -DBUILD_MAPTOOL=ON \
-  -DUSE_PLUGINS=OFF -DPROTOBUF_C_PROTOC_EXECUTABLE="$(cygpath -m /ucrt64/bin/protoc.exe)"
+  -DUSE_PLUGINS=OFF -Dgraphics/svg_debug=OFF -Dgraphics/win32=OFF \
+  -Dgui/internal=OFF -Dosd/core=OFF -Dbinding/win32=OFF -Dspeech/cmdline=OFF \
+  -Dvehicle/file=OFF -DPROTOBUF_C_PROTOC_EXECUTABLE="$(cygpath -m /ucrt64/bin/protoc.exe)"
 cmake --build build/windows-maptool --target maptool --parallel 4
 
 mkdir -p "$tools" "$kit/pocket" "$kit/licenses"
