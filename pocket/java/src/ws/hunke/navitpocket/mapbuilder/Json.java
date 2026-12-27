@@ -59,7 +59,7 @@ final class Json {
             text.append('{');
             for (var entry : map.entrySet()) {
                 quote(text, (String) entry.getKey());
-                text.append(':');
+                text.append(": ");
                 append(text, entry.getValue());
                 text.append(',');
             }

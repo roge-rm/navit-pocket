@@ -31,9 +31,19 @@ final class Smoke {
         same(map, internal.resolve("navit/maps/map.bin"));
         same(kit.resolve("runtime/navit.exe"), internal.resolve("navit/navit.exe"));
 
+        Path manifest = mapFolder.resolve("manifest.json");
+        String updaterFilename = "\"filename\": \"map.bin\"";
+        String mapManifest = Files.readString(manifest);
+        Files.writeString(manifest, mapManifest.replace(updaterFilename, "\"filename\":\"map.bin\""));
         exporter.exportUpdate(mapFolder, work.resolve("Update card.img"), true, 192);
         readImage(kit, work, "Update card.img", "::/navit-update/map.bin", "update-readback.bin");
         same(map, work.resolve("update-readback.bin"));
+        readImage(kit, work, "Update card.img", "::/navit-update/manifest.json", "update-manifest.json");
+        Path updateManifest = work.resolve("update-manifest.json");
+        if (!Files.readString(updateManifest).contains(updaterFilename)
+                || !Json.read(manifest).equals(Json.read(updateManifest))) {
+            throw new IOException("Update card manifest does not match the map or the Windows Mobile format");
+        }
 
         Path saved = Files.createDirectory(install.resolve("data")).resolve("destination.txt");
         Files.writeString(saved, "Saved destination\n");

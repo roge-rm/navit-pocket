@@ -108,6 +108,9 @@ final class InstallExport {
             Path stage = Files.createDirectory(work.resolve("update"));
             Path payload = Files.createDirectory(stage.resolve("navit-update"));
             copyMap(mapFolder, payload);
+            Path manifest = payload.resolve(MANIFEST);
+            // The Windows Mobile updater expects a space after the filename key.
+            Json.write(manifest, Json.read(manifest));
             CRC32 checksum = new CRC32();
             try (var data = new CheckedInputStream(Files.newInputStream(payload.resolve(MAP)), checksum)) {
                 data.transferTo(java.io.OutputStream.nullOutputStream());
