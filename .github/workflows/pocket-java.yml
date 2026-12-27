@@ -1,0 +1,156 @@
+name: Navit Pocket Java Map Builder
+
+on:
+  workflow_dispatch:
+    inputs:
+      runtime_tag:
+        description: Existing release tag containing the matching Windows Mobile runtime ZIP
+        required: true
+        type: string
+        default: v0.6.0-rc2
+      diagnostic:
+        description: Record failures in the summary without failing the run
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  builder:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x64
+          - runner: windows-2025
+            platform: windows-x64
+          - runner: macos-15
+            platform: macos-arm64
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUNTIME_TAG: ${{ inputs.runtime_tag }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download and verify the Windows Mobile runtime
+        id: runtime
+        continue-on-error: ${{ inputs.diagnostic }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash pocket/java/download_runtime.sh "$RUNTIME_TAG" build/java-download
+      - name: Install Linux build tools
+        id: linux
+        if: runner.os == 'Linux' && steps.runtime.outcome == 'success'
+        continue-on-error: ${{ inputs.diagnostic }}
+        run: |
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -q
+          sudo apt-get install -qy pkg-config ninja-build libglib2.0-dev libprotobuf-c-dev protobuf-c-compiler protobuf-compiler zlib1g-dev mtools patchelf
+      - name: Install macOS build tools
+        id: macos
+        if: runner.os == 'macOS' && steps.runtime.outcome == 'success'
+        continue-on-error: ${{ inputs.diagnostic }}
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install glib protobuf protobuf-c mtools ninja pkgconf
+      - name: Install Windows build tools
+        id: windows
+        if: runner.os == 'Windows' && steps.runtime.outcome == 'success'
+        continue-on-error: ${{ inputs.diagnostic }}
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            curl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-protobuf-c
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-mtools
+      - name: Stage Unix tools
+        id: unix_tools
+        if: steps.linux.outcome == 'success' || steps.macos.outcome == 'success'
+        continue-on-error: ${{ inputs.diagnostic }}
+        run: bash pocket/java/stage_unix_tools.sh build/java-download/kit build/java-maptool
+      - name: Stage Windows tools
+        id: windows_tools
+        if: steps.windows.outcome == 'success'
+        continue-on-error: ${{ inputs.diagnostic }}
+        shell: msys2 {0}
+        run: bash pocket/stage_windows_tools.sh build/java-download/kit build/java-maptool
+      - name: Package the app with its Java runtime
+        id: package
+        if: steps.unix_tools.outcome == 'success' || steps.windows_tools.outcome == 'success'
+        continue-on-error: ${{ inputs.diagnostic }}
+        run: bash pocket/java/package.sh build/java-download/kit 'build/Java package' "$RUNTIME_TAG"
+      - name: Smoke test and archive Unix app
+        id: unix_smoke
+        if: runner.os != 'Windows' && steps.package.outcome == 'success'
+        continue-on-error: ${{ inputs.diagnostic }}
+        run: |
+          name='Navit Pocket Map Builder'
+          mkdir -p 'build/Java smoke' build/java-artifacts
+          if [[ $RUNNER_OS == macOS ]]; then
+            app="$name.app"
+            launcher="$app/Contents/MacOS/$name"
+          else
+            app="$name"
+            launcher="$app/bin/$name"
+          fi
+          "build/Java package/$launcher" --smoke "$PWD/build/Java smoke"
+          artifact="navit-pocket-map-builder-${RUNTIME_TAG#v}-$PLATFORM.tar.gz"
+          tar -czf "build/java-artifacts/$artifact" -C 'build/Java package' "$app"
+          cd build/java-artifacts
+          openssl dgst -sha256 -r "$artifact" > "$artifact.sha256"
+      - name: Smoke test and archive Windows app
+        id: windows_smoke
+        if: runner.os == 'Windows' && steps.package.outcome == 'success'
+        continue-on-error: ${{ inputs.diagnostic }}
+        shell: pwsh
+        run: |
+          $name = 'Navit Pocket Map Builder'
+          $app = "build/Java package/$name"
+          $work = New-Item 'build/Java smoke' -ItemType Directory
+          $arguments = '--smoke "{0}"' -f $work.FullName
+          $process = Start-Process -Wait -PassThru -FilePath "$app/$name.exe" -ArgumentList $arguments
+          if ($process.ExitCode -ne 0) { throw "Windows smoke test failed ($($process.ExitCode))" }
+          New-Item build/java-artifacts -ItemType Directory
+          $artifact = "navit-pocket-map-builder-$($env:RUNTIME_TAG.Substring(1))-$env:PLATFORM.zip"
+          Compress-Archive -Path $app -DestinationPath "build/java-artifacts/$artifact"
+          $digest = (Get-FileHash "build/java-artifacts/$artifact" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $artifact" | Set-Content -Encoding ascii "build/java-artifacts/$artifact.sha256"
+      - uses: actions/upload-artifact@v6
+        if: steps.unix_smoke.outcome == 'success' || steps.windows_smoke.outcome == 'success'
+        with:
+          name: navit-pocket-java-map-builder-${{ matrix.platform }}
+          path: build/java-artifacts/*
+          if-no-files-found: error
+      - name: Report diagnostic result
+        if: always() && inputs.diagnostic
+        env:
+          RUNTIME: ${{ steps.runtime.outcome }}
+          BUILD: ${{ steps.unix_tools.outcome == 'skipped' && steps.windows_tools.outcome || steps.unix_tools.outcome }}
+          PACKAGE: ${{ steps.package.outcome }}
+          SMOKE: ${{ steps.unix_smoke.outcome == 'skipped' && steps.windows_smoke.outcome || steps.unix_smoke.outcome }}
+        run: |
+          printf '| Step | Result |\n| --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
+          printf '| Runtime | %s |\n| Native tools | %s |\n| App package | %s |\n| Smoke test and archive | %s |\n' \
+            "$RUNTIME" "$BUILD" "$PACKAGE" "$SMOKE" >> "$GITHUB_STEP_SUMMARY"

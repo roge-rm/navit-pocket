@@ -77,7 +77,7 @@ Choose **Menu**, **Settings**, **Tools**, **Quit** before changing the map or re
 
 Open **Map updates**, then **Refresh saved map**. Select the previous converted map folder. Its manifest supplies the region, profile and detail options. For a local extract, select the new PBF under **Map setup** and build it again.
 
-- **Run from SD.** Quit Navit, mount the card on the computer, then use **Update Run from SD**. Select the new map and the existing navit folder on the card.
+- **Run from SD.** Quit Navit, mount the card on the computer, then use **Update Run from SD**. Select the new map and the existing navit folder on the card. Update a card from one Map Builder window at a time.
 - **iPAQ File Store.** Use **Export update card**. Copy the export onto a spare card or write the update image to that card. Quit Navit and open `navit-update.exe` on the card in File Explorer.
 
 The update keeps favourites, History and settings in place. It retains the previous map while switching files. If a File Store update is interrupted, run the updater again before opening Navit.
@@ -94,6 +94,18 @@ cmake -S . -B build/host -G Ninja -DSAMPLE_MAP=OFF \
 cmake --build build/host --target maptool -j4
 python3 pocket/map_builder.py --maptool build/host/navit/maptool/maptool
 ```
+
+### Java Map Builder
+
+Build with JDK 21. Extract the Windows Mobile runtime ZIP into a kit folder. Add a `tools` folder containing the native `maptool`, `mformat` and `mcopy` for your computer, with any libraries they need. Use the `.exe` tools on Windows. The kit already has `runtime/` and `navit-update.exe`.
+
+Run this from the source directory to build an app with its own Java runtime.
+
+```sh
+bash pocket/java/package.sh build/java-kit build/java-app v0.6.0-rc2
+```
+
+Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
 
 ### Windows Mobile runtime
 
