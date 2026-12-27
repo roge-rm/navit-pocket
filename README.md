@@ -97,7 +97,7 @@ QT_QPA_PLATFORM=offscreen cmake --build build/ce --target navit_config_xml image
 python3 pocket/stage_runtime.py build/ce build/pocket-runtime
 ```
 
-The updater is at `build/ce/navit-update.exe`. Pass `--language fr` to `stage_runtime.py` for French or `--gps-port` followed by a port number for a different GPS COM port.
+In Map Builder, choose `build/pocket-runtime` as **Pocket runtime** when exporting an install. The updater is at `build/ce/navit-update.exe`. Pass `--language fr` to `stage_runtime.py` for French or `--gps-port` followed by a port number for a different GPS COM port.
 
 ## Licence and credits
 

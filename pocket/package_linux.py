@@ -112,7 +112,7 @@ def package(maptool: Path, runtime: Path, output: Path, version: str) -> None:
         (control / "control").write_text(
             f"Package: {PACKAGE}\nVersion: {version}\nArchitecture: amd64\n"
             "Maintainer: rmrf\nSection: utils\nPriority: optional\n"
-            "Depends: python3 (>= 3.10), python3-tk, mtools, libc6 (>= 2.38), "
+            "Depends: python3 (>= 3.10), python3-tk, mtools, ca-certificates, libc6 (>= 2.38), "
             "libglib2.0-0t64, liblzma5, libprotobuf-c1, zlib1g\n"
             "Description: Offline map builder for Navit Pocket\n"
             " Download a region or open an OpenStreetMap extract and prepare an SD\n"
