@@ -36,7 +36,7 @@ done
 printf '%s\n' "${owners[@]}" | sort -u | while IFS= read -r owner; do
   pacman -Q "$owner"
   while IFS= read -r path; do
-    dest="$kit/licenses/$owner/${path##*/}"
+    dest="$kit/licenses/$owner/${path#*/share/licenses/}"
     mkdir -p "$(dirname "$dest")"
     cp "$path" "$dest"
   done < <(pacman -Qlq "$owner" | awk '/\/share\/licenses\// && !/\/$/')
@@ -67,3 +67,9 @@ MSYS2 package versions and licences are in the licenses folder. The mtools
 source package is in sources. The MSYS2 package sources are available at:
 https://repo.msys2.org/mingw/sources/
 TEXT
+
+revision=$(git rev-parse HEAD)
+printf '\nWindows Map Builder source for this build:\nhttps://github.com/roge-rm/navit-pocket/archive/%s.tar.gz\n' \
+  "$revision" >> "$kit/README.txt"
+printf 'Windows Mobile runtime source:\nhttps://github.com/roge-rm/navit-pocket/tree/%s\n' \
+  "$RUNTIME_TAG" >> "$kit/README.txt"
