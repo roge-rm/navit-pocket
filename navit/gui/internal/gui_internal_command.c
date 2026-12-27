@@ -68,7 +68,20 @@ static int gui_internal_cmd_escape(struct gui_priv *this, char *function, struct
 }
 
 static int gui_internal_cmd2_about(struct gui_priv *this, char *function, struct attr **in, struct attr ***out) {
-    struct widget *menu, *wb, *w;
+    struct widget *menu, *wb;
+#ifdef HAVE_API_WIN32_CE
+    graphics_draw_mode(this->gra, draw_mode_begin);
+    menu = gui_internal_menu(this, _("About"));
+    wb = gui_internal_box_new(this, gravity_center | orientation_vertical | flags_expand | flags_fill);
+    wb->spy = 6;
+    gui_internal_widget_append(menu, wb);
+    gui_internal_widget_append(wb, gui_internal_image_new(this, image_new_s(this, "gui_about")));
+    gui_internal_widget_append(wb, gui_internal_label_new(this, "Navit Pocket " PACKAGE_VERSION));
+    gui_internal_widget_append(wb, gui_internal_label_new(this, "rmrf"));
+    gui_internal_widget_append(wb, gui_internal_label_new(this, _("Based on Navit")));
+    gui_internal_widget_append(wb, gui_internal_label_new(this, "www.navit-project.org"));
+#else
+    struct widget *w;
     char *text;
 
     graphics_draw_mode(this->gra, draw_mode_begin);
@@ -130,6 +143,7 @@ static int gui_internal_cmd2_about(struct gui_priv *this, char *function, struct
     gui_internal_widget_append(wb, w = gui_internal_label_new(this, text));
     w->flags = gravity_bottom_center | orientation_horizontal | flags_fill;
     g_free(text);
+#endif
 
     gui_internal_menu_render(this);
     graphics_draw_mode(this->gra, draw_mode_end);
@@ -194,6 +208,101 @@ static int gui_internal_cmd2_town(struct gui_priv *this, char *function, struct 
     gui_internal_search(this, _("Town"), "Town", 1);
     return 0;
 }
+
+#ifdef HAVE_API_WIN32_CE
+struct gps_picker {
+    int active, selected, saved;
+    struct widget *value, *status;
+};
+
+static void gps_picker_update(struct gui_priv *this, struct gps_picker *picker, int failed) {
+    char *value = g_strdup_printf("COM%d", picker->selected);
+    char *status;
+    if (failed)
+        status = g_strdup(_("Could not save GPS port"));
+    else if (picker->saved != picker->active)
+        status = g_strdup_printf(_("Restart Navit for COM%d"), picker->saved);
+    else
+        status = g_strdup_printf(_("Active port: COM%d"), picker->active);
+    gui_internal_widget_children_destroy(this, picker->value);
+    gui_internal_widget_children_destroy(this, picker->status);
+    gui_internal_widget_append(picker->value, gui_internal_label_new(this, value));
+    gui_internal_widget_append(picker->status, gui_internal_label_new(this, status));
+    g_free(value);
+    g_free(status);
+    gui_internal_menu_render(this);
+}
+
+static void gps_picker_click(struct gui_priv *this, struct widget *button, void *data) {
+    struct gps_picker *picker = data;
+    int failed = 0;
+    if (button->datai)
+        picker->selected = (picker->selected + button->datai + 100) % 100;
+    else if (vehicle_save_gps_port(picker->selected))
+        picker->saved = picker->selected;
+    else
+        failed = 1;
+    gps_picker_update(this, picker, failed);
+}
+
+static void gui_internal_gps_port(struct gui_priv *this) {
+    struct attr vehicle, source;
+    struct widget *menu = gui_internal_menu(this, _("GPS port"));
+    struct widget *box = gui_internal_box_new(this, gravity_center | orientation_vertical | flags_expand | flags_fill);
+    struct widget *row, *button;
+    int step;
+    struct gps_picker *picker = g_new0(struct gps_picker, 1);
+    box->data = picker;
+    box->data_free = g_free;
+    box->spy = 10;
+    gui_internal_widget_append(menu, box);
+    if (!navit_get_attr(this->nav, attr_vehicle, &vehicle, NULL)
+        || !vehicle_get_attr(vehicle.u.vehicle, attr_source, &source, NULL)
+        || (picker->active = vehicle_gps_port(source.u.str)) < 0) {
+        gui_internal_widget_append(box, gui_internal_label_new(this, _("No serial GPS")));
+        gui_internal_menu_render(this);
+        return;
+    }
+    picker->saved = vehicle_saved_gps_port();
+    if (picker->saved < 0)
+        picker->saved = picker->active;
+    picker->selected = picker->saved;
+
+    row = gui_internal_box_new(this, gravity_center | orientation_horizontal);
+    row->spx = 6;
+    gui_internal_widget_append(box, row);
+    for (step = -1; step <= 1; step++) {
+        if (!step) {
+            picker->value = gui_internal_box_new(this, gravity_center | orientation_horizontal);
+            picker->value->on_resize = NULL;
+            picker->value->w = 82;
+            gui_internal_widget_append(row, picker->value);
+            continue;
+        }
+        button = gui_internal_button_new_with_callback(
+            this, NULL, image_new_xs(this, step < 0 ? "gui_arrow_left" : "gui_arrow_right"),
+            gravity_center | orientation_horizontal, gps_picker_click, picker);
+        button->datai = step;
+        button->background = this->background2;
+        /* Keep the tap targets fixed when the parent repacks on rotation. */
+        button->on_resize = NULL;
+        button->w = button->h = 48;
+        gui_internal_widget_append(row, button);
+    }
+    button = gui_internal_button_new_with_callback(this, _("Save"), NULL, gravity_center | orientation_horizontal,
+                                                   gps_picker_click, picker);
+    button->background = this->background2;
+    button->on_resize = NULL;
+    button->w = 190;
+    button->h = 44;
+    gui_internal_widget_append(box, button);
+    picker->status = gui_internal_box_new(this, gravity_center | orientation_horizontal);
+    picker->status->on_resize = NULL;
+    picker->status->w = 220;
+    gui_internal_widget_append(box, picker->status);
+    gps_picker_update(this, picker, 0);
+}
+#endif
 
 static int gui_internal_cmd2_setting_vehicle(struct gui_priv *this, char *function, struct attr **in,
                                              struct attr ***out) {
@@ -1197,6 +1306,10 @@ static int gui_internal_cmd2(struct gui_priv *this, char *function, struct attr 
         gui_internal_cmd2_setting_maps(this, function, in, out);
     else if (!strcmp(function, "setting_rules"))
         gui_internal_cmd2_setting_rules(this, function, in, out);
+#ifdef HAVE_API_WIN32_CE
+    else if (!strcmp(function, "gps_port"))
+        gui_internal_gps_port(this);
+#endif
     else if (!strcmp(function, "setting_vehicle"))
         gui_internal_cmd2_setting_vehicle(this, function, in, out);
     else if (!strcmp(function, "town"))
@@ -1237,6 +1350,9 @@ static struct command_table commands[] = {
     {"setting_layout",       command_cast(gui_internal_cmd2)                 },
     {"setting_maps",         command_cast(gui_internal_cmd2)                 },
     {"setting_rules",        command_cast(gui_internal_cmd2)                 },
+#ifdef HAVE_API_WIN32_CE
+    {"gps_port",             command_cast(gui_internal_cmd2)                 },
+#endif
     {"setting_vehicle",      command_cast(gui_internal_cmd2)                 },
     {"town",                 command_cast(gui_internal_cmd2)                 },
     {"enter_coord",          command_cast(gui_internal_cmd2)                 },

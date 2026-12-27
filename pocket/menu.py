@@ -59,7 +59,10 @@ def transform(source: bytes) -> bytes:
                                    b'text_background="#101d25" flags_town="169" '
                                    b'flags_street="170" flags_house_number="168"')
     secondary = source[end:close]
-    for page, links in [(b"Actions", ACTIONS), (b"Settings", SETTINGS), (b"Tools", TOOLS)]:
+    vehicle = b"<img src='gui_vehicle' onclick='setting_vehicle()'><text>Vehicle</text></img>"
+    secondary = secondary.replace(vehicle, b"<img src='gui_position' onclick='gps_port()'><text>GPS port</text></img>")
+    tools = TOOLS + vehicle if b"gps_port()" in secondary else TOOLS
+    for page, links in [(b"Actions", ACTIONS), (b"Settings", SETTINGS), (b"Tools", tools)]:
         title = b"<a name='" + page + b"'><text>" + page + b"</text>"
         if secondary.count(title) != 1:
             raise ValueError("Missing menu " + page.decode())

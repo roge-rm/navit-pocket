@@ -129,7 +129,7 @@ def main() -> None:
     parser.add_argument("maptool", type=Path, help="maptool from the Linux amd64 CMake build")
     parser.add_argument("runtime", type=Path, help="Windows Mobile runtime ZIP")
     parser.add_argument("output", type=Path, help="new Debian package file")
-    parser.add_argument("--version", required=True, help="Debian version, for example 0.6.0~rc2-1")
+    parser.add_argument("--version", required=True, help="Debian version, for example 0.6.0-1")
     args = parser.parse_args()
     try:
         package(args.maptool.resolve(strict=True), args.runtime, args.output.absolute(), args.version)

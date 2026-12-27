@@ -52,6 +52,7 @@
 #include <glib.h>
 #include <math.h>  // IWYU pragma: keep for sqrt
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define NMEA_GPGGA_FMT "$GPGGA,%02d%02d%02d,%s%s,%c,%s%s,%c,1,08,2.5,%s,M,,,,0000*  \n"
@@ -98,6 +99,51 @@ static void vehicle_log_binfile(struct vehicle *this_, struct log *log);
 static int vehicle_add_log(struct vehicle *this_, struct log *log);
 static char *vehicle_synthesize_nmea(struct vehicle *this_);
 
+#ifdef HAVE_API_WIN32_CE
+/* Only serial GPS sources accept the per-installation override. */
+int vehicle_gps_port(const char *source) {
+    if (!source || strncmp(source, "wince:COM", 9))
+        return -1;
+    const char *digits = source + 9;
+    size_t count = strspn(digits, "0123456789");
+    if (!count || count > 2 || strcmp(digits + count, ":"))
+        return -1;
+    return atoi(digits);
+}
+
+static FILE *gps_port_file(int writing) {
+    char *dir = navit_get_user_data_directory(writing);
+    if (!dir)
+        return NULL;
+    char *path = g_strjoin(NULL, dir, "/gps-port.txt", NULL);
+    FILE *file = fopen(path, writing ? "wb" : "rb");
+    g_free(path);
+    return file;
+}
+
+int vehicle_saved_gps_port(void) {
+    char buf[3];
+    FILE *file = gps_port_file(0);
+    if (!file)
+        return -1;
+    size_t len = fread(buf, 1, sizeof(buf), file);
+    fclose(file);
+    if (len != 2 || !g_ascii_isdigit(buf[0]) || !g_ascii_isdigit(buf[1]))
+        return -1;
+    return (buf[0] - '0') * 10 + (buf[1] - '0');
+}
+
+int vehicle_save_gps_port(int port) {
+    if (port < 0 || port > 99)
+        return 0;
+    FILE *file = gps_port_file(1);
+    if (!file)
+        return 0;
+    int written = fprintf(file, "%02d", port);
+    return fclose(file) == 0 && written == 2 && vehicle_saved_gps_port() == port;
+}
+#endif
+
 /**
  * @brief Creates a new vehicle
  *
@@ -139,14 +185,28 @@ struct vehicle *vehicle_new(struct attr *parent, struct attr **attrs) {
     this_->func = &vehicle_func;
     navit_object_ref((struct navit_object *)this_);
     this_->cbl = callback_list_new();
+#ifdef HAVE_API_WIN32_CE
+    if (vehicle_gps_port(source->u.str) >= 0) {
+        int port = vehicle_saved_gps_port();
+        if (port >= 0) {
+            this_->attrs = attr_list_dup(attrs);
+            attrs = this_->attrs;
+            source = attr_search(attrs, attr_source);
+            g_free(source->u.str);
+            source->u.str = g_strdup_printf("wince:COM%d:", port);
+        }
+    }
+#endif
     this_->priv = vehicletype_new(&this_->meth, this_->cbl, attrs);
     if (!this_->priv) {
         dbg(lvl_error, "vehicletype_new failed");
         callback_list_destroy(this_->cbl);
+        attr_list_free(this_->attrs);
         g_free(this_);
         return NULL;
     }
-    this_->attrs = attr_list_dup(attrs);
+    if (!this_->attrs)
+        this_->attrs = attr_list_dup(attrs);
 
     center.pro = projection_screen;
     center.x = 0;

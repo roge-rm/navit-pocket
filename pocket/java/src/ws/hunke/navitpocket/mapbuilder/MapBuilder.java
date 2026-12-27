@@ -274,7 +274,7 @@ public final class MapBuilder {
         form.row("Install mode", device);
         form.row("Export format", format);
         form.row("Card capacity (MiB)", card);
-        JLabel internalLabel = form.row("Free space on iPAQ (MiB)", internal);
+        JLabel internalLabel = form.row("Free space on device (MiB)", internal);
         internal.setVisible(false);
         internalLabel.setVisible(false);
         device.addActionListener(event -> {

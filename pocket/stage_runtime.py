@@ -46,6 +46,20 @@ def configure(source: bytes, port: int, language: str) -> bytes:
                           b'\t\t<osd type="text"/>\n'
                           b'\t\t<speech type="espeak" cps="15"/>\n\t\t<!-- Traffic -->')
     source = menu.transform(hud.transform(source))
+    # These labels are generated after the gettext catalogue is built.
+    if language == "fr":
+        for label, translation in (
+            ("Remaining", "Reste"), ("Arrival", "Arrivée"),
+            ("No route found", "Aucun itinéraire"), ("Waiting for GPS", "En attente du GPS"),
+            ("Calculating route", "Calcul en cours"), ("Recalculating route", "Nouveau calcul"),
+        ):
+            source = replace_once(source, f'label="{label}"'.encode(), f'label="{translation}"'.encode())
+        for label, translation in (
+            ("Nearby", "À proximité"), ("Fuel", "Carburant"), ("Charging", "Recharge"),
+            ("Food", "Restaurants"), ("Shops", "Commerces"), ("Lodging", "Hébergement"),
+            ("Data licences", "Licences"),
+        ):
+            source = source.replace(f"<text>{label}</text>".encode(), f"<text>{translation}</text>".encode())
     ET.fromstring(source)
     return source
 

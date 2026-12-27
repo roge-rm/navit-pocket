@@ -28,9 +28,9 @@ def transform(source: bytes) -> bytes:
 
     arrow = dict(icon_w="40", icon_h="40", icon_src="%s_wh")
     add("navigation_next_turn", 0, 0, "20%", 56, ROUTING, **arrow)
-    add("text", "20%", 0, "80%", 30, ROUTING, align="4", font_size="375",
+    add("text", "20%", 0, "80%", 30, ROUTING, align="4", font_size="400",
         text_color="#88ebde", label="${navigation.item[1].length[spaced]}")
-    add("text", "20%", 30, "80%", 26, ROUTING, align="4", font_size="280",
+    add("text", "20%", 30, "80%", 26, ROUTING, align="4", font_size="290",
         label="${navigation.item[1].street_name[guidance]}")
 
     for status, icon, label in ((-1, "no_route", "No route found"),
@@ -45,22 +45,23 @@ def transform(source: bytes) -> bytes:
     add("text", 2, 58, 190, 17, colour="#152637b0", align="4", font_size="175",
         label="© OpenStreetMap contributors", timeout="5")
 
-    add("text", 0, -44, "40%", 44, ROUTING, font_size="245",
-        label="${navigation.item.destination_length[spaced]} left")
-    add("text", "40%", -44, "40%", 44, ROUTING, font_size="245",
-        label="ETA ${navigation.item.destination_time[arrival]}")
+    for x, title, value in ((0, "Remaining", "${navigation.item.destination_length[spaced]}"),
+                            ("40%", "Arrival", "${navigation.item.destination_time[arrival]}")):
+        add("text", x, -44, "40%", 18, ROUTING, font_size="200",
+            text_color="#9dd3d8", label=title)
+        add("text", x, -26, "40%", 26, ROUTING, font_size="285", label=value)
     add("text", 0, -44, "80%", 44, BROWSING, font_size="230", align="4",
         label="${tracking.item.street_name} ${tracking.item.street_name_systematic}")
 
     def button(name, command, x, y, when=None):
-        add("button", x, y, 44, 44, when, colour="#24465bff", use_overlay="1",
+        add("button", x, y, 44, 44, when, colour="#00000000", use_overlay="1",
             src="pocket_" + name, command=command)
 
     # Pass the release back to the control when it opens the menu on press.
-    add("text", "80%", -44, "20%", 44, colour="#24465bff", font_size="265",
+    add("text", "80%", -44, "20%", 44, colour="#15636cff", font_size="265",
         label="Menu", command="gui.menu(1)")
-    button("zoom_in", "zoom_in()", -50, -144)
-    button("zoom_out", "zoom_out()", -50, -94)
-    button("follow", "follow=0;set_center_cursor()", 6, -94, "follow>1")
+    button("zoom_in", "zoom_in()", -44, -134)
+    button("zoom_out", "zoom_out()", -44, -89)
+    button("follow", "follow=0;set_center_cursor()", 0, -89, "follow>1")
     match = matches[0]
     return source[:match.start()] + b"".join(controls) + source[match.end():]

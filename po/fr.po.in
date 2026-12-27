@@ -2190,6 +2190,63 @@ msgstr "Veuillez ralentir"
 msgid "Vehicle Position"
 msgstr "Position du véhicule"
 
+msgid "Based on Navit"
+msgstr "Basé sur Navit"
+
+msgid "GPS port"
+msgstr "Port GPS"
+
+msgid "Could not save GPS port"
+msgstr "Échec de l’enregistrement"
+
+msgid "Restart Navit for COM%d"
+msgstr "Relancez Navit pour COM%d"
+
+msgid "Active port: COM%d"
+msgstr "Port actif : COM%d"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "No serial GPS"
+msgstr "Aucun GPS série"
+
+msgid "History"
+msgstr "Historique"
+
+msgid "Keep right"
+msgstr "Gardez la droite"
+
+msgid "Keep left"
+msgstr "Gardez la gauche"
+
+msgid "Turn left"
+msgstr "Tournez à gauche"
+
+msgid "Turn right"
+msgstr "Tournez à droite"
+
+msgid "Merge left"
+msgstr "Insérez-vous à gauche"
+
+msgid "Merge right"
+msgstr "Insérez-vous à droite"
+
+msgid "Exit left"
+msgstr "Sortez à gauche"
+
+msgid "Exit right"
+msgstr "Sortez à droite"
+
+msgid "Roundabout"
+msgstr "Rond-point"
+
+msgid "Turn around"
+msgstr "Faites demi-tour"
+
+msgid "Continue straight"
+msgstr "Continuez tout droit"
+
 msgid "Main menu"
 msgstr "Menu principal"
 

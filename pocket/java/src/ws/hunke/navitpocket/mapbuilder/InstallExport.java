@@ -83,8 +83,8 @@ final class InstallExport {
                     """ : """
                     Navit Pocket in internal storage
 
-                    On the device, quit Navit and check the free space in the iPAQ File Store.
-                    For a first installation, copy the navit folder from the card into the File Store.
+                    Quit Navit and check the free space on your device.
+                    For a first installation, copy the navit folder from the card to internal storage.
                     Open the copied folder in File Explorer and tap navit.exe.
                     If you already have Navit installed, keep the original folder and its saved data.
                     """);
@@ -121,8 +121,8 @@ final class InstallExport {
             instructions(stage, """
                     Navit Pocket map update
 
-                    Quit Navit. For a File Store install, open the update card in File Explorer
-                    and tap navit-update.exe. Check that this update is for the installed region.
+                    This updater requires Navit in the iPAQ File Store. Check the map region first.
+                    Quit Navit, open the card in File Explorer and tap navit-update.exe.
                     If interrupted, run the updater again before opening Navit.
                     For Run from SD, use Map Builder on the computer and select the original card.
                     Only write this image onto a spare transfer card.

@@ -27,7 +27,11 @@
 #cmakedefine PACKAGE_NAME "@PACKAGE_NAME@"
 #cmakedefine PACKAGE "@PACKAGE@"
 #cmakedefine LOCALEDIR "@LOCALEDIR@"
+#ifdef HAVE_API_WIN32_CE
+#define NAVIT_VERSION PACKAGE_VERSION
+#else
 #define NAVIT_VERSION PACKAGE_VERSION "+git:" GIT_VERSION NAVIT_VARIANT
+#endif
 
 #cmakedefine HAVE_ZLIB 1
 #cmakedefine HAVE_LZMA 1
