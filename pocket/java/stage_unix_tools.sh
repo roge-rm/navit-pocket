@@ -15,7 +15,7 @@ if [[ $(uname -s) == Darwin ]]; then
     "-DCMAKE_PREFIX_PATH=$(brew --prefix glib);$protobuf"
     "-DPROTOBUF_C_INCLUDE_DIR=$protobuf/include"
     "-DPROTOBUF_C_PROTOC_EXECUTABLE=$(brew --prefix protobuf)/bin/protoc"
-    "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names")
+    "-DCMAKE_EXE_LINKER_FLAGS=-L$(brew --prefix glib)/lib -L$(brew --prefix gettext)/lib -Wl,-headerpad_max_install_names")
   export PATH="$protobuf/bin:$PATH"
 else
   cmake_args+=("-DPROTOBUF_C_PROTOC_EXECUTABLE=$(command -v protoc)")
