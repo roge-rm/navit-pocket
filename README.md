@@ -16,21 +16,15 @@ Map data © OpenStreetMap contributors. [OpenStreetMap copyright](https://www.op
 
 ## Install Map Builder
 
-Both packages include the map converter, Windows Mobile runtime and map updater. Download the package for your computer. [GitHub Releases](https://github.com/roge-rm/navit-pocket/releases)
+The Windows and Linux packages include Java, the map converter, the Windows Mobile runtime and the map updater. Download the archive for your computer. [GitHub Releases](https://github.com/roge-rm/navit-pocket/releases)
 
 ### Windows
 
-Install Python 3.10 or later from python.org with Tcl/Tk and the Python launcher. Extract the Windows x64 ZIP and open `Start Map Builder.cmd`. Save SD image files on an NTFS drive. [Python for Windows](https://www.python.org/downloads/windows/)
+Extract the Windows x64 ZIP and open `Navit Pocket Map Builder.exe`. Save SD image files on an NTFS drive.
 
-### Debian
+### Linux
 
-Install the package with APT on Debian 13 for 64-bit PCs, then open **Navit Pocket Map Builder** from the applications menu.
-
-```sh
-sudo apt install ./navit-pocket-map-builder_0.6.0.rc2-1_amd64.deb
-```
-
-The [source build](#desktop-map-builder) is available for other Linux systems.
+Extract the Linux x64 `.tar.gz` and run `bin/Navit Pocket Map Builder` from the extracted folder. The bundle was built on Ubuntu 24.04 and tested on Debian 13.
 
 ## Supported devices
 
@@ -38,7 +32,7 @@ The [source build](#desktop-map-builder) is available for other Linux systems.
 |---|---|
 | HP iPAQ rx5915 | Windows Mobile 5, built-in GPS on COM7, portrait or landscape |
 | Windows Mobile device with an SD slot | ARM, compatible GPS port and enough space on the card for the install |
-| Map Builder computer | Windows x64 with Python and Tk, or Debian 13 amd64 |
+| Map Builder computer | Windows x64, Ubuntu 24.04 x64 or Debian 13 amd64 |
 
 The release candidate was checked on the rx5915 in Frond. Testing on the physical iPAQ and other Windows Mobile models is pending.
 
@@ -102,7 +96,7 @@ Build with JDK 21. Extract the Windows Mobile runtime ZIP into a kit folder. Add
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.6.0-rc2
+bash pocket/java/package.sh build/java-kit build/java-app v0.6.0-rc3
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
