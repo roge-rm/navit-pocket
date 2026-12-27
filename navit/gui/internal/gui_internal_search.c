@@ -301,12 +301,17 @@ static struct widget *gui_internal_create_resultlist_entry(struct gui_priv *this
                                                            char *result_main_label, char *result_sublabel, void *param,
                                                            char *widget_name, struct item *item) {
     struct widget *resultlist_entry;
-    if (result_sublabel) {
+    if (result_sublabel && *result_sublabel) {
         struct widget *entry_sublabel;
         resultlist_entry = gui_internal_box_new(this, gravity_left_center | orientation_horizontal | flags_fill);
         gui_internal_widget_append(resultlist_entry,
                                    gui_internal_image_new(this, image_new_xs(this, res->country->flag)));
         entry_sublabel = gui_internal_box_new(this, gravity_left_center | orientation_vertical | flags_fill);
+#ifdef WINCE
+        resultlist_entry->bl = 5;
+        resultlist_entry->spx = 6;
+        entry_sublabel->spy = 4;
+#endif
         gui_internal_widget_append(resultlist_entry, entry_sublabel);
         gui_internal_widget_append(entry_sublabel, gui_internal_label_new(this, result_main_label));
         gui_internal_widget_append(entry_sublabel, gui_internal_label_font_new(this, result_sublabel, 1));
@@ -526,6 +531,11 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
     wr = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
     gui_internal_widget_append(w, wr);
     we = gui_internal_box_new(this, gravity_left_center | orientation_horizontal | flags_fill);
+#ifdef WINCE
+    we->bl = we->br = 4;
+    we->spx = 5;
+    wr->spy = 3;
+#endif
     gui_internal_widget_append(wr, we);
     if (!strcmp(type, "Country")) {
         wnext = gui_internal_image_new(this, image_new_xs(this, "gui_select_town"));
@@ -571,6 +581,9 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
         this, gravity_left_top | flags_fill | flags_expand | orientation_vertical,
         1);  // gui_internal_box_new(this, gravity_left_top|orientation_vertical|flags_expand|flags_fill);
     gui_internal_widget_append(wr, wl);
+#ifdef WINCE
+    ((struct table_data *)wl->data)->min_row_height = 30;
+#endif
     gui_internal_menu_data(this)->search_list = wl;
     wk->state |= STATE_EDIT | STATE_EDITABLE;
     wk->background = this->background;

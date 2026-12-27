@@ -152,6 +152,9 @@ struct navit {
     struct event_timeout *button_timeout, *motion_timeout;
     struct callback *motion_timeout_callback;
     int pan_prefetch;
+#ifdef HAVE_API_WIN32_CE
+    int graph_view_drawn;
+#endif
     int ignore_button;
     int ignore_graphics_events;
     struct log *textfile_debug_log;
@@ -395,6 +398,10 @@ char *navit_get_user_data_directory(int create) {
 }
 
 void navit_draw_async(struct navit *this_, int async) {
+#ifdef HAVE_API_WIN32_CE
+    struct attr status;
+    this_->graph_view_drawn = 0;
+#endif
 
     if (this_->blocked) {
         this_->blocked |= 2;
@@ -408,6 +415,12 @@ void navit_draw_async(struct navit *this_, int async) {
     }
     graphics_draw(this_->gra, this_->displaylist, this_->mapsets->data, this_->trans, this_->layout_current, async,
                   NULL, this_->graphics_flags | 1);
+#ifdef HAVE_API_WIN32_CE
+    /* Only a synchronous draw is known to show the current transform. */
+    if (!async && this_->route && route_get_attr(this_->route, attr_route_status, &status, NULL)
+        && status.u.num == route_status_building_graph)
+        this_->graph_view_drawn = 1;
+#endif
 }
 
 void navit_draw(struct navit *this_) {
@@ -420,6 +433,9 @@ int navit_get_ready(struct navit *this_) {
 }
 
 void navit_draw_displaylist(struct navit *this_) {
+#ifdef HAVE_API_WIN32_CE
+    this_->graph_view_drawn = 0;
+#endif
     if (this_->ready == 3)
         graphics_displaylist_draw(this_->gra, this_->displaylist, this_->trans, this_->layout_current,
                                   this_->graphics_flags | 1);
@@ -441,6 +457,9 @@ static void navit_map_progress(struct navit *this_) {
     while (msh && (map = mapset_next(msh, 0))) {
         if (map_get_attr(map, attr_progress, &attr, NULL)) {
             char *str = g_strdup_printf("%s           ", attr.u.str);
+#ifdef HAVE_API_WIN32_CE
+            this_->graph_view_drawn = 0;
+#endif
             graphics_draw_mode(this_->gra, draw_mode_begin);
             graphics_draw_text_std(this_->gra, 16, str, &p);
             g_free(str);
@@ -455,6 +474,9 @@ static void navit_redraw_route(struct navit *this_, struct route *route, struct 
     int updated;
     if (attr->type != attr_route_status)
         return;
+#ifdef HAVE_API_WIN32_CE
+    this_->graph_view_drawn = 0;
+#endif
     updated = attr->u.num;
     if (this_->ready != 3)
         return;
@@ -3264,6 +3286,31 @@ static void navit_vehicle_draw(struct navit *this_, struct navit_vehicle *nv, st
     vehicle_draw(nv->vehicle, this_->gra, &cursor_pnt, nv->dir - transform_get_yaw(this_->trans_cursor), nv->speed);
 }
 
+#ifdef HAVE_API_WIN32_CE
+static int navit_follow_draw_graph_cursor(struct navit *this_, struct navit_vehicle *nv) {
+    struct attr status;
+    struct transformation *current = this_->trans, *drawn = this_->trans_cursor;
+
+    if (!this_->graph_view_drawn || this_->blocked || this_->pan_prefetch || nv->speed != 0 || !this_->navigation
+        || !navigation_get_attr(this_->navigation, attr_guidance_status, &status, NULL)
+        || status.u.num != status_calculating)
+        return 0;
+
+    navit_set_center_cursor(this_, 1, 0);
+    if (coord_equal(transform_get_center(current), transform_get_center(drawn))
+        && transform_get_yaw(current) == transform_get_yaw(drawn)
+        && transform_get_scale(current) == transform_get_scale(drawn)
+        && transform_get_projection(current) == transform_get_projection(drawn)
+        && transform_get_pitch(current) == transform_get_pitch(drawn)
+        && transform_get_roll(current) == transform_get_roll(drawn)) {
+        navit_vehicle_draw(this_, nv, NULL);
+    } else {
+        navit_draw_async(this_, 1);
+    }
+    return 1;
+}
+#endif
+
 /**
  * @brief Called when the position of a vehicle changes.
  *
@@ -3346,9 +3393,12 @@ static void navit_vehicle_update_position(struct navit *this_, struct navit_vehi
 
         transform_point(this_->trans_cursor, pro, &nv->coord, &cursor_pnt);
         if (this_->button_pressed != 1 && this_->follow_cursor && nv->follow_curr <= nv->follow
-            && (nv->follow_curr == 1 || !transform_within_border(this_->trans_cursor, &cursor_pnt, this_->border)))
-            navit_set_center_cursor_draw(this_);
-        else
+            && (nv->follow_curr == 1 || !transform_within_border(this_->trans_cursor, &cursor_pnt, this_->border))) {
+#ifdef HAVE_API_WIN32_CE
+            if (!navit_follow_draw_graph_cursor(this_, nv))
+#endif
+                navit_set_center_cursor_draw(this_);
+        } else
             navit_vehicle_draw(this_, nv, pnt);
 
         if (nv->follow_curr > 1)

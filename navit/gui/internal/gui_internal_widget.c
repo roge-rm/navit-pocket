@@ -211,6 +211,9 @@ static void gui_internal_label_render(struct gui_priv *this, struct widget *w) {
 struct widget *gui_internal_text_font_new(struct gui_priv *this, const char *text, int font, enum flags flags) {
     char *s = g_strdup(text), *s2, *tok;
     struct widget *ret = gui_internal_box_new(this, flags);
+#ifdef WINCE
+    ret->spy = 4;
+#endif
     s2 = s;
     while ((tok = strtok(s2, "\n"))) {
         gui_internal_widget_append(ret, gui_internal_label_font_new(this, tok, font));
@@ -231,6 +234,12 @@ struct widget *gui_internal_button_font_new_with_callback(
     struct widget *ret = NULL;
     ret = gui_internal_box_new(this, flags);
     if (ret) {
+#ifdef WINCE
+        if (image && text && (flags & orientation_horizontal)) {
+            ret->bl = 5;
+            ret->spx = 6;
+        }
+#endif
         if (image && !(flags & flags_swap))
             gui_internal_widget_append(ret, gui_internal_image_new(this, image));
         if (text)
@@ -472,6 +481,10 @@ void gui_internal_box_pack(struct gui_priv *this, struct widget *w) {
         owidth = width;
         if (expand && w->w) {
             expandd = w->w - width + expand;
+#ifdef WINCE
+            if ((w->flags & gravity_left) && (w->bl || w->br))
+                expandd = MAX(1, expandd - w->bl - w->br);
+#endif
             owidth = w->w;
         } else
             expandd = expand = 1;
@@ -626,6 +639,12 @@ void gui_internal_box_pack(struct gui_priv *this, struct widget *w) {
         l = w->children;
         x0 = x;
         count = 0;
+        if (w->flags & flags_tiles) {
+            x0 = x = w->p.x;
+            y = w->p.y;
+            width = w->w;
+            height = w->h;
+        }
         width /= cols;
         height /= rows;
         while (l) {
@@ -1130,6 +1149,8 @@ static GList *gui_internal_compute_table_dimensions(struct gui_priv *this, struc
         for (cur_column = cur_row_widget->children; cur_column; cur_column = g_list_next(cur_column)) {
             cell_w = (struct widget *)cur_column->data;
             gui_internal_widget_pack(this, cell_w);
+            if (cell_w->h < table_data->min_row_height)
+                cell_w->h = table_data->min_row_height;
             if (current_desc == 0) {
                 current_cell = g_new0(struct table_column_desc, 1);
                 column_desc = g_list_append(column_desc, current_cell);

@@ -3275,6 +3275,8 @@ static char *osd_text_format_attr(struct attr *attr, char *format, int imperial)
             break;
         if (!strcmp(format, "named"))
             return format_distance(attr->u.num, "", imperial);
+        if (!strcmp(format, "spaced"))
+            return format_distance(attr->u.num, " ", imperial);
         if (!strcmp(format, "value") || !strcmp(format, "unit")) {
             char *ret, *tmp = format_distance(attr->u.num, " ", imperial);
             char *pos = strchr(tmp, ' ');
@@ -3367,6 +3369,50 @@ static char *osd_text_split(char *in, char **index) {
     return NULL;
 }
 
+static const char *osd_guidance_caption(struct item *item) {
+    struct attr attr;
+
+    if (item_attr_get(item, attr_street_name, &attr) && attr.u.str && *attr.u.str)
+        return attr.u.str;
+    if (item_attr_get(item, attr_street_name_systematic, &attr) && attr.u.str && *attr.u.str)
+        return attr.u.str;
+    if (item->type >= type_nav_roundabout_r1 && item->type <= type_nav_roundabout_l8)
+        return _("Roundabout");
+
+    switch (item->type) {
+    case type_nav_left_1:
+    case type_nav_left_2:
+    case type_nav_left_3:
+        return _("Turn left");
+    case type_nav_right_1:
+    case type_nav_right_2:
+    case type_nav_right_3:
+        return _("Turn right");
+    case type_nav_keep_left:
+        return _("Keep left");
+    case type_nav_keep_right:
+        return _("Keep right");
+    case type_nav_merge_left:
+        return _("Merge left");
+    case type_nav_merge_right:
+        return _("Merge right");
+    case type_nav_exit_left:
+        return _("Exit left");
+    case type_nav_exit_right:
+        return _("Exit right");
+    case type_nav_turnaround:
+    case type_nav_turnaround_left:
+    case type_nav_turnaround_right:
+        return _("Turn around");
+    case type_nav_straight:
+        return _("Continue straight");
+    case type_nav_destination:
+        return _("Destination");
+    default:
+        return NULL;
+    }
+}
+
 static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, struct vehicle *v) {
     struct osd_text *this = (struct osd_text *)opc->data;
     struct point p, p2[4];
@@ -3420,7 +3466,9 @@ static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, stru
                 }
             }
 
-            if (item) {
+            if (item && oti->attr_typ == attr_street_name && oti->format && !strcmp(oti->format, "guidance")) {
+                value = g_strdup(osd_guidance_caption(item));
+            } else if (item) {
                 dbg(lvl_debug, "name %s", item_to_name(item->type));
                 dbg(lvl_debug, "type %s", attr_to_name(oti->attr_typ));
                 if (item_attr_get(item, oti->attr_typ, &attr))

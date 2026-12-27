@@ -1029,11 +1029,20 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
     wb = gui_internal_menu(this, name);
     w = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
     gui_internal_widget_append(wb, w);
-    char coord_str[32];
-    pcoord_format_degree_short(&pc, coord_str, sizeof(coord_str), " ");
-    gui_internal_widget_append(w, gui_internal_label_new(this, coord_str));
+#ifdef WINCE
+    w->spy = 6;
+    if (!wm || !wm->selection_id)
+#endif
+    {
+        char coord_str[32];
+        pcoord_format_degree_short(&pc, coord_str, sizeof(coord_str), " ");
+        gui_internal_widget_append(w, gui_internal_label_new(this, coord_str));
+    }
     wtable =
         gui_internal_widget_table_new(this, gravity_left_top | flags_fill | flags_expand | orientation_vertical, 1);
+#ifdef WINCE
+    ((struct table_data *)wtable->data)->min_row_height = 42;
+#endif
     gui_internal_widget_append(w, wtable);
 
     if ((flags & 1) && wm) {
@@ -1305,6 +1314,7 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
                 7 Bookmark
                 8 Former destination
                 9 Item from the POI list
+               10 Item from Nearby
 */
 
 void gui_internal_cmd_position(struct gui_priv *this, struct widget *wm, void *data) {
@@ -1347,6 +1357,9 @@ void gui_internal_cmd_position(struct gui_priv *this, struct widget *wm, void *d
     case 9:
         flags = 4 | 8 | 16 | 32 | 64 | 128 | 2048;
         break;
+    case 10:
+        flags = 8 | 32 | 128;
+        break;
     default:
         return;
     }
@@ -1387,7 +1400,9 @@ void gui_internal_cmd_bookmarks(struct gui_priv *this, struct widget *wm, void *
     wb = gui_internal_menu(this, _("Bookmarks"));
     wb->background = this->background;
     w = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
-    // w->spy=this->spacing*3;
+#ifdef WINCE
+    w->spy = 8;
+#endif
     gui_internal_widget_append(wb, w);
 
     if (navit_get_attr(this->nav, attr_bookmarks, &mattr, NULL)) {
@@ -1470,6 +1485,9 @@ void gui_internal_cmd_bookmarks(struct gui_priv *this, struct widget *wm, void *
 
         tbl =
             gui_internal_widget_table_new(this, gravity_left_top | flags_fill | flags_expand | orientation_vertical, 1);
+#ifdef WINCE
+        ((struct table_data *)tbl->data)->min_row_height = 32;
+#endif
         gui_internal_widget_append(w, tbl);
 
         while ((item = bookmarks_get_item(mattr.u.bookmarks))) {
@@ -2890,7 +2908,7 @@ static void gui_internal_deferred_show_coord_actions(struct gui_priv *this,
  * @return 0 on failure, 1 on success, -1 if argument c is NULL
  */
 static int gui_internal_show_coord_actions(struct gui_priv *this, const struct pcoord *c, const char *description) {
-    struct widget w;
+    struct widget w = {0};
 
     dbg(lvl_debug, "enter");
 

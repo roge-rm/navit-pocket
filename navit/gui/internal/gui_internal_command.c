@@ -630,6 +630,32 @@ static int gui_internal_cmd2_pois(struct gui_priv *this, char *function, struct 
     return 0;
 }
 
+static int gui_internal_cmd2_nearby(struct gui_priv *this, char *function, struct attr **in, struct attr ***out) {
+    struct attr vehicle, valid, origin, pro;
+    struct poi_param param = {0};
+    struct widget centre = {0};
+    struct coord c;
+
+    if (!in || !in[0] || !ATTR_IS_STRING(in[0]->type)
+        || !gui_internal_poi_param_set_category(&param, in[0]->u.str)
+        || !navit_get_attr(this->nav, attr_projection, &pro, NULL))
+        return 0;
+
+    if (!(navit_get_attr(this->nav, attr_vehicle, &vehicle, NULL) && vehicle.u.vehicle
+          && (!vehicle_get_attr(vehicle.u.vehicle, attr_position_valid, &valid, NULL)
+              || valid.u.num != attr_position_valid_invalid)
+          && vehicle_get_attr(vehicle.u.vehicle, attr_position_coord_geo, &origin, NULL)
+          && origin.u.coord_geo)
+        && !navit_get_attr(this->nav, attr_center, &origin, NULL))
+        return 0;
+    transform_from_geo(pro.u.projection, origin.u.coord_geo, &c);
+    centre.c.x = c.x;
+    centre.c.y = c.y;
+    centre.c.pro = pro.u.projection;
+    gui_internal_cmd_pois(this, &centre, &param);
+    return 0;
+}
+
 static int gui_internal_cmd2_locale(struct gui_priv *this, char *function, struct attr **in, struct attr ***out) {
     struct widget *menu, *wb, *w;
     char *text;
@@ -746,7 +772,11 @@ static int gui_internal_cmd_formerdests(struct gui_priv *this, char *function, s
     projection = map_projection(formerdests);
 
     gui_internal_prune_menu_count(this, 1, 0);
+#ifdef HAVE_API_WIN32_CE
+    wb = gui_internal_menu(this, _("History"));
+#else
     wb = gui_internal_menu(this, _("Former Destinations"));
+#endif
     wb->background = this->background;
 
     w = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
@@ -782,7 +812,11 @@ static int gui_internal_cmd_formerdests(struct gui_priv *this, char *function, s
         }
     }
     if (!tbl) {
+#ifdef HAVE_API_WIN32_CE
+        wbm = gui_internal_text_new(this, _("No destinations yet"),
+#else
         wbm = gui_internal_text_new(this, _("- No former destinations available -"),
+#endif
                                     gravity_left_center | orientation_horizontal | flags_fill);
         gui_internal_widget_append(w, wbm);
     }
@@ -1190,6 +1224,7 @@ static struct command_table commands[] = {
     {"menu",                 command_cast(gui_internal_cmd_menu2)            },
     {"position",             command_cast(gui_internal_cmd2_position)        },
     {"pois",                 command_cast(gui_internal_cmd2)                 },
+    {"nearby",               command_cast(gui_internal_cmd2_nearby)          },
     {"redraw_map",           command_cast(gui_internal_cmd_redraw_map)       },
     {"refresh",              command_cast(gui_internal_cmd2_refresh)         },
     {"route_description",    command_cast(gui_internal_cmd2)                 },

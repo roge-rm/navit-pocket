@@ -21,6 +21,7 @@
 
 #ifdef HAVE_API_WIN32_CE
 #    include "libc.h"
+#    include "splash_wince.h"
 #endif
 
 // #define FAST_TRANSPARENCY 1
@@ -676,12 +677,16 @@ static void gc_destroy(struct graphics_gc_priv *gc) {
 }
 
 static void gc_set_linewidth(struct graphics_gc_priv *gc, int w) {
+    if (gc->hpen && gc->line_width == w)
+        return;
     DeleteObject(gc->hpen);
     gc->line_width = w;
     gc->hpen = CreatePen(gc->dashed ? PS_DASH : PS_SOLID, gc->line_width, gc->fg_color);
 }
 
 static void gc_set_dashes(struct graphics_gc_priv *gc, int width, int offset, unsigned char dash_list[], int n) {
+    if (gc->hpen && gc->dashed == (n > 0))
+        return;
     gc->dashed = n > 0;
     DeleteObject(gc->hpen);
     gc->hpen = CreatePen(gc->dashed ? PS_DASH : PS_SOLID, gc->line_width, gc->fg_color);
@@ -1063,6 +1068,10 @@ static void draw_mode(struct graphics_priv *gr, enum draw_mode_num mode) {
 
     // force paint
     if (mode == draw_mode_end && gr->mode == draw_mode_begin) {
+#ifdef HAVE_API_WIN32_CE
+        if (!gr->parent)
+            splash_wince_close();
+#endif
         InvalidateRect(gr->wnd_handle, NULL, FALSE);
     }
 
@@ -1107,38 +1116,42 @@ struct graphics_font_priv {
     int size;
 };
 
-static void draw_text(struct graphics_priv *gr, struct graphics_gc_priv *fg, struct graphics_gc_priv *bg,
-                      struct graphics_font_priv *font, char *text, struct point *p, int dx, int dy) {
-    RECT rcClient;
-    int prevBkMode;
-    HFONT hOldFont;
-    double angle;
-
-    GetClientRect(gr->wnd_handle, &rcClient);
-
-    prevBkMode = SetBkMode(gr->hMemDC, TRANSPARENT);
-
-    if (NULL == font->hfont) {
+/* Keep the unrotated font for both measurement and drawing. */
+static HFONT horizontal_font(struct graphics_priv *gr, struct graphics_font_priv *font) {
+    if (!font->hfont) {
 #ifdef WIN_USE_SYSFONT
-        font->hfont = (HFONT)GetStockObject(SYSTEM_FONT);
-        GetObject(font->hfont, sizeof(LOGFONT), &font->lf);
+        if (!GetObject(GetStockObject(SYSTEM_FONT), sizeof(LOGFONT), &font->lf))
+            return NULL;
+        font->hfont = CreateFontIndirect(&font->lf);
 #else
         font->hfont = EzCreateFont(gr->hMemDC, TEXT("Arial"), font->size / 2, 0, 0, TRUE);
-        GetObject(font->hfont, sizeof(LOGFONT), &font->lf);
 #endif
     }
+    return font->hfont;
+}
 
-    angle = -atan2(dy, dx) * 180 / 3.14159;
-    if (angle < 0)
-        angle += 360;
-
+static void draw_text(struct graphics_priv *gr, struct graphics_gc_priv *fg, struct graphics_gc_priv *bg,
+                      struct graphics_font_priv *font, char *text, struct point *p, int dx, int dy) {
+    int prevBkMode;
+    HFONT hOldFont, face = horizontal_font(gr, font);
+    if (!face)
+        return;
+    if (dy || dx < 0) {
+        LOGFONT lf;
+        double angle = -atan2(dy, dx) * 180 / 3.14159;
+        if (angle < 0)
+            angle += 360;
+        if (!GetObject(face, sizeof(lf), &lf))
+            return;
+        lf.lfEscapement = lf.lfOrientation = angle * 10;
+        face = CreateFontIndirect(&lf);
+        if (!face)
+            return;
+    }
+    prevBkMode = SetBkMode(gr->hMemDC, TRANSPARENT);
     SetTextAlign(gr->hMemDC, TA_BASELINE);
     SetViewportOrgEx(gr->hMemDC, p->x, p->y, NULL);
-    font->lf.lfEscapement = font->lf.lfOrientation = (angle * 10);
-    DeleteObject(font->hfont);
-
-    font->hfont = CreateFontIndirect(&font->lf);
-    hOldFont = SelectObject(gr->hMemDC, font->hfont);
+    hOldFont = SelectObject(gr->hMemDC, face);
 
     {
         wchar_t utf16[1024];
@@ -1160,7 +1173,8 @@ static void draw_text(struct graphics_priv *gr, struct graphics_gc_priv *fg, str
     }
 
     SelectObject(gr->hMemDC, hOldFont);
-    DeleteObject(font->hfont);
+    if (face != font->hfont)
+        DeleteObject(face);
 
     SetBkMode(gr->hMemDC, prevBkMode);
 
@@ -1570,6 +1584,22 @@ static void get_text_bbox(struct graphics_priv *gr, struct graphics_font_priv *f
     int yMax = 13 * font->size / 256;
     int xMax = 9 * font->size * len / 256;
 
+#ifdef HAVE_API_WIN32_CE
+    if (!estimate && !dy && dx > 0 && gr->hMemDC) {
+        wchar_t utf16[1024];
+        int count = MultiByteToWideChar(CP_UTF8, 0, text, -1, utf16, 1024);
+        HFONT face = horizontal_font(gr, font);
+        if (count > 1 && face) {
+            HFONT old = SelectObject(gr->hMemDC, face);
+            SIZE extent;
+            if (old) {
+                if (GetTextExtentPoint32W(gr->hMemDC, utf16, count - 1, &extent))
+                    xMax = extent.cx;
+                SelectObject(gr->hMemDC, old);
+            }
+        }
+    }
+#endif
     dbg(lvl_info, "Get bbox for %s", text);
 
     ret[0].x = xMin;

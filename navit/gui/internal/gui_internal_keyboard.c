@@ -80,6 +80,10 @@ static struct widget *gui_internal_keyboard_key_data(struct gui_priv *this, stru
                                                                   void *data),
                                                      void *data, void (*data_free)(void *data), int w, int h) {
     struct widget *wk;
+#ifdef WINCE
+    if (font == 2)
+        font = 1;
+#endif
     gui_internal_widget_append(wkbd, wk = gui_internal_button_font_new_with_callback(
                                          this, text, font, NULL, gravity_center | orientation_vertical, func, data));
     wk->data_free = data_free;
@@ -177,9 +181,16 @@ struct widget *gui_internal_keyboard_do(struct gui_priv *this, struct widget *wk
     int i, max_w = this->root.w, max_h = this->root.h;
     int render = 0;
     char *space = "_";
+#ifdef WINCE
+    /* The rx5915 system font lacks the arrow and triangle glyphs. */
+    char *backspace = "<-";
+    char *hide = "v";
+    char *unhide = "^";
+#else
     char *backspace = "←";
     char *hide = "▼";
     char *unhide = "▲";
+#endif
 
     if (wkbdb) {
         this->current.x = -1;

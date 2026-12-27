@@ -405,6 +405,8 @@ static void gui_internal_html_text(xml_context *dummy, const char *text, gsize l
             else
                 this->html_container = gui_internal_box_new(this, gravity_center | orientation_horizontal_vertical
                                                                       | flags_expand | flags_fill);
+            if (html->class && !strcasecmp(html->class, "tiles"))
+                this->html_container->flags |= flags_tiles;
             gui_internal_widget_append(gui_internal_menu(this, _(text_stripped)), this->html_container);
             gui_internal_menu_data(this)->href = g_strdup(this->href);
             gui_internal_set_refresh_callback(this, html->refresh_cond);
@@ -426,8 +428,26 @@ static void gui_internal_html_text(xml_context *dummy, const char *text, gsize l
             else
                 w = gui_internal_box_new(this, gravity_center | orientation_vertical);
             gui_internal_widget_append(w, html->w);
-            gui_internal_widget_append(
-                w, gui_internal_text_new(this, _(text_stripped), gravity_left_top | orientation_vertical | flags_fill));
+            if (this->html_container && (this->html_container->flags & flags_tiles)) {
+                struct widget *caption =
+                    gui_internal_text_new(this, _(text_stripped), gravity_top_center | orientation_vertical);
+                /* Reserve two lines so the icons stay aligned across each row. */
+                caption->spy = 4;
+                if (caption->children && !caption->children->next) {
+                    caption->bb = caption->h + caption->spy;
+                    caption->w = caption->h = 0;
+                }
+                w->flags |= flags_fill;
+                w->spy = 7;
+                gui_internal_widget_append(w, caption);
+            } else {
+#ifdef WINCE
+                w->spy = 4;
+                w->spx = 5;
+#endif
+                gui_internal_widget_append(
+                    w, gui_internal_text_new(this, _(text_stripped), gravity_left_top | orientation_vertical | flags_fill));
+            }
             html->w = w;
         }
         break;

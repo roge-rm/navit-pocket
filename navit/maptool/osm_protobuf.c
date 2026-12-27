@@ -37,44 +37,35 @@ static double latlon_scale = 10000000.0;
 /* Maximum length of a Blob */
 #define MAX_BLOB_LENGTH 1024 * 1024 * 32
 
-#define SANITY_CHECK_LENGTH(length, max_length)                                                                        \
-    if (length > max_length) {                                                                                         \
-        fprintf(stderr,                                                                                                \
-                "Not a valid protobuf file. "                                                                          \
-                "Invalid block size in input: %d, max is %d. \n",                                                      \
-                length, max_length);                                                                                   \
-        return NULL;                                                                                                   \
-    }
+static OSMPBF__BlobHeader *read_header(FILE *f, int *eof) {
+    unsigned char buffer[MAX_HEADER_LENGTH], lenb[4];
+    size_t read = fread(lenb, 1, sizeof(lenb), f);
+    guint32 len;
 
-static OSMPBF__BlobHeader *read_header(FILE *f) {
-    unsigned char *buffer, lenb[4];
-    int len;
-
-    if (fread(lenb, 4, 1, f) != 1)
+    *eof = read == 0 && feof(f) && !ferror(f);
+    if (read != sizeof(lenb))
         return NULL;
-    len = (lenb[0] << 24) | (lenb[1] << 16) | (lenb[2] << 8) | lenb[3];
-    SANITY_CHECK_LENGTH(len, MAX_HEADER_LENGTH)
-    buffer = alloca(len);
-    if (fread(buffer, len, 1, f) != 1)
+    len = ((guint32)lenb[0] << 24) | ((guint32)lenb[1] << 16) | ((guint32)lenb[2] << 8) | lenb[3];
+    if (len == 0 || len > MAX_HEADER_LENGTH || fread(buffer, 1, len, f) != len)
         return NULL;
     return osmpbf__blob_header__unpack(NULL, len, buffer);
 }
 
 static OSMPBF__Blob *read_blob(OSMPBF__BlobHeader *header, FILE *f, unsigned char *buffer) {
     int len = header->datasize;
-    SANITY_CHECK_LENGTH(len, MAX_BLOB_LENGTH)
-    if (fread(buffer, len, 1, f) != 1)
+    if (len <= 0 || len > MAX_BLOB_LENGTH || fread(buffer, 1, len, f) != (size_t)len)
         return NULL;
     return osmpbf__blob__unpack(NULL, len, buffer);
 }
 
 static unsigned char *uncompress_blob(OSMPBF__Blob *blob) {
-    unsigned char *ret = g_malloc(blob->raw_size);
+    unsigned char *ret;
     int zerr;
     z_stream strm;
 
-    if (!ret)
+    if (!blob || blob->raw_size <= 0 || blob->raw_size > MAX_BLOB_LENGTH || !blob->has_zlib_data)
         return NULL;
+    ret = g_malloc(blob->raw_size);
     strm.zalloc = Z_NULL;
     strm.zfree = Z_NULL;
     strm.opaque = Z_NULL;
@@ -88,11 +79,11 @@ static unsigned char *uncompress_blob(OSMPBF__Blob *blob) {
         return NULL;
     }
     zerr = inflate(&strm, Z_NO_FLUSH);
-    if (zerr != Z_STREAM_END) {
+    inflateEnd(&strm);
+    if (zerr != Z_STREAM_END || strm.total_out != (size_t)blob->raw_size || strm.avail_in != 0) {
         g_free(ret);
         return NULL;
     }
-    inflateEnd(&strm);
     return ret;
 }
 
@@ -132,10 +123,13 @@ static int get_string(char *buffer, int buffer_size, OSMPBF__PrimitiveBlock *pri
     }
 }
 
-static void process_osmheader(OSMPBF__Blob *blob, unsigned char *data) {
+static int process_osmheader(OSMPBF__Blob *blob, unsigned char *data) {
     OSMPBF__HeaderBlock *header_block;
     header_block = osmpbf__header_block__unpack(NULL, blob->raw_size, data);
+    if (!header_block)
+        return 0;
     osmpbf__header_block__free_unpacked(header_block, NULL);
+    return 1;
 }
 
 #if 0
@@ -173,8 +167,7 @@ static void process_tag(OSMPBF__PrimitiveBlock *primitive_block, int key, int va
 
 static void process_dense(OSMPBF__PrimitiveBlock *primitive_block, OSMPBF__DenseNodes *dense, struct maptool_osm *osm) {
     int i, j = 0, has_tags;
-    long long id = 0, lat = 0, lon = 0, changeset = 0, timestamp = 0;
-    int user_sid = 0, uid = 0;
+    long long id = 0, lat = 0, lon = 0;
 
     if (!dense)
         return;
@@ -183,10 +176,6 @@ static void process_dense(OSMPBF__PrimitiveBlock *primitive_block, OSMPBF__Dense
         id += dense->id[i];
         lat += dense->lat[i];
         lon += dense->lon[i];
-        changeset += dense->denseinfo->changeset[i];
-        user_sid += dense->denseinfo->user_sid[i];
-        uid += dense->denseinfo->uid[i];
-        timestamp += dense->denseinfo->timestamp[i];
         has_tags = dense->keys_vals && dense->keys_vals[j];
         osm_add_node(id, lat / latlon_scale, lon / latlon_scale);
         if (has_tags) {
@@ -239,10 +228,12 @@ static void process_relation(OSMPBF__PrimitiveBlock *primitive_block, OSMPBF__Re
     osm_end_relation(osm);
 }
 
-static void process_osmdata(OSMPBF__Blob *blob, unsigned char *data, struct maptool_osm *osm) {
+static int process_osmdata(OSMPBF__Blob *blob, unsigned char *data, struct maptool_osm *osm) {
     int i, j;
     OSMPBF__PrimitiveBlock *primitive_block;
     primitive_block = osmpbf__primitive_block__unpack(NULL, blob->raw_size, data);
+    if (!primitive_block)
+        return 0;
     for (i = 0; i < primitive_block->n_primitivegroup; i++) {
         OSMPBF__PrimitiveGroup *primitive_group = primitive_block->primitivegroup[i];
         process_dense(primitive_block, primitive_group->dense, osm);
@@ -252,30 +243,32 @@ static void process_osmdata(OSMPBF__Blob *blob, unsigned char *data, struct mapt
             process_relation(primitive_block, primitive_group->relations[j], osm);
     }
     osmpbf__primitive_block__free_unpacked(primitive_block, NULL);
+    return 1;
 }
 
 int map_collect_data_osm_protobuf(FILE *in, struct maptool_osm *osm) {
     OSMPBF__BlobHeader *header;
-    OSMPBF__Blob *blob;
-    unsigned char *data;
     unsigned char *buffer = g_malloc(MAX_BLOB_LENGTH);
+    int eof, ok = 1;
 
-    while ((header = read_header(in))) {
-        blob = read_blob(header, in, buffer);
-        data = uncompress_blob(blob);
-        if (!g_strcmp0(header->type, "OSMHeader")) {
-            process_osmheader(blob, data);
-        } else if (!g_strcmp0(header->type, "OSMData")) {
-            process_osmdata(blob, data, osm);
-        } else {
-            printf("skipping fileblock of unknown type '%s'\n", header->type);
-            g_free(buffer);
-            return 0;
-        }
+    while ((header = read_header(in, &eof))) {
+        OSMPBF__Blob *blob = read_blob(header, in, buffer);
+        unsigned char *data = uncompress_blob(blob);
+
+        if (!data)
+            ok = 0;
+        else if (!g_strcmp0(header->type, "OSMHeader"))
+            ok = process_osmheader(blob, data);
+        else if (!g_strcmp0(header->type, "OSMData"))
+            ok = process_osmdata(blob, data, osm);
+
         g_free(data);
-        osmpbf__blob__free_unpacked(blob, NULL);
+        if (blob)
+            osmpbf__blob__free_unpacked(blob, NULL);
         osmpbf__blob_header__free_unpacked(header, NULL);
+        if (!ok)
+            break;
     }
     g_free(buffer);
-    return 1;
+    return ok && eof;
 }

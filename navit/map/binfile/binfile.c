@@ -39,6 +39,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef WINCE
+#    include "map_update_wince.h"
+#endif
 
 static int map_id;
 
@@ -253,6 +256,8 @@ static struct zip_cd *binfile_read_cd(struct map_priv *m, int offset, int len) {
     long long cdoffset = m->eoc64 ? m->eoc64->zip64eofst : m->eoc->zipeofst;
     if (len == -1) {
         cd = (struct zip_cd *)file_data_read(m->fi, cdoffset + offset, sizeof(*cd));
+        if (!cd)
+            return NULL;
         cd_to_cpu(cd);
         len = binfile_cd_extra(cd);
         file_data_free(m->fi, (unsigned char *)cd);
@@ -331,8 +336,10 @@ static int binfile_search_cd(struct map_priv *m, int offset, char *name, int par
     dbg(lvl_debug,"end=%d",end);
 #endif
     while (offset < end) {
-        cd = (struct zip_cd *)(m->search_data + offset - m->search_offset);
-        if (!m->search_data || m->search_offset > offset || offset - m->search_offset + sizeof(*cd) > m->search_size
+        cd = m->search_data && offset >= m->search_offset && offset - m->search_offset < m->search_size
+                 ? (struct zip_cd *)(m->search_data + offset - m->search_offset)
+                 : NULL;
+        if (!cd || offset - m->search_offset + sizeof(*cd) > m->search_size
             || offset - m->search_offset + sizeof(*cd) + cd->zipcfnl + cd->zipcxtl > m->search_size) {
 #if 0
             dbg(lvl_debug,"reload %p %d %d", m->search_data, m->search_offset, offset);
@@ -345,6 +352,8 @@ static int binfile_search_cd(struct map_priv *m, int offset, char *name, int par
                 m->search_size = size;
             m->search_data = file_data_read(m->fi, cdoffset + m->search_offset, m->search_size);
             cd = (struct zip_cd *)m->search_data;
+            if (!cd)
+                return -1;
         }
 #if 0
         dbg(lvl_debug,"offset=%d search_offset=%d search_size=%d search_data=%p cd=%p", offset, m->search_offset,
@@ -750,10 +759,9 @@ static int pop_tile(struct map_rect_priv *mr) {
 }
 
 static int zipfile_to_tile(struct map_priv *m, struct zip_cd *cd, struct tile *t) {
-    char buffer[1024];
     struct zip_lfh *lfh;
-    char *zipfn;
     struct file *fi;
+    long long offset = binfile_cd_offset(cd);
     dbg(lvl_debug, "enter %p %p %p", m, cd, t);
     dbg(lvl_debug, "cd->zipofst=0x" LONGLONG_HEX_FMT "", binfile_cd_offset(cd));
     t->start = NULL;
@@ -762,19 +770,19 @@ static int zipfile_to_tile(struct map_priv *m, struct zip_cd *cd, struct tile *t
         fi = m->fis[cd->zipdsk];
     else
         fi = m->fi;
-    lfh = binfile_read_lfh(fi, binfile_cd_offset(cd));
-    zipfn = (char *)(file_data_read(fi, binfile_cd_offset(cd) + sizeof(struct zip_lfh), lfh->zipfnln));
-    strncpy(buffer, zipfn, lfh->zipfnln);
-    buffer[lfh->zipfnln] = '\0';
-    t->start = (int *)binfile_read_content(m, fi, binfile_cd_offset(cd), lfh);
-    t->end = t->start + lfh->zipuncmp / 4;
-    t->fi = fi;
-    file_data_free(fi, (unsigned char *)zipfn);
+    lfh = binfile_read_lfh(fi, offset);
+    if (!lfh)
+        return 0;
+    t->start = (int *)binfile_read_content(m, fi, offset, lfh);
+    if (t->start) {
+        t->end = t->start + lfh->zipuncmp / 4;
+        t->fi = fi;
+    }
     file_data_free(fi, (unsigned char *)lfh);
     return t->start != NULL;
 }
 
-static void push_zipfile_tile_do(struct map_rect_priv *mr, struct zip_cd *cd, int zipfile, int offset, int length)
+static int push_zipfile_tile_do(struct map_rect_priv *mr, struct zip_cd *cd, int zipfile, int offset, int length)
 
 {
     struct tile t;
@@ -793,10 +801,12 @@ static void push_zipfile_tile_do(struct map_rect_priv *mr, struct zip_cd *cd, in
 #    endif
     mr->size += cd->zipcunc;
 #endif
+    int loaded = zipfile_to_tile(m, cd, &t);
     t.zipfile_num = zipfile;
-    if (zipfile_to_tile(m, cd, &t))
+    if (loaded)
         push_tile(mr, &t, offset, length);
     file_data_free(f, (unsigned char *)cd);
+    return loaded;
 }
 
 static int push_zipfile_tile(struct map_rect_priv *mr, int zipfile, int offset, int length, int async) {
@@ -809,10 +819,10 @@ static int push_zipfile_tile(struct map_rect_priv *mr, int zipfile, int offset, 
         return 1;
     cd_to_cpu(cd);
     if (!cd->zipcunc) {
+        file_data_free(f, (unsigned char *)cd);
         return 1;
     }
-    push_zipfile_tile_do(mr, cd, zipfile, offset, length);
-    return 0;
+    return !push_zipfile_tile_do(mr, cd, zipfile, offset, length);
 }
 
 static struct map_rect_priv *map_rect_new_binfile_int(struct map_priv *map, struct map_selection *sel) {
@@ -1013,6 +1023,8 @@ static struct item *map_rect_get_item_byid_binfile(struct map_rect_priv *mr, int
             return NULL;
     }
     t = mr->t;
+    if (!t || (mr->m->eoc && t->zipfile_num != id_hi) || id_lo < 0 || id_lo >= t->end - t->start)
+        return NULL;
     t->pos = t->start + id_lo;
     mr->item.id_hi = id_hi;
     mr->item.id_lo = id_lo;
@@ -1750,6 +1762,9 @@ static int map_binfile_open(struct map_priv *m) {
         dbg(lvl_error, "Failed to load '%s'", m->filename);
         return 0;
     }
+#ifdef WINCE
+    file_enable_reopen(m->fi);
+#endif
     magic = (int *)file_data_read(m->fi, 0, 4);
     if (!magic) {
         file_destroy(m->fi);
@@ -1814,6 +1829,25 @@ static struct map_priv *map_new_binfile(struct map_methods *meth, struct attr **
     m->id = ++map_id;
     m->filename = g_strdup(wexp_data[0]);
     file_wordexp_destroy(wexp);
+#ifdef WINCE
+    /* Expand the backup separately when the active map is missing. */
+    if (!strcmp(data->u.str, "$NAVIT_SHAREDIR/maps/map.bin") ||
+        !strcmp(data->u.str, "$NAVIT_SHAREDIR/maps/alberta.bin")) {
+        char *pattern = g_strconcat(data->u.str, ".previous", NULL);
+        struct file_wordexp *backup_exp = file_wordexp_new(pattern);
+        const char *backup = file_wordexp_get_array(backup_exp)[0];
+        WCHAR current[MAX_PATH], previous[MAX_PATH];
+        if (backup && mbstowcs(previous, backup, MAX_PATH) < MAX_PATH &&
+            wince_map_has_zip_ends(previous) &&
+            (!m->filename || mbstowcs(current, m->filename, MAX_PATH) >= MAX_PATH ||
+             !wince_map_has_zip_ends(current))) {
+            g_free(m->filename);
+            m->filename = g_strdup(backup);
+        }
+        file_wordexp_destroy(backup_exp);
+        g_free(pattern);
+    }
+#endif
     flags = attr_search(attrs, attr_flags);
     if (flags)
         m->flags = flags->u.num;

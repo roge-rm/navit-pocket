@@ -55,6 +55,7 @@ GHashTable *dedupe_ways_hash;
 int phase;
 int slices;
 int unknown_country;
+struct country_table *default_country;
 char ch_suffix[] = "r"; /* Used to make compiler happy due to Bug 35903 in gcc */
 /** Textual description of available experimental features, or NULL (=none available). */
 char *experimental_feature_description = "Move coastline data to order 6 tiles. Makes map look more smooth, but may "
@@ -296,6 +297,7 @@ static void usage(void) {
     fprintf(f, "-N (--nodes-only)                 : process only nodes\n");
     fprintf(f, "-P (--protobuf)                   : input data is in pbf (Protocol Buffer) format\n");
     fprintf(f, "-r (--rule-file) <file>           : read mapping rules from specified file\n");
+    fprintf(f, "                                   v rules match fallback way types\n");
     fprintf(f, "-s (--start) <phase>              : start at specified phase\n");
     fprintf(f,
             "-S (--slice-size) <size>          : limit memory to use for some large internal buffers, in bytes. "
@@ -307,6 +309,7 @@ static void usage(void) {
                "files\n");
     fprintf(f, "-W (--ways-only)                  : process only ways\n");
     fprintf(f, "-U (--unknown-country)            : add objects with unknown country to index\n");
+    fprintf(f, "   --default-country <ISO2>       : use this country when town lookup has no match\n");
     fprintf(f, "-x (--index-size)                 : set maximum country index size in bytes\n");
     fprintf(f, "-z (--compression-level) <level>  : set the compression level\n");
     fprintf(f, "-C (--compression-method) <method>: compression method (zlib or lzma, default zlib)\n");
@@ -359,6 +362,7 @@ static int parse_option(struct maptool_params *p, char **argv, int argc, int *op
     struct attr *attrs[10];
     int pos, c, i;
 
+    enum { OPT_DEFAULT_COUNTRY = 256 };
     static struct option long_options[] = {
         {"32bit",              0, 0, '3'},
         {"64bit",              0, 0, '6'},
@@ -369,6 +373,7 @@ static int parse_option(struct maptool_params *p, char **argv, int argc, int *op
 #ifdef HAVE_POSTGRESQL
         {"db",                 1, 0, 'd'},
 #endif
+        {"default-country",    1, 0, OPT_DEFAULT_COUNTRY},
         {"dedupe-ways",        0, 0, 'w'},
         {"dump",               0, 0, 'D'},
         {"dump-coordinates",   0, 0, 'c'},
@@ -440,6 +445,13 @@ static int parse_option(struct maptool_params *p, char **argv, int argc, int *op
         break;
     case 'W':
         p->process_nodes = 0;
+        break;
+    case OPT_DEFAULT_COUNTRY:
+        default_country = country_from_iso2(optarg);
+        if (!default_country) {
+            fprintf(stderr, "Invalid default country %s\n", optarg);
+            exit(1);
+        }
         break;
     case 'U':
         unknown_country = 1;
@@ -614,7 +626,8 @@ static void osm_read_input_data(struct maptool_params *p, char *suffix) {
 #ifdef _MSC_VER
         exit_with_error("Option -P not yet supported on MSVC\n");
 #else
-        map_collect_data_osm_protobuf(p->input_file, &p->osm);
+        if (!map_collect_data_osm_protobuf(p->input_file, &p->osm))
+            exit_with_error("Invalid or incomplete OpenStreetMap PBF input.\n");
 #endif
     } else if (p->o5m)
         map_collect_data_osm_o5m(p->input_file, &p->osm);

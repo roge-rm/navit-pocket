@@ -83,6 +83,7 @@ struct coord coord_buffer[MAX_COORD_COUNT];
 
 struct attr_mapping {
     enum item_type type;
+    int fallback;
     int attr_present_idx_count;
     int attr_present_idx[0];
 };
@@ -852,7 +853,8 @@ static void build_attrmap_line(char *line) {
             *p++ = '\0';
         i = p;
     }
-    if (t[0] == 'w') {
+    attr_mapping->fallback = t[0] == 'v';
+    if (t[0] == 'w' || attr_mapping->fallback) {
         if (!i)
             i = "street_unkn";
     } else {
@@ -873,7 +875,7 @@ static void build_attrmap_line(char *line) {
         attr_mapping->attr_present_idx[attr_mapping_count++] = idx;
         attr_mapping->attr_present_idx_count = attr_mapping_count;
     }
-    if (t[0] == 'w') {
+    if (t[0] == 'w' || attr_mapping->fallback) {
         attr_mapping_way = g_realloc(attr_mapping_way, sizeof(*attr_mapping_way) * (attr_mapping_way_count + 1));
         attr_mapping_way[attr_mapping_way_count++] = attr_mapping;
         if (item_is_poly_place(*attr_mapping)) {
@@ -888,7 +890,7 @@ static void build_attrmap_line(char *line) {
             g_realloc(attr_mapping_way2poi, sizeof(*attr_mapping_way2poi) * (attr_mapping_way2poi_count + 1));
         attr_mapping_way2poi[attr_mapping_way2poi_count++] = attr_mapping;
     }
-    if (t[0] != 'w') {
+    if (t[0] != 'w' && !attr_mapping->fallback) {
         attr_mapping_node = g_realloc(attr_mapping_node, sizeof(*attr_mapping_node) * (attr_mapping_node_count + 1));
         attr_mapping_node[attr_mapping_node_count++] = attr_mapping;
     }
@@ -1812,7 +1814,7 @@ static void relation_add_tag(char *k, char *v) {
 
 static int attr_longest_match(struct attr_mapping **mapping, int mapping_count, enum item_type *types,
                               int types_count) {
-    int i, j, longest = 0, ret = 0, sum, val;
+    int i, j, longest = 0, ret = 0, sum, val, priority = 0;
     struct attr_mapping *curr;
     for (i = 0; i < mapping_count; i++) {
         sum = 0;
@@ -1826,11 +1828,15 @@ static int attr_longest_match(struct attr_mapping **mapping, int mapping_count, 
                 break;
             }
         }
-        if (sum > longest) {
+        if (sum <= 0 || priority > !curr->fallback)
+            continue;
+        /* Ordinary rules take precedence over fallback way detail rules. */
+        if (priority < !curr->fallback || sum > longest) {
+            priority = !curr->fallback;
             longest = sum;
             ret = 0;
         }
-        if (sum > 0 && sum == longest && ret < types_count)
+        if (sum == longest && ret < types_count)
             types[ret++] = curr->type;
     }
     return ret;
@@ -2293,6 +2299,8 @@ void osm_process_towns(FILE *in, FILE *boundaries, FILE *ways, char *suffix) {
         if (!tc_list)
             tc_list = osm_process_town_by_is_in(ib);
 
+        if (!tc_list && default_country)
+            tc_list = g_list_prepend(NULL, town_country_new(default_country));
         if (!tc_list && unknown_country)
             tc_list = osm_process_town_unknown_country();
 

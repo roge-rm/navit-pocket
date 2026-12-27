@@ -370,6 +370,11 @@ static void gui_internal_top_bar_resize(struct gui_priv *this, struct widget *w,
 struct widget *gui_internal_top_bar(struct gui_priv *this) {
     struct widget *w, *wm, *wh, *wc, *wcn;
     int dots_len, sep_len;
+#ifdef WINCE
+    const char *separator = " » ", *more = ".. » ";
+#else
+    const char *separator = "»", *more = ".. »";
+#endif
     GList *res = NULL, *l;
     int width, width_used = 0, use_sep = 0, incomplete = 0;
     struct graphics_gc *foreground = (this->flags & 256 ? this->background : this->text_foreground);
@@ -393,6 +398,11 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
                                        | (this->flags & 1 ? 0 : flags_fill));
     w->bl = this->spacing;
     w->spx = this->spacing;
+#ifdef WINCE
+    w->bl = 4;
+    w->br = 4;
+    w->bt = w->bb = 2;
+#endif
     w->background = this->background2;
     if ((this->flags & 6) == 6) {
         w->bl = 10;
@@ -401,12 +411,15 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
         w->bb = 6;
     }
     w->on_resize = gui_internal_top_bar_resize;
-    width = this->root.w - w->bl;
+    width = this->root.w - w->bl - w->br;
     if (!(this->flags & 2)) {
         wm = gui_internal_button_new_with_callback(this, NULL, image_new_s(this, "gui_map"),
                                                    gravity_center | orientation_vertical, gui_internal_cmd_return,
                                                    NULL);
         wm->speech = g_strdup(_("Back to map"));
+#ifdef WINCE
+        wm->bl = wm->br = 3;
+#endif
         gui_internal_widget_pack(this, wm);
         gui_internal_widget_append(w, wm);
         width -= wm->w;
@@ -416,6 +429,9 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
                                                    gravity_center | orientation_vertical, gui_internal_cmd_main_menu,
                                                    NULL);
         wh->speech = g_strdup(_("Main Menu"));
+#ifdef WINCE
+        wh->bl = wh->br = 3;
+#endif
         gui_internal_widget_pack(this, wh);
         gui_internal_widget_append(w, wh);
         width -= wh->w;
@@ -423,11 +439,11 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
     if (!(this->flags & 6))
         width -= w->spx;
     l = g_list_last(this->root.children);
-    wcn = gui_internal_label_new(this, ".. »");
+    wcn = gui_internal_label_new(this, more);
     wcn->foreground = foreground;
     dots_len = wcn->w;
     gui_internal_widget_destroy(this, wcn);
-    wcn = gui_internal_label_new(this, "»");
+    wcn = gui_internal_label_new(this, separator);
     wcn->foreground = foreground;
     sep_len = wcn->w;
     gui_internal_widget_destroy(this, wcn);
@@ -448,7 +464,7 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
                 break;
             }
             if (use_sep) {
-                struct widget *wct = gui_internal_label_new(this, "»");
+                struct widget *wct = gui_internal_label_new(this, separator);
                 wct->foreground = foreground;
                 res = g_list_prepend(res, wct);
                 width_used += sep_len + w->spx;
@@ -477,7 +493,7 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
             wc = l ? l->data : NULL;
         }
         if (wc) {
-            wcn = gui_internal_label_new(this, ".. »");
+            wcn = gui_internal_label_new(this, more);
             wcn->foreground = foreground;
             wcn->func = gui_internal_cmd_return;
             wcn->data = wc;

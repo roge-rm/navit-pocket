@@ -33,6 +33,7 @@ struct vehicle;
 #define TRANSPARENT_BG 1
 #define ITEM_HAS_TEXT 2
 #define DISABLE_OVERLAY 4
+#define REDRAW_ON_ENABLE 8
 
 struct osd_methods {
     void (*osd_destroy)(struct osd_priv *osd);
@@ -50,6 +51,7 @@ struct osd_item_methods {
 struct osd_item {
     struct point p;
     struct osd_item_methods meth;
+    struct osd_priv *redraw_priv;
     int flags, w, h, fg_line_width, font_size, osd_configuration, configured;
     int rel_w, rel_h, rel_x, rel_y;
     struct color color_bg, color_fg, text_color;

@@ -53,6 +53,11 @@ struct file {
     long map_file;
 #endif
     char *name;
+#ifdef WINCE
+    int reopen_flags;
+    long long reopen_mtime;
+    int reopen_enabled;
+#endif
     int special;
     int cache;
     int requests;
@@ -72,6 +77,9 @@ int file_is_reg(const char *name);
 long long file_size(struct file *file);
 int file_mkdir(char *name, int pflag);
 int file_mmap(struct file *file);
+#ifdef WINCE
+void file_enable_reopen(struct file *file);
+#endif
 unsigned char *file_data_read(struct file *file, long long offset, int size);
 unsigned char *file_data_read_special(struct file *file, int size, int *size_ret);
 unsigned char *file_data_read_all(struct file *file);

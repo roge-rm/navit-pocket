@@ -128,6 +128,7 @@ struct scroll_buttons {
  *
  */
 struct table_data {
+    int min_row_height;
     /**
      * A GList pointer into a widget->children list that indicates the row
      * currently being rendered at the top of the table.

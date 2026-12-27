@@ -235,6 +235,8 @@ static struct item *map_rect_get_item_textfile(struct map_rect_priv *mr) {
         textfile_coord_get(mr, &c, 1);
     }
     for (;;) {
+        if (!mr->f || ferror(mr->f))
+            return NULL;
         if (feof(mr->f)) {
             dbg(lvl_debug, "map_rect_get_item_textfile: eof %d", mr->item.id_hi);
             if (mr->m->flags & 1) {
@@ -254,7 +256,8 @@ static struct item *map_rect_get_item_textfile(struct map_rect_priv *mr) {
                 mr->lastlen = 0;
 #endif
             } else {
-                fseek(mr->f, 0, SEEK_SET);
+                if (fseek(mr->f, 0, SEEK_SET))
+                    return NULL;
                 clearerr(mr->f);
             }
             get_line(mr);
@@ -310,8 +313,26 @@ static struct item *map_rect_get_item_byid_textfile(struct map_rect_priv *mr, in
         mr->pos = 0;
         mr->lastlen = 0;
 #endif /* _MSC_VER */
-    } else
-        fseek(mr->f, id_lo, SEEK_SET);
+    } else {
+        if (mr->f && fseek(mr->f, id_lo, SEEK_SET) == 0) {
+            clearerr(mr->f);
+            get_line(mr);
+            if (!ferror(mr->f)) {
+                mr->item.id_hi = id_hi;
+                return map_rect_get_item_textfile(mr);
+            }
+        }
+#ifdef WINCE
+        /* The bookmark file handle may have gone stale during suspend. */
+        if (mr->f)
+            fclose(mr->f);
+        mr->f = fopen(mr->m->filename, "r");
+        if (!mr->f || fseek(mr->f, id_lo, SEEK_SET))
+            return NULL;
+#else
+        return NULL;
+#endif
+    }
     get_line(mr);
     mr->item.id_hi = id_hi;
     return map_rect_get_item_textfile(mr);

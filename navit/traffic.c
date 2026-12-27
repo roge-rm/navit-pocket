@@ -1703,13 +1703,16 @@ static int traffic_point_match_segment_attributes(struct traffic_point *this_, s
  *
  * If the segment is impassable in the given direction, the cost is always `INT_MAX`.
  *
+ * @param rg The graph used for matching
  * @param over The segment
  * @param data Data for the segments added to the map
  * @param dir The direction (positive numbers indicate positive direction)
  *
  * @return The cost of the segment
  */
-static int traffic_route_get_seg_cost(struct route_graph_segment *over, struct seg_data *data, int dir) {
+static int traffic_route_get_seg_cost(struct route_graph *rg, struct route_graph_segment *over,
+                                      struct seg_data *data, int dir) {
+    int score;
     if (over->data.flags & (dir >= 0 ? AF_ONEWAYREV : AF_ONEWAY))
         return INT_MAX;
     if (dir > 0 && (over->start->flags & RP_TURN_RESTRICTION))
@@ -1722,7 +1725,8 @@ static int traffic_route_get_seg_cost(struct route_graph_segment *over, struct s
     if (!(over->data.flags & data->flags & AF_ALL))
         return INT_MAX;
 
-    return over->data.len * (100 - over->data.score) * (PENALTY_SEGMENT_MATCH - 1) / 100 + over->data.len;
+    score = route_graph_segment_score(rg, over);
+    return over->data.len * (100 - score) * (PENALTY_SEGMENT_MATCH - 1) / 100 + over->data.len;
 }
 
 /**
@@ -2061,6 +2065,7 @@ static struct route_graph *traffic_location_get_route_graph(struct traffic_locat
     traffic_location_set_enclosing_rect(this_, NULL);
 
     rg = g_new0(struct route_graph, 1);
+    rg->store_segment_scores = 1;
 
     rg->done_cb = NULL;
     rg->busy = 1;
@@ -2258,7 +2263,7 @@ static struct route_graph_point *traffic_route_flood_graph(struct route_graph *r
         p->el = NULL; /* This point is permanently calculated now, we've taken it out of the heap */
         s = p->start;
         while (s) { /* Iterating all the segments leading away from our point to update the points at their ends */
-            val = traffic_route_get_seg_cost(s, data, -1);
+            val = traffic_route_get_seg_cost(rg, s, data, -1);
 
             dbg(lvl_debug, "  negative segment, val=%d", val);
 
@@ -2283,7 +2288,7 @@ static struct route_graph_point *traffic_route_flood_graph(struct route_graph *r
         }
         s = p->end;
         while (s) { /* Doing the same as above with the segments leading towards our point */
-            val = traffic_route_get_seg_cost(s, data, 1);
+            val = traffic_route_get_seg_cost(rg, s, data, 1);
 
             dbg(lvl_debug, "  positive segment, val=%d", val);
 

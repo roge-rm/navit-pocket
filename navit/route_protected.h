@@ -34,9 +34,14 @@
 extern "C" {
 #endif
 
+#if defined(WINCE) && !defined(AVOID_FLOAT)
+#include "route_scale.h"
+#endif
+
 #define RP_TRAFFIC_DISTORTION 1
 #define RP_TURN_RESTRICTION 2
 #define RP_TURN_RESTRICTION_RESOLVED 4
+#define RP_DESTINATION 8
 
 #define RSD_MAXSPEED(x) *((int *)route_segment_data_field_pos((x), attr_maxspeed))
 
@@ -61,10 +66,6 @@ struct route_graph_point {
                                           *  point, or that this point has not yet been examined. */
     int rhs;                             /**< Lookahead value based on neighbors’ `value`; used for recalculation and
                                           *   equal to `value` after the route graph has been flooded. */
-    int dst_val;                         /**< For points close to the destination, this is the cost of the point if it
-                                          *   is the last in the graph; `INT_MAX` for all other points. */
-    struct route_graph_segment *dst_seg; /**< For points close to the destination, this is the segment over which the
-                                          * destination can be reached directly */
     struct coord c;                      /**< Coordinates of this point */
     int flags;                           /**< Flags for this point (e.g. traffic distortion) */
 };
@@ -78,8 +79,6 @@ struct route_segment_data {
     struct item item; /**< The item (e.g. street) that this segment represents. */
     int flags;        /**< Flags e.g. for access, restrictions, segmentation or roundabouts. */
     int len;          /**< Length of this segment, in meters */
-    int score;        /**< Used by the traffic module to give preference to some
-                       *   segments over others */
     /*NOTE: After a segment, various fields may follow, depending on what flags are set. Order of fields:
                             1.) maxspeed			Maximum allowed speed on this segment. Present if
        AF_SPEED_LIMIT is set. 2.) offset				If the item is segmented (i.e. represented by
@@ -139,6 +138,11 @@ struct route_graph_segment {
  * each segment.
  */
 struct route_graph {
+    struct route_candidate *candidates;
+    int store_segment_scores; /**< Store a match score after each segment's optional data. */
+#if defined(WINCE) && !defined(AVOID_FLOAT)
+    struct route_scale_cache scale_cache;
+#endif
     int busy;                              /**< Route calculation is in progress: the graph is being built,
                                             *   flooded or the path is being built (a more detailed status can be
                                             *   obtained from the route’s status attribute) */
@@ -174,6 +178,7 @@ struct route_graph_point *route_graph_get_point_next(struct route_graph *this, s
 void route_graph_add_segment(struct route_graph *this, struct route_graph_point *start, struct route_graph_point *end,
                              struct route_graph_segment_data *data);
 int route_graph_segment_is_duplicate(struct route_graph_point *start, struct route_graph_segment_data *data);
+int route_graph_segment_score(const struct route_graph *this, const struct route_graph_segment *segment);
 void route_graph_free_segments(struct route_graph *this);
 void route_graph_build_done(struct route_graph *rg, int cancel);
 void route_recalculate_partial(struct route *this_);

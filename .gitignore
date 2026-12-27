@@ -10,3 +10,32 @@
 /navit/android/cmake_plugin_settings.txt
 /nbproject/
 navit/android/checkstyle
+
+# Local plans and agent files
+AGENTS.md
+CLAUDE.md
+HANDOFF.md
+.agents/
+.claude/
+.codex/
+plan.md
+*-plan.md
+plans/
+
+# Navit Pocket development and generated files
+/dev/
+/pocket/dev/
+/pocket/card.py
+/pocket/preview.py
+/pocket/search_trial.py
+/pocket/transfer.sh
+/pocket/trial.py
+/pocket/test_*.py
+/pocket/test_*.c
+/evidence/
+/out/
+__pycache__/
+*.py[cod]
+*.osm.pbf
+*.img
+map.bin

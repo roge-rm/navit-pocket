@@ -213,6 +213,9 @@ struct file *file_create(char *name, struct attr **options) {
             g_free(file);
             return NULL;
         }
+#ifdef WINCE
+        file->reopen_flags = open_flags & ~(O_CREAT | O_TRUNC);
+#endif
         dbg(lvl_debug, "fd=%d", file->fd);
         file->size = lseek(file->fd, 0, SEEK_END);
         if (file->size < 0)
@@ -326,6 +329,42 @@ int file_mmap(struct file *file) {
     return 1;
 }
 
+#ifdef WINCE
+void file_enable_reopen(struct file *file) {
+    struct stat info;
+
+    if (!stat(file->name, &info) && info.st_size == file->size) {
+        file->reopen_mtime = info.st_mtime;
+        file->reopen_enabled = 1;
+    }
+}
+
+static int file_reopen(struct file *file) {
+    struct stat info;
+
+    if (!file->reopen_enabled || stat(file->name, &info)
+        || info.st_size != file->size || info.st_mtime != file->reopen_mtime)
+        return 0;
+    if (file->fd != -1)
+        close(file->fd);
+    file->fd = open(file->name, file->reopen_flags, 0666);
+    return file->fd != -1;
+}
+#endif
+
+static int file_read_at(struct file *file, long long offset, void *buffer, int size) {
+    if (file->fd != -1 && offset >= 0 && lseek(file->fd, offset, SEEK_SET) == offset
+        && read(file->fd, buffer, size) == size)
+        return 1;
+#ifdef WINCE
+    /* Suspend invalidates open SD handles even if the card stays inserted. */
+    if (offset >= 0 && file_reopen(file) && lseek(file->fd, offset, SEEK_SET) == offset
+        && read(file->fd, buffer, size) == size)
+        return 1;
+#endif
+    return 0;
+}
+
 unsigned char *file_data_read(struct file *file, long long offset, int size) {
     void *ret;
     if (file->special)
@@ -340,9 +379,8 @@ unsigned char *file_data_read(struct file *file, long long offset, int size) {
         ret = cache_insert_new(file_cache, &id, size);
     } else
         ret = g_malloc(size);
-    lseek(file->fd, offset, SEEK_SET);
-    if (read(file->fd, ret, size) != size) {
-        file_data_free(file, ret);
+    if (!file_read_at(file, offset, ret, size)) {
+        file_data_remove(file, ret);
         ret = NULL;
     }
     return ret;
@@ -525,10 +563,8 @@ unsigned char *file_data_read_method(struct file *file, long long offset, int si
         ret = cache_insert_new(file_cache, &id, size_uncomp);
     } else
         ret = g_malloc(size_uncomp);
-    lseek(file->fd, offset, SEEK_SET);
-
     buffer = (char *)g_malloc(size);
-    if (read(file->fd, buffer, size) != size) {
+    if (!file_read_at(file, offset, buffer, size)) {
         file_data_remove(file, ret);
         ret = NULL;
     } else {
@@ -710,7 +746,8 @@ void file_destroy(struct file *f) {
     switch (f->special) {
     case 0:
     case 1:
-        close(f->fd);
+        if (f->fd != -1)
+            close(f->fd);
         break;
     }
 

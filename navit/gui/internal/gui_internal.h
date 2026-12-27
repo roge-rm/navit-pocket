@@ -51,6 +51,7 @@ enum flags {
     flags_swap = 0x400,
     flags_scrollx = 0x800,
     flags_scrolly = 0x1000,
+    flags_tiles = 0x2000,
     orientation_horizontal = 0x10000,
     orientation_vertical = 0x20000,
     orientation_horizontal_vertical = 0x40000,

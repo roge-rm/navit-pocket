@@ -58,6 +58,8 @@ static enum item_type selectors_RestaurantTypes[] = {type_poi_bar,
                                                      type_poi_cafe,
                                                      type_poi_pub,
                                                      type_poi_pub,
+                                                     type_poi_dining,
+                                                     type_poi_dining,
                                                      type_none};
 static enum item_type selectors_ShoppingTypes[] = {type_poi_mall,
                                                    type_poi_mall,
@@ -84,6 +86,8 @@ static enum item_type selectors_ServiceTypes[] = {type_poi_marina,
                                                   type_poi_information,
                                                   type_poi_pharmacy,
                                                   type_poi_pharmacy,
+                                                  type_poi_shop_drugstore,
+                                                  type_poi_shop_drugstore,
                                                   type_poi_personal_service,
                                                   type_poi_repair_service,
                                                   type_poi_restroom,
@@ -290,6 +294,20 @@ void gui_internal_poi_param_set_filter(struct poi_param *param, char *text) {
     } while (s2 && *s2);
 }
 
+gboolean gui_internal_poi_param_set_category(struct poi_param *param, const char *category) {
+    unsigned int i;
+
+    for (i = 0; i < sizeof(selectors) / sizeof(selectors[0]); i++) {
+        if (!strcmp(selectors[i].icon, category)) {
+            param->sel = 1;
+            param->selnb = i;
+            param->nearby = TRUE;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 static struct widget *gui_internal_cmd_pois_selector(struct gui_priv *this, struct pcoord *c, int pagenb) {
     struct widget *wl, *wb;
     int nitems, nrows;
@@ -430,6 +448,28 @@ char *gui_internal_compose_item_address_string(struct item *item, int prependPos
     if (item_attr_get(item, attr_address, &attr))
         s = g_strjoin(" ", s, "|", map_convert_string_tmp(item->map, attr.u.str), NULL);
     return s;
+}
+
+static struct widget *gui_internal_nearby_item(struct gui_priv *this, struct item_data *data,
+                                                const struct selector *category) {
+    const char *name = *data->label ? data->label : _("Unnamed place");
+    char *text;
+    struct widget *row;
+    struct graphics_image *icon = gui_internal_poi_icon(this, &data->item);
+
+    if (!icon)
+        icon = image_new_xs(this, category->icon);
+    if (data->dist < 1000)
+        text = g_strdup_printf(_("%d m  %s"), data->dist, name);
+    else
+        text = g_strdup_printf(_("%.1f km  %s"), data->dist / 1000.0, name);
+    row = gui_internal_button_new_with_callback(this, text, icon,
+                                           gravity_left_center | orientation_horizontal | flags_fill,
+                                           gui_internal_cmd_position, (void *)10);
+    row->name = g_strdup(name);
+    row->item = data->item;
+    g_free(text);
+    return row;
 }
 
 static int gui_internal_cmd_pois_item_selected(struct poi_param *param, struct item *item) {
@@ -732,8 +772,15 @@ void gui_internal_cmd_pois(struct gui_priv *this, struct widget *wm, void *data)
     wtable =
         gui_internal_widget_table_new(this, gravity_left_top | flags_fill | flags_expand | orientation_vertical, 1);
     td = wtable->data;
+    if (param->nearby)
+        td->min_row_height = 34;
 
     gui_internal_widget_append(w2, wtable);
+    if (param->nearby && !it) {
+        row = gui_internal_widget_table_row_new(this, gravity_left | flags_fill | orientation_horizontal);
+        gui_internal_widget_append(row, gui_internal_label_new(this, _("No places found")));
+        gui_internal_widget_append(wtable, row);
+    }
 
     // Move items from heap to the table
     for (i = 0;; i++) {
@@ -746,7 +793,11 @@ void gui_internal_cmd_pois(struct gui_priv *this, struct widget *wm, void *data)
         dbg(lvl_debug, "dist1: %i, dist2: %i", data->dist, (-key) >> 10);
         if (i == (it - pagesize * pagenb) && data->dist > prevdist)
             prevdist = data->dist;
-        wi = gui_internal_cmd_pois_item(this, &center, &data->item, &data->c, route.u.route, data->dist, data->label);
+        if (param->nearby)
+            wi = gui_internal_nearby_item(this, data, isel);
+        else
+            wi = gui_internal_cmd_pois_item(this, &center, &data->item, &data->c, route.u.route, data->dist,
+                                             data->label);
         wi->c.x = data->c.x;
         wi->c.y = data->c.y;
         wi->c.pro = pro;

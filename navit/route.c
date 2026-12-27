@@ -1365,6 +1365,40 @@ static struct route_graph_point *route_graph_get_point_last(struct route_graph *
     return ret;
 }
 
+/* Only the ends of destination segments have a direct cost to the destination. */
+struct route_candidate {
+    struct route_candidate *next;
+    struct route_graph_point *point;
+    struct route_graph_segment *segment;
+    int cost;
+};
+
+static void route_candidates_clear(struct route_graph *graph) {
+    while (graph->candidates) {
+        struct route_candidate *c = graph->candidates;
+        graph->candidates = c->next;
+        c->point->flags &= ~RP_DESTINATION;
+        g_free(c);
+    }
+}
+
+static void route_candidate_set(struct route_graph *graph, struct route_graph_point *point,
+                                struct route_graph_segment *segment, int cost) {
+    struct route_candidate *c = NULL;
+    if (point->flags & RP_DESTINATION)
+        for (c = graph->candidates; c && c->point != point; c = c->next)
+            ;
+    if (!c) {
+        c = g_new(struct route_candidate, 1);
+        c->next = graph->candidates;
+        graph->candidates = c;
+        c->point = point;
+        point->flags |= RP_DESTINATION;
+    }
+    c->segment = segment;
+    c->cost = cost;
+}
+
 /**
  * @brief Create a new point for the route graph with the specified coordinates
  *
@@ -1383,7 +1417,6 @@ static struct route_graph_point *route_graph_point_new(struct route_graph *this,
     p->hash_next = this->hash[hashval];
     this->hash[hashval] = p;
     p->value = INT_MAX;
-    p->dst_val = INT_MAX;
     p->c = *f;
     return p;
 }
@@ -1418,6 +1451,7 @@ struct route_graph_point *route_graph_add_point(struct route_graph *this, struct
 void route_graph_free_points(struct route_graph *this) {
     struct route_graph_point *curr, *next;
     int i;
+    route_candidates_clear(this);
     for (i = 0; i < HASH_SIZE; i++) {
         curr = this->hash[i];
         while (curr) {
@@ -1434,7 +1468,7 @@ void route_graph_free_points(struct route_graph *this) {
  *
  * This method is normally called after building a fresh route graph, or resetting an existing one. It iterates over
  * all potential destination nodes (i.e. all nodes which are part of the destination’s street) and initializes them:
- * The `dst_val` and `rhs` values are set according to their cost to reach the destination.
+ * Store each candidate’s direct cost and initialise its `rhs` to that cost.
  *
  * @param this The route graph to initialize
  * @param dst The destination of the route
@@ -1450,18 +1484,16 @@ static void route_graph_init(struct route_graph *this, struct route_info *dst, s
         if (val != INT_MAX) {
             val = val * (100 - dst->percent) / 100;
             s->end->seg = s;
-            s->end->dst_seg = s;
             s->end->rhs = val;
-            s->end->dst_val = val;
+            route_candidate_set(this, s->end, s, val);
             s->end->el = fh_insertkey(this->heap, MIN(s->end->rhs, s->end->value), s->end);
         }
         val = route_value_seg(profile, NULL, s, 1);
         if (val != INT_MAX) {
             val = val * dst->percent / 100;
             s->start->seg = s;
-            s->start->dst_seg = s;
             s->start->rhs = val;
-            s->start->dst_val = val;
+            route_candidate_set(this, s->start, s, val);
             s->start->el = fh_insertkey(this->heap, MIN(s->start->rhs, s->start->value), s->start);
         }
     }
@@ -1471,9 +1503,7 @@ static void route_graph_init(struct route_graph *this, struct route_info *dst, s
  * @brief Resets all nodes
  *
  * This iterates through all the points in the route graph, resetting them to their initial state.
- * The `value` (cost to reach the destination via `seg`) and `dst_val` (cost to destination if this point is the last
- * in the route) members of each point are reset to`INT_MAX`, the `seg` member (cheapest way to destination) is reset
- * to `NULL` and the `el` member (pointer to element in Fibonacci heap) is also reset to `NULL`.
+ * Clear the destination candidates, reset `value` and `rhs` to `INT_MAX` and clear `seg` and `el`.
  *
  * The Fibonacci heap is also cleared. Inconsistencies between `el` and Fibonacci heap membership are handled
  * gracefully, i.e. `el` is reset even if it is invalid, and points are removed from the heap regardless of their `el`
@@ -1492,14 +1522,13 @@ static void route_graph_reset(struct route_graph *this) {
     struct route_graph_point *curr;
     int i;
 
+    route_candidates_clear(this);
     for (i = 0; i < HASH_SIZE; i++) {
         curr = this->hash[i];
         while (curr) {
             curr->value = INT_MAX;
-            curr->dst_val = INT_MAX;
             curr->rhs = INT_MAX;
             curr->seg = NULL;
-            curr->dst_seg = NULL;
             curr->el = NULL;
             curr = curr->hash_next;
         }
@@ -1567,6 +1596,20 @@ static int route_segment_data_size(int flags) {
     return ret;
 }
 
+static int route_graph_segment_size(const struct route_graph *this, int flags) {
+    return sizeof(struct route_graph_segment) - sizeof(struct route_segment_data)
+           + route_segment_data_size(flags) + (this->store_segment_scores ? sizeof(int) : 0);
+}
+
+int route_graph_segment_score(const struct route_graph *this, const struct route_graph_segment *segment) {
+    int score = 0;
+    if (this->store_segment_scores) {
+        int size = route_graph_segment_size(this, segment->data.flags);
+        memcpy(&score, (const char *)segment + size - sizeof(score), sizeof(score));
+    }
+    return score;
+}
+
 /**
  * @brief Checks if the route graph already contains a particular segment.
  *
@@ -1606,8 +1649,7 @@ void route_graph_add_segment(struct route_graph *this, struct route_graph_point 
     struct route_graph_segment *s;
     int size;
 
-    size = sizeof(struct route_graph_segment) - sizeof(struct route_segment_data)
-           + route_segment_data_size(data->flags);
+    size = route_graph_segment_size(this, data->flags);
     s = g_slice_alloc0(size);
     if (!s) {
         printf("%s:Out of memory\n", __FUNCTION__);
@@ -1623,7 +1665,8 @@ void route_graph_add_segment(struct route_graph *this, struct route_graph_point 
     s->data.len = data->len;
     s->data.item = *data->item;
     s->data.flags = data->flags;
-    s->data.score = data->score;
+    if (this->store_segment_scores)
+        memcpy((char *)s + size - sizeof(data->score), &data->score, sizeof(data->score));
 
     if (data->flags & AF_SPEED_LIMIT)
         RSD_MAXSPEED(&s->data) = data->maxspeed;
@@ -1860,8 +1903,7 @@ void route_graph_free_segments(struct route_graph *this) {
     curr = this->route_segments;
     while (curr) {
         next = curr->next;
-        size = sizeof(struct route_graph_segment) - sizeof(struct route_segment_data)
-               + route_segment_data_size(curr->data.flags);
+        size = route_graph_segment_size(this, curr->data.flags);
         g_slice_free1(size, curr);
         curr = next;
     }
@@ -1940,6 +1982,13 @@ static int route_time_seg(struct vehicleprofile *profile, struct route_segment_d
     int time = INT_MAX;
     int speed = route_seg_speed(profile, over, dist);
 
+#ifdef WINCE
+    /* Metres to tenths of a second at km/h. Keep the general case for traffic and long segments. */
+    if (speed > 0 && !dist && over->len >= 0 && over->len <= INT_MAX / 36) {
+        time = over->len * 36 / speed;
+        return time ? time : 1;
+    }
+#endif
     if (speed)
         time = over->len * MPS_TO_KPH * 10 / speed + (dist ? dist->delay : 0);
     if (!time)
@@ -2124,15 +2173,26 @@ static int route_value_add(int val1, int val2) {
  * @param profile The vehicle profile to use for routing. This determines which ways are passable and how their costs
  * are calculated.
  * @param p The point to evaluate
- * @param heap The heap
+ * @param graph The graph containing the heap and destination candidates
  */
 static void route_graph_point_update(struct vehicleprofile *profile, struct route_graph_point *p,
-                                     struct fibheap *heap) {
+                                     struct route_graph *graph) {
     struct route_graph_segment *s = NULL;
     int new, val;
+    struct fibheap *heap = graph->heap;
 
-    p->rhs = p->dst_val;
-    p->seg = p->dst_seg;
+    p->rhs = INT_MAX;
+    p->seg = NULL;
+    if (p->flags & RP_DESTINATION) {
+        struct route_candidate *c;
+        for (c = graph->candidates; c; c = c->next) {
+            if (c->point == p) {
+                p->rhs = c->cost;
+                p->seg = c->segment;
+                break;
+            }
+        }
+    }
 
     for (s = p->start; s; s = s->start_next) { /* Iterate over all the segments leading away from our point */
         val = route_value_seg(profile, s->end, s, 1);
@@ -2207,7 +2267,7 @@ static void route_graph_compute_shortest_path(struct route_graph *graph, struct 
         else {
             /* cost has increased, re-evaluate */
             p_min->value = INT_MAX;
-            route_graph_point_update(profile, p_min, graph->heap);
+            route_graph_point_update(profile, p_min, graph);
         }
 
         /* in any case, update rhs of predecessors (nodes from which we can reach p_min via a single segment) */
@@ -2215,12 +2275,12 @@ static void route_graph_compute_shortest_path(struct route_graph *graph, struct 
             if ((s->start == s->end) || (s->data.item.type < route_item_first) || (s->data.item.type > route_item_last))
                 continue;
             else if (route_value_seg(profile, NULL, s, -2) != INT_MAX)
-                route_graph_point_update(profile, s->end, graph->heap);
+                route_graph_point_update(profile, s->end, graph);
         for (s = p_min->end; s; s = s->end_next)
             if ((s->start == s->end) || (s->data.item.type < route_item_first) || (s->data.item.type > route_item_last))
                 continue;
             else if (route_value_seg(profile, NULL, s, 2) != INT_MAX)
-                route_graph_point_update(profile, s->start, graph->heap);
+                route_graph_point_update(profile, s->start, graph);
     }
     if (cb)
         callback_call_0(cb);
@@ -2315,9 +2375,9 @@ static void route_graph_add_traffic_distortion(struct route_graph *this, struct 
         route_graph_add_segment(this, s_pnt, e_pnt, &data);
         if (update) {
             if (!(data.flags & AF_ONEWAYREV))
-                route_graph_point_update(profile, s_pnt, this->heap);
+                route_graph_point_update(profile, s_pnt, this);
             if (!(data.flags & AF_ONEWAY))
-                route_graph_point_update(profile, e_pnt, this->heap);
+                route_graph_point_update(profile, e_pnt, this);
         }
     }
 }
@@ -2417,14 +2477,13 @@ static void route_graph_remove_traffic_distortion(struct route_graph *this, stru
             curr = prev->end_next;
         }
 
-        size = sizeof(struct route_graph_segment) - sizeof(struct route_segment_data)
-               + route_segment_data_size(found->data.flags);
+        size = route_graph_segment_size(this, found->data.flags);
         g_slice_free1(size, found);
 #endif
 
         /* TODO figure out if we need to update both points */
-        route_graph_point_update(profile, s_pnt, this->heap);
-        route_graph_point_update(profile, e_pnt, this->heap);
+        route_graph_point_update(profile, s_pnt, this);
+        route_graph_point_update(profile, e_pnt, this);
     }
 }
 
@@ -2482,6 +2541,20 @@ void route_graph_add_turn_restriction(struct route_graph *this, struct item *ite
     } else
         pnt[1]->flags |= RP_TURN_RESTRICTION;
 #endif
+}
+
+static inline double route_graph_distance(struct route_graph *graph, enum projection pro, struct coord *a,
+                                          struct coord *b) {
+#if defined(WINCE) && !defined(AVOID_FLOAT)
+    if (pro == projection_mg) {
+        /* The WinCE math header can omit the prototype. */
+        extern double sqrt(double);
+        double dx = a->x - b->x;
+        double dy = a->y - b->y;
+        return sqrt(dx * dx + dy * dy) / route_scale(&graph->scale_cache, (a->y + b->y) / 2);
+    }
+#endif
+    return transform_distance(pro, a, b);
 }
 
 /**
@@ -2571,7 +2644,7 @@ static void route_graph_add_street(struct route_graph *this, struct item *item, 
         s_pnt = route_graph_add_point(this, &l);
         if (!segmented) {
             while (item_coord_get(item, &c, 1)) {
-                len += transform_distance(map_projection(item->map), &l, &c);
+                len += route_graph_distance(this, map_projection(item->map), &l, &c);
                 l = c;
             }
             e_pnt = route_graph_add_point(this, &l);
@@ -2586,7 +2659,7 @@ static void route_graph_add_street(struct route_graph *this, struct item *item, 
                 isseg = item_coord_is_node(item);
                 rc = item_coord_get(item, &c, 1);
                 if (rc) {
-                    len += transform_distance(map_projection(item->map), &l, &c);
+                    len += route_graph_distance(this, map_projection(item->map), &l, &c);
                     l = c;
                     if (isseg) {
                         e_pnt = route_graph_add_point(this, &l);
@@ -3016,7 +3089,7 @@ static void route_graph_clone_segment(struct route_graph *this, struct route_gra
     data.len = s->data.len + 1;
     data.maxspeed = -1;
     data.dangerous_goods = 0;
-    data.score = s->data.score;
+    data.score = route_graph_segment_score(this, s);
     if (s->data.flags & AF_SPEED_LIMIT)
         data.maxspeed = RSD_MAXSPEED(&s->data);
     if (s->data.flags & AF_SEGMENTED)

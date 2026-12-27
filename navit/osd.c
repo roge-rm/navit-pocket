@@ -306,9 +306,20 @@ static void osd_std_reconfigure(struct osd_item *item, struct command_saved *cs)
 
     dbg(lvl_debug, "enter, item=%p, cs=%p", item, cs);
     if (!command_saved_error(cs)) {
+        int was_configured = item->configured;
         item->configured = !!command_saved_get_int(cs);
-        if (item->gr && !(item->flags & DISABLE_OVERLAY))
+        if (item->gr && !(item->flags & DISABLE_OVERLAY)) {
+            /* Refresh cached content before showing an overlay enabled by an async update. */
+            if (item->configured && !was_configured && item->redraw_priv && item->meth.draw) {
+                struct attr vehicle;
+                struct navit *nav = item->navit;
+                item->do_draw = 1;
+                item->meth.draw(item->redraw_priv, nav,
+                                navit_get_attr(nav, attr_vehicle, &vehicle, NULL) ? vehicle.u.vehicle : NULL);
+                item->do_draw = 0;
+            }
             graphics_overlay_disable(item->gr, !item->configured);
+        }
     } else {
         err = command_error_to_text(command_saved_error(cs));
         dbg(lvl_error, "Error in saved command: %s, cs=%p.", err, cs);
@@ -319,6 +330,9 @@ static void osd_std_reconfigure(struct osd_item *item, struct command_saved *cs)
 void osd_set_std_attr(struct attr **attrs, struct osd_item *item, int flags) {
     struct attr *attr;
     item->flags = flags;
+    attr = attr_search(attrs, attr_redraw_on_enable);
+    if (attr && attr->u.num)
+        item->flags |= REDRAW_ON_ENABLE;
     item->osd_configuration = -1;
     item->color_fg.r = 0xffff;
     item->color_fg.g = 0xffff;
@@ -535,6 +549,8 @@ void osd_set_std_graphic(struct navit *nav, struct osd_item *item, struct osd_pr
         graphics_gc_set_foreground(item->graphic_fg_text, &item->text_color);
     }
 
+    if (item->flags & REDRAW_ON_ENABLE)
+        item->redraw_priv = priv;
     osd_set_std_config(nav, item);
 
     item->resize_cb = callback_new_attr_2(callback_cast(osd_std_calculate_sizes_and_redraw), attr_resize, item, priv);

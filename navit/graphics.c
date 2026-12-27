@@ -1491,8 +1491,10 @@ static void xdisplay_free(struct displaylist *dl) {
 static inline struct displayitem_poly_holes *display_add_holes(struct item *item, int hole_count, char **p) {
     struct attr attr;
     struct displayitem_poly_holes *holes;
+#ifndef WINCE
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wcast-align"
+#endif
     holes = (struct displayitem_poly_holes *)*p;
     *p += sizeof(*holes);
     holes->count = 0;
@@ -1509,7 +1511,9 @@ static inline struct displayitem_poly_holes *display_add_holes(struct item *item
         *p += holes->ccount[holes->count] * sizeof(struct coord);
         holes->count++;
     }
+#ifndef WINCE
 #pragma GCC diagnostic pop
+#endif
     return holes;
 }
 

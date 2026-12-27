@@ -191,6 +191,7 @@ struct navigation {
     struct callback *idle_cb;       /**< Idle callback to process the route map */
     struct event_idle *idle_ev;     /**< The pointer to the idle event */
     int nav_status;                 /**< Status of the navigation engine */
+    enum nav_status guidance_status; /**< Status with routine position updates kept in guidance */
 };
 
 /** @brief Set of simplified distance values that are easy to be pronounced.
@@ -743,11 +744,22 @@ int navigation_get_attr(struct navigation *this_, enum attr_type type, struct at
     case attr_nav_status:
         attr->u.num = this_->nav_status;
         break;
+    case attr_guidance_status:
+        attr->u.num = this_->guidance_status;
+        break;
     default:
         return navit_object_get_attr((struct navit_object *)this_, type, attr, iter);
     }
     attr->type = type;
     return 1;
+}
+
+static void navigation_set_guidance_status(struct navigation *this_, enum nav_status status) {
+    if (this_->guidance_status != status) {
+        struct attr attr = ATTR_INT(guidance_status, status);
+        this_->guidance_status = status;
+        navit_object_callbacks((struct navit_object *)this_, &attr);
+    }
 }
 
 static void navigation_set_turnaround(struct navigation *this_, int val) {
@@ -3687,6 +3699,7 @@ static void navigation_update_done(struct navigation *this_, int cancel) {
             navigation_call_callbacks(this_, FALSE);
         }
         navigation_set_attr(this_, &nav_status);
+        navigation_set_guidance_status(this_, this_->first && this_->cmd_first ? status_routing : status_no_route);
     }
     /*
      * In order to ensure that route_mr holds either NULL or a valid pointer at any given time,
@@ -3748,6 +3761,8 @@ static void navigation_update_idle(struct navigation *this_) {
                 dbg(lvl_info, "wrong direction");
                 itm = NULL;
             }
+            if (!itm && this_->guidance_status == status_routing)
+                navigation_set_guidance_status(this_, status_recalculating);
             navigation_destroy_itms_cmds(this_, itm);
             if (itm) {
                 navigation_itm_update(itm, ritem);
@@ -3803,6 +3818,10 @@ static void navigation_update(struct navigation *this_, struct route *route, str
     case route_status_path_done_incremental:
         nav_status.u.num = (this_->nav_status >= status_recalculating) ? status_recalculating : status_calculating;
     }
+    /* Keep the current guidance when updating the path from a routine position fix. */
+    if (this_->guidance_status != status_routing
+        || (attr->u.num != route_status_building_path && attr->u.num != route_status_path_done_incremental))
+        navigation_set_guidance_status(this_, nav_status.u.num);
     navigation_set_attr(this_, &nav_status);
 
     if (attr->u.num == route_status_no_destination || attr->u.num == route_status_not_found

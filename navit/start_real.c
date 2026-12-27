@@ -47,7 +47,11 @@
 #    include <XGetopt.h>
 #endif
 #ifdef HAVE_API_WIN32_CE
+#    include "graphics.h"
 #    include "libc.h"
+#    include "map_update_wince.h"
+#    include "navit.h"
+#    include "splash_wince.h"
 #    include <windows.h>
 
 #    include <winbase.h>
@@ -78,6 +82,22 @@ int main_real(int argc, char *const *argv) {
     struct attr navit, conf;
 
     GList *list = NULL, *li;
+#ifdef HAVE_API_WIN32_CE
+    SetLastError(ERROR_SUCCESS);
+    HANDLE map_lock = CreateMutexW(NULL, FALSE, NAVIT_MAP_UPDATE_LOCK);
+    if (map_lock && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(map_lock);
+        MessageBoxW(NULL, L"Navit or its map updater is already running.", L"Navit Pocket", MB_OK);
+        return 5;
+    }
+    /* Hold the lock until the process exits. */
+    if (argc == 3 && !strcmp(argv[1], "--sd-root")) {
+        setenv("NAVIT_PREFIX", argv[2], 1);
+        argc = 1;
+    }
+    if (argc == 1)
+        splash_wince_show();
+#endif
     main_argc = argc;
     main_argv = argv;
 
@@ -230,7 +250,18 @@ int main_real(int argc, char *const *argv) {
     if (command) {
         command_evaluate(&conf, command);
     }
+#ifdef HAVE_API_WIN32_CE
+    {
+        struct graphics *graphics = navit_get_graphics(navit.u.navit);
+        struct attr type;
+        if (!graphics || !graphics_get_attr(graphics, attr_type, &type, NULL) || strcmp(type.u.str, "win32"))
+            splash_wince_close();
+    }
+#endif
     event_main_loop_run();
+#ifdef HAVE_API_WIN32_CE
+    splash_wince_close();
+#endif
 
     /* TODO: Android actually has no event loop, so we can't free all allocated resources here. Have to find better
      * place to free all allocations on program exit. And don't forget to free all the stuff allocated in the code

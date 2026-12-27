@@ -13,6 +13,10 @@ set(NAVIT_SRC announcement.c atom.c attr.c cache.c callback.c command.c config_.
 	profile.c profile_option.c projection.c roadprofile.c route.c script.c search.c speech.c start_real.c sunriset.c transform.c track.c
 	search_houseno_interpol.c traffic.c util.c vehicle.c vehicleprofile.c xmlconfig.c )
 
+if(WINCE)
+	list(APPEND NAVIT_SRC splash_wince.c)
+endif()
+
 if(NOT USE_PLUGINS)
 	list(APPEND NAVIT_SRC  ${CMAKE_CURRENT_BINARY_DIR}/builtin.c)
 endif(NOT USE_PLUGINS)
@@ -72,6 +76,11 @@ if(NOT ANDROID)
 	set(NAVIT_START_SRC start.c)
 	if(WIN32 OR WINCE AND NOT WIN_OMIT_RESOURCES)
 		list(APPEND NAVIT_START_SRC ${CMAKE_CURRENT_SOURCE_DIR}/gui/win32/resources/resource.rc)
+		if(WINCE)
+			set_property(SOURCE gui/win32/resources/resource.rc APPEND PROPERTY OBJECT_DEPENDS
+				"${CMAKE_CURRENT_SOURCE_DIR}/gui/win32/resources/pocket-icon.rc"
+				"${CMAKE_CURRENT_SOURCE_DIR}/gui/win32/resources/navit-pocket.ico")
+		endif()
 	else()
 		if (APPLE)
 			set(NAVIT_START_SRC start_apple.m)

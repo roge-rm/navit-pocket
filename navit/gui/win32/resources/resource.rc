@@ -11,6 +11,10 @@
 //
 
 IDB_NAVITTOOLBAR BITMAP  DISCARDABLE "toolbar.bmp"
+#ifdef WINCE
+#include "pocket-icon.rc"
+#else
 IDI_NAVIT ICON    DISCARDABLE     "navit.ico"
+#endif
 
 HI_RES_AWARE CEUX {1}

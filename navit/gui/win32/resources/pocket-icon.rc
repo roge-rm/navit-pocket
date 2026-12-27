@@ -1,0 +1,3 @@
+#include "resource.h"
+
+IDI_NAVIT ICON DISCARDABLE "navit-pocket.ico"

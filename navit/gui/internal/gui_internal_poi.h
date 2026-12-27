@@ -21,6 +21,7 @@ struct poi_param {
      * Index to struct selector selectors[], shows what type of POIs is defined.
      */
     unsigned char selnb;
+    gboolean nearby;
     /**
      * Page number to display.
      */
@@ -55,6 +56,7 @@ struct item;
 struct poi_param;
 struct widget;
 void gui_internal_poi_param_free(void *p);
+gboolean gui_internal_poi_param_set_category(struct poi_param *param, const char *category);
 void gui_internal_poi_param_set_filter(struct poi_param *param, char *text);
 struct widget *gui_internal_cmd_pois_item(struct gui_priv *this, struct coord *center, struct item *item,
                                           struct coord *c, struct route *route, int dist, char *name);
