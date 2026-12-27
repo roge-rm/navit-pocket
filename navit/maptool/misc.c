@@ -315,9 +315,7 @@ struct tile_process_thread {
     GThread *thread;
     char *scratch_buf;
     size_t scratch_size;
-#ifdef HAVE_LZMA
     void *allocator;
-#endif
 };
 
 static gpointer process_tile_worker(gpointer data) {
@@ -346,8 +344,10 @@ static gpointer process_tile_worker(gpointer data) {
 
 static void tile_worker_pool_init(int n_threads, struct zip_info *zip_info) {
     int i;
+#ifdef HAVE_LZMA
     int compression_level = zip_get_compression_level(zip_info);
     int compression_method = zip_get_compression_method(zip_info);
+#endif
     if (n_threads <= 0) {
         fprintf(stderr, "Invalid thread count %d\n", n_threads);
         exit(1);
