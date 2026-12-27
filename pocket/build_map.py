@@ -90,7 +90,7 @@ def build_map(source: Path, output: Path, maptool: Path, scratch: Path,
                     if not line:
                         continue
                     last = line
-                    phase = re.fullmatch(r"PROGRESS: Phase \d+: (.+?) \d+:\d+ \d+ MB", line)
+                    phase = re.fullmatch(r"PROGRESS: Phase \d+: (.+?) \d+:\d+(?: \d+ MB)?", line)
                     if phase:
                         progress(phase[1].capitalize())
                 if process.wait():

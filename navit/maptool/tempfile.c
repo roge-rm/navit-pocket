@@ -19,6 +19,7 @@
 #include "debug.h"
 #include "maptool.h"
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -36,7 +37,7 @@ char *tempfile_obtain_prefix() {
         tmpfile_prefix = calloc(tmpfile_prefix_size, 1);
 
         snprintf(tmpfile_prefix, tmpfile_prefix_size, "maptool_%d.tmp", getpid());
-        if (mkdir(tmpfile_prefix, 0755)) {
+        if (g_mkdir(tmpfile_prefix, 0755)) {
             perror("Error creating directory");
             exit(1);
         }
@@ -92,5 +93,5 @@ void tempfile_rename(char *suffix, char *from, char *to) {
     char buffer_from[4096], buffer_to[4096];
     sprintf(buffer_from, "%s/%s_%s.tmp", tempfile_obtain_prefix(), from, suffix);
     sprintf(buffer_to, "%s/%s_%s.tmp", tempfile_obtain_prefix(), to, suffix);
-    dbg_assert(rename(buffer_from, buffer_to) == 0);
+    dbg_assert(g_rename(buffer_from, buffer_to) == 0);
 }
