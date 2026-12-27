@@ -25,6 +25,12 @@
 #include <glib.h>
 #include <time.h>
 
+#if defined(__MINGW32__) && !defined(HAVE_GETLINE)
+#    include <stdio.h>
+#    include <sys/types.h>
+ssize_t getline(char **lineptr, size_t *n, FILE *stream);
+#endif
+
 #define MAX_MISMATCH 100
 
 /**
