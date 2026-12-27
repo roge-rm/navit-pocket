@@ -36,12 +36,10 @@ Map</text></img>
 
 
 DATA_LICENCES = b"""
-            <a name='Data licences'><text>Data licences</text>
-                <div orientation='vertical' gravity='center'>
-                    <div>OpenStreetMap contributors</div>
-                    <div>Open Database License 1.0</div>
-                    <div>openstreetmap.org/copyright</div>
-                </div>
+            <a name='Data licences' class='clist'><text>Data licences</text>
+                <div orientation='vertical' gravity='left_top'>OpenStreetMap contributors
+Open Database License 1.0
+openstreetmap.org/copyright</div>
             </a>
             """
 
