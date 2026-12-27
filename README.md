@@ -11,7 +11,7 @@ Map data © OpenStreetMap contributors. [OpenStreetMap copyright](https://www.op
 ## Quick start
 
 1. Open [GitHub Releases](https://github.com/roge-rm/navit-pocket/releases) and choose the Alberta Car download for [SD](#run-from-sd) or the [iPAQ File Store](#copy-to-the-ipaq-file-store).
-2. Put the files on the device and open navit.exe in File Explorer.
+2. Put the files on the device and open `navit.exe` in File Explorer.
 3. Tap **Menu**, then **Search** for an address or **Nearby** for fuel, food and other places.
 
 ## Supported devices
@@ -30,11 +30,11 @@ The release candidate was checked on the rx5915 in Frond. Testing on the physica
 
 Download the Alberta SD image ZIP. Unpack the image and write it to a spare SD card with an image writer. Writing the image replaces the card's contents.
 
-In File Explorer, open the card, open navit, then tap navit.exe. The app uses about 2 MiB of temporary space on the device. Its map and saved places stay on the card.
+In File Explorer, open the card, open `navit`, then tap `navit.exe`. The app uses about 2 MiB of temporary space on the device. Its map and saved places stay on the card.
 
 ### Copy to the iPAQ File Store
 
-Download the Alberta File Store ZIP. Unpack it and copy its contents to an SD card. On the iPAQ, copy the navit folder from the card into the iPAQ File Store. Open the copied folder and tap navit.exe. You can eject the card after the copy.
+Download the Alberta File Store ZIP. Unpack it and copy its contents to an SD card. On the iPAQ, copy the `navit` folder from the card into the iPAQ File Store. Open the copied folder and tap `navit.exe`. You can eject the card after the copy.
 
 ## Use Navit
 
@@ -62,7 +62,7 @@ Download the Pocket runtime ZIP and extract it. Use the matching source download
 Open **Map updates**, then **Refresh saved map**. Select the previous converted map folder. Its manifest supplies the region, profile and detail options. For a local extract, select the new PBF under **Map setup** and build it again.
 
 - **Run from SD.** Quit Navit, mount the card on the computer, then use **Update Run from SD**. Select the new map and the existing navit folder on the card.
-- **iPAQ File Store.** Use **Export update card** and select navit-update.exe from the runtime ZIP. Copy the export onto a spare card or write the update image to that card. Quit Navit and open navit-update.exe on the card in File Explorer.
+- **iPAQ File Store.** Use **Export update card** and select `navit-update.exe` from the runtime ZIP. Copy the export onto a spare card or write the update image to that card. Quit Navit and open `navit-update.exe` on the card in File Explorer.
 
 The update keeps favourites, History and settings in place. It retains the previous map while switching files. If a File Store update is interrupted, run the updater again before opening Navit.
 
@@ -81,7 +81,7 @@ python3 pocket/map_builder.py --maptool build/host/navit/maptool/maptool
 
 ### Windows Mobile runtime
 
-Install CMake, make, xsltproc, ksvgtopng, GNU gettext and the ARM Windows CE CeGCC toolchain. The build uses /opt/mingw32ce by default. Set MINGW32CE_PATH if the toolchain is installed elsewhere.
+Install CMake, make, xsltproc, ksvgtopng, GNU gettext and the ARM Windows CE CeGCC toolchain. The build uses `/opt/mingw32ce` by default. Set `MINGW32CE_PATH` if the toolchain is installed elsewhere.
 
 ```sh
 bash pocket/build.sh
@@ -89,7 +89,7 @@ QT_QPA_PLATFORM=offscreen cmake --build build/ce --target navit_config_xml image
 python3 pocket/stage_runtime.py build/ce build/pocket-runtime
 ```
 
-The updater is at build/ce/navit-update.exe. Pass --language fr to stage_runtime.py for French or --gps-port followed by a port number for a different GPS COM port.
+The updater is at `build/ce/navit-update.exe`. Pass `--language fr` to `stage_runtime.py` for French or `--gps-port` followed by a port number for a different GPS COM port.
 
 ## Licence and credits
 
