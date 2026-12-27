@@ -68,7 +68,7 @@ source package is in sources. The MSYS2 package sources are available at:
 https://repo.msys2.org/mingw/sources/
 TEXT
 
-revision=$(git rev-parse HEAD)
+revision="${GITHUB_SHA:-$(git rev-parse HEAD)}"
 printf '\nWindows Map Builder source for this build:\nhttps://github.com/roge-rm/navit-pocket/archive/%s.tar.gz\n' \
   "$revision" >> "$kit/README.txt"
 printf 'Windows Mobile runtime source:\nhttps://github.com/roge-rm/navit-pocket/tree/%s\n' \
