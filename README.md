@@ -19,7 +19,7 @@ Map data © OpenStreetMap contributors. [OpenStreetMap copyright](https://www.op
 Download the Navit Pocket Map Builder Debian package from [GitHub Releases](https://github.com/roge-rm/navit-pocket/releases). Install it with APT on Debian 13 for 64-bit PCs, then open **Navit Pocket Map Builder** from the applications menu.
 
 ```sh
-sudo apt install ./navit-pocket-map-builder_0.6.0~rc2-1_amd64.deb
+sudo apt install ./navit-pocket-map-builder_0.6.0.rc2-1_amd64.deb
 ```
 
 The package includes the map converter, Windows Mobile runtime and map updater. Map Builder downloads the region you choose or opens an OpenStreetMap PBF you already have. The [source build](#desktop-map-builder) is available for other Linux systems.
