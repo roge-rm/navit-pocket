@@ -72,13 +72,18 @@ queue=("$tools/maptool" "$tools/mformat" "$tools/mcopy")
 for ((i=0; i<${#queue[@]}; i++)); do
   file=${queue[i]}
   chmod u+w "$file"
-  while IFS= read -r dep; do
-    case "$dep" in
+  while IFS= read -r load_name; do
+    case "$load_name" in
       /usr/lib/*|/System/*) continue ;;
-      "$prefix"/*) ;;
-      *) printf 'Unexpected Mach-O dependency: %s\n' "$dep" >&2; exit 1 ;;
+      "$prefix"/*) dep=$(realpath "$load_name") ;;
+      @rpath/*|@loader_path/*) dep=$(realpath "$prefix/lib/${load_name##*/}") ;;
+      *) printf 'Unexpected Mach-O dependency: %s\n' "$load_name" >&2; exit 1 ;;
     esac
-    name=${dep##*/}
+    if [[ ! -f "$dep" || $dep != "$prefix"/Cellar/* ]]; then
+      printf 'Cannot find the Homebrew library for %s\n' "$load_name" >&2
+      exit 1
+    fi
+    name=${load_name##*/}
     if [[ ! -e "$tools/$name" ]]; then
       cp -L "$dep" "$tools/$name"
       queue+=("$tools/$name")
@@ -86,7 +91,7 @@ for ((i=0; i<${#queue[@]}; i++)); do
     if [[ $file == "$tools/$name" ]]; then
       install_name_tool -id "@loader_path/$name" "$file"
     else
-      install_name_tool -change "$dep" "@loader_path/$name" "$file"
+      install_name_tool -change "$load_name" "@loader_path/$name" "$file"
     fi
     relative=${dep#"$prefix"/}
     relative=${relative#*/}
