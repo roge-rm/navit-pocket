@@ -65,11 +65,11 @@ Choose **Menu**, **Settings**, **Tools**, **Quit** before changing the map or re
 1. Open Map Builder and choose a Geofabrik region. Click **Check download** to see its date and size. You can also pick a local OpenStreetMap PBF file.
 2. Choose **Car**, **Car with more detail** or **Custom**. Car keeps address search and Nearby while saving space. The detailed preset adds buildings, land cover, small waterways, paths and minor service roads.
 3. Choose a new output folder and click **Build map**.
-4. Click **Export install**. Choose **Run from SD** or **Copy to internal storage**, then choose a folder or FAT16 image. Enter the card capacity and, for the File Store, the free space reported on the device.
+4. Click **Export install**. Choose **Run from SD** or **Copy to internal storage**, then choose **Copyable folder** or **SD card image** (FAT16). Enter the card capacity and, for the File Store, the free space reported on the device.
 
 ## Update a map
 
-Open **Map updates**, then **Refresh saved map**. Select the previous converted map folder. Its manifest supplies the region, profile and detail options. For a local extract, select the new PBF under **Map setup** and build it again.
+Open **Map updates**, then **Refresh saved map**. Select the previous converted map folder. Its manifest supplies the region, profile and detail options. For a local extract, select the new PBF under **Build map** and build it again.
 
 - **Run from SD.** Quit Navit, mount the card on the computer, then use **Update Run from SD**. Select the new map and the existing navit folder on the card. Update a card from one Map Builder window at a time.
 - **iPAQ File Store.** Use **Export update card**. Copy the export onto a spare card or write the update image to that card. Quit Navit and open `navit-update.exe` on the card in File Explorer.
