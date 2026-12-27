@@ -27,7 +27,35 @@ permissions:
   contents: read
 
 jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # Draft release downloads require repository write access.
+    outputs:
+      ready: ${{ steps.upload.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download and verify the Windows Mobile runtime
+        id: verify
+        continue-on-error: ${{ inputs.diagnostic }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNTIME_TAG: ${{ inputs.runtime_tag }}
+        run: bash pocket/java/download_runtime.sh "$RUNTIME_TAG" build/java-download
+      - uses: actions/upload-artifact@v6
+        id: upload
+        if: steps.verify.outcome == 'success'
+        with:
+          name: verified-pocket-runtime
+          path: build/java-download/*-runtime.zip
+          if-no-files-found: error
+
   builder:
+    needs: runtime
+    if: needs.runtime.outputs.ready == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -49,12 +77,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Download and verify the Windows Mobile runtime
+      - uses: actions/download-artifact@v7
+        with:
+          name: verified-pocket-runtime
+          path: build/java-download
+      - name: Unpack the Windows Mobile runtime
         id: runtime
         continue-on-error: ${{ inputs.diagnostic }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash pocket/java/download_runtime.sh "$RUNTIME_TAG" build/java-download
+        run: |
+          cd build/java-download
+          mkdir kit
+          cd kit
+          jar --extract --file "../navit-pocket-${RUNTIME_TAG#v}-runtime.zip"
       - name: Install Linux build tools
         id: linux
         if: runner.os == 'Linux' && steps.runtime.outcome == 'success'
