@@ -16,13 +16,21 @@ Map data © OpenStreetMap contributors. [OpenStreetMap copyright](https://www.op
 
 ## Install Map Builder
 
-Download the Navit Pocket Map Builder Debian package from [GitHub Releases](https://github.com/roge-rm/navit-pocket/releases). Install it with APT on Debian 13 for 64-bit PCs, then open **Navit Pocket Map Builder** from the applications menu.
+Both packages include the map converter, Windows Mobile runtime and map updater. Download the package for your computer. [GitHub Releases](https://github.com/roge-rm/navit-pocket/releases)
+
+### Windows
+
+Install Python 3.10 or later from python.org with Tcl/Tk and the Python launcher. Extract the Windows x64 ZIP and open `Start Map Builder.cmd`. Save SD image files on an NTFS drive. [Python for Windows](https://www.python.org/downloads/windows/)
+
+### Debian
+
+Install the package with APT on Debian 13 for 64-bit PCs, then open **Navit Pocket Map Builder** from the applications menu.
 
 ```sh
 sudo apt install ./navit-pocket-map-builder_0.6.0.rc2-1_amd64.deb
 ```
 
-The package includes the map converter, Windows Mobile runtime and map updater. Map Builder downloads the region you choose or opens an OpenStreetMap PBF you already have. The [source build](#desktop-map-builder) is available for other Linux systems.
+The [source build](#desktop-map-builder) is available for other Linux systems.
 
 ## Supported devices
 
@@ -30,7 +38,7 @@ The package includes the map converter, Windows Mobile runtime and map updater. 
 |---|---|
 | HP iPAQ rx5915 | Windows Mobile 5, built-in GPS on COM7, portrait or landscape |
 | Windows Mobile device with an SD slot | ARM, compatible GPS port and enough space on the card for the install |
-| Map Builder computer | Debian 13 on a 64-bit PC for the packaged builder |
+| Map Builder computer | Windows x64 with Python and Tk, or Debian 13 amd64 |
 
 The release candidate was checked on the rx5915 in Frond. Testing on the physical iPAQ and other Windows Mobile models is pending.
 
