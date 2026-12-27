@@ -34,6 +34,7 @@ struct vehicle;
 #define ITEM_HAS_TEXT 2
 #define DISABLE_OVERLAY 4
 #define REDRAW_ON_ENABLE 8
+#define OSD_DISMISSED 16
 
 struct osd_methods {
     void (*osd_destroy)(struct osd_priv *osd);

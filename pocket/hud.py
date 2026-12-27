@@ -43,7 +43,7 @@ def transform(source: bytes) -> bytes:
         add("text", "20%", 0, "80%", 44, when, align="4", font_size="260", label=label)
 
     add("text", 2, 58, 190, 17, colour="#152637b0", align="4", font_size="175",
-        label="© OpenStreetMap contributors")
+        label="© OpenStreetMap contributors", timeout="5")
 
     add("text", 0, -44, "40%", 44, ROUTING, font_size="245",
         label="${navigation.item.destination_length[spaced]} left")

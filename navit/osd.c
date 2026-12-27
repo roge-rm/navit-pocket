@@ -304,6 +304,9 @@ static void osd_std_keypress(struct osd_item *item, struct navit *nav, char *key
 static void osd_std_reconfigure(struct osd_item *item, struct command_saved *cs) {
     char *err = NULL; /* Error description */
 
+    if (item->flags & OSD_DISMISSED)
+        return;
+
     dbg(lvl_debug, "enter, item=%p, cs=%p", item, cs);
     if (!command_saved_error(cs)) {
         int was_configured = item->configured;
@@ -410,6 +413,9 @@ void osd_set_std_attr(struct attr **attrs, struct osd_item *item, int flags) {
 void osd_std_config(struct osd_item *item, struct navit *navit) {
     struct attr attr;
     char *err = NULL; /* Error description */
+
+    if (item->flags & OSD_DISMISSED)
+        return;
 
     dbg(lvl_debug, "enter, item=%p, enable_cs=%p", item, item->enable_cs);
     if (item->enable_cs) {

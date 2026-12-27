@@ -37,6 +37,7 @@
 #include "mapset.h"
 #include "messages.h"
 #include "navigation.h"
+#include "keys.h"
 #include "navit.h"
 #include "navit_nls.h"
 #include "osd.h"
@@ -3173,6 +3174,11 @@ struct osd_text {
     struct callback *draw_cb;           /*!< Callback for the position update */
     struct callback *click_cb;          /*!< Callback for the click on the osd */
     struct callback *graphics_ready_cb; /*!< Callback for the graphics initialization */
+    struct callback *first_draw_cb;
+    struct callback *dismiss_key_cb;
+    struct callback *dismiss_cb;
+    struct event_timeout *dismiss_timer;
+    int timeout_ms;
 };
 
 /**
@@ -3430,6 +3436,9 @@ static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, stru
     int yspacing = height / 2;
     int xspacing = height / 4;
     int imperial = 0;
+
+    if (opc->osd_item.flags & OSD_DISMISSED)
+        return;
 
     if (navit_get_attr(navit, attr_imperial, &imperial_attr, NULL))
         imperial = imperial_attr.u.num;
@@ -3759,11 +3768,87 @@ static void osd_text_prepare(struct osd_priv_common *opc, struct navit *nav) {
     g_free(absbegin);
 }
 
+static void osd_text_remove_graphics_callback(struct navit *nav, struct callback **callback) {
+    if (*callback) {
+        struct graphics *graphics = navit_get_graphics(nav);
+        if (graphics)
+            graphics_remove_callback(graphics, *callback);
+        callback_destroy(*callback);
+        *callback = NULL;
+    }
+}
+
+static void osd_text_dismiss(struct osd_priv_common *opc) {
+    struct osd_text *this = (struct osd_text *)opc->data;
+    struct navit *nav = opc->osd_item.navit;
+    struct graphics *overlay = opc->osd_item.gr;
+
+    opc->osd_item.flags |= OSD_DISMISSED;
+    opc->osd_item.configured = 0;
+    osd_remove_callback(nav, &this->click_cb);
+    osd_text_remove_graphics_callback(nav, &this->dismiss_key_cb);
+    osd_remove_timeout(&this->dismiss_timer, &this->dismiss_cb);
+    graphics_overlay_disable(overlay, 1);
+    if (!navit_get_blocked(nav)) {
+        graphics_draw_mode(overlay, draw_mode_begin);
+        graphics_draw_mode(overlay, draw_mode_end);
+    }
+}
+
+static void osd_text_dismiss_on_press(struct osd_priv_common *opc, struct navit *nav, void *pressed,
+                                      void *button, struct point *point) {
+    if (GPOINTER_TO_INT(pressed))
+        osd_text_dismiss(opc);
+}
+
+static void osd_text_dismiss_on_map_key(struct osd_priv_common *opc, const char *key) {
+    if (!key || navit_get_blocked(opc->osd_item.navit))
+        return;
+    switch (*key) {
+    case NAVIT_KEY_LEFT:
+    case NAVIT_KEY_RIGHT:
+    case NAVIT_KEY_UP:
+    case NAVIT_KEY_DOWN:
+    case NAVIT_KEY_ZOOM_IN:
+    case NAVIT_KEY_ZOOM_OUT:
+        osd_text_dismiss(opc);
+        break;
+    }
+}
+
+static void osd_text_dismiss_on_timeout(struct osd_priv_common *opc) {
+    struct osd_text *this = (struct osd_text *)opc->data;
+
+    this->dismiss_timer = NULL;
+    osd_text_dismiss(opc);
+}
+
+static void osd_text_first_draw(struct osd_priv_common *opc) {
+    struct osd_text *this = (struct osd_text *)opc->data;
+    struct navit *nav = opc->osd_item.navit;
+
+    osd_text_remove_graphics_callback(nav, &this->first_draw_cb);
+    this->dismiss_cb = callback_new_1(callback_cast(osd_text_dismiss_on_timeout), opc);
+    this->dismiss_timer = event_add_timeout(this->timeout_ms, 0, this->dismiss_cb);
+    this->click_cb = callback_new_attr_1(callback_cast(osd_text_dismiss_on_press), attr_button, opc);
+    navit_add_callback(nav, this->click_cb);
+    this->dismiss_key_cb = callback_new_attr_1(callback_cast(osd_text_dismiss_on_map_key), attr_keypress, opc);
+    graphics_add_callback(navit_get_graphics(nav), this->dismiss_key_cb);
+}
+
 static void osd_text_init(struct osd_priv_common *opc, struct navit *nav) {
     struct osd_text *this = (struct osd_text *)opc->data;
 
+    if (opc->osd_item.flags & OSD_DISMISSED)
+        return;
+
     osd_set_std_graphic(nav, &opc->osd_item, (struct osd_priv *)opc);
-    if (!this->click_cb) {
+    if (this->timeout_ms) {
+        if (!this->dismiss_cb && !this->first_draw_cb) {
+            this->first_draw_cb = callback_new_attr_1(callback_cast(osd_text_first_draw), attr_postdraw, opc);
+            graphics_add_callback(navit_get_graphics(nav), this->first_draw_cb);
+        }
+    } else if (!this->click_cb) {
         this->click_cb = callback_new_attr_1(callback_cast(osd_std_click), attr_button, &opc->osd_item);
         navit_add_callback(nav, this->click_cb);
     }
@@ -3806,6 +3891,9 @@ static void osd_text_destroy(struct osd_priv *priv) {
     struct osd_text_item *item;
     struct navit *nav = opc->osd_item.navit;
 
+    osd_text_remove_graphics_callback(nav, &this->first_draw_cb);
+    osd_text_remove_graphics_callback(nav, &this->dismiss_key_cb);
+    osd_remove_timeout(&this->dismiss_timer, &this->dismiss_cb);
     osd_remove_callback(nav, &this->draw_cb);
     osd_remove_callback(nav, &this->click_cb);
     osd_remove_callback(nav, &this->graphics_ready_cb);
@@ -3853,6 +3941,12 @@ static struct osd_priv *osd_text_new(struct navit *nav, struct osd_methods *meth
     attr = attr_search(attrs, attr_align);
     if (attr)
         this->align = attr->u.num;
+
+#ifdef HAVE_API_WIN32_CE
+    attr = attr_search(attrs, attr_timeout);
+    if (attr && attr->u.num > 0 && attr->u.num <= G_MAXINT / 1000)
+        this->timeout_ms = attr->u.num * 1000;
+#endif
 
     this->graphics_ready_cb = callback_new_attr_1(callback_cast(osd_text_init), attr_graphics_ready, opc);
     navit_add_callback(nav, this->graphics_ready_cb);
