@@ -792,6 +792,10 @@ static int gui_internal_cmd_formerdests(struct gui_priv *this, char *function, s
         if (!tbl) {
             tbl = gui_internal_widget_table_new(this,
                                                 gravity_left_top | flags_fill | flags_expand | orientation_vertical, 1);
+#ifdef WINCE
+            w->bt = 6;
+            ((struct table_data *)tbl->data)->min_row_height = 32;
+#endif
             gui_internal_widget_append(w, tbl);
         }
         row = gui_internal_widget_table_row_new(this, gravity_left | flags_fill | orientation_vertical);

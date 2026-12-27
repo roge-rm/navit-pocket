@@ -4,6 +4,11 @@
 
 static HWND splash;
 
+/* Keep at least 240 logical pixels on the short side in either orientation. */
+int wince_screen_scale(void) {
+    return GetSystemMetrics(SM_CXSCREEN) >= 480 && GetSystemMetrics(SM_CYSCREEN) >= 480 ? 2 : 1;
+}
+
 static void draw_splash_text(HDC dc, RECT *bounds, const WCHAR *text, int height, int weight, COLORREF colour) {
     LOGFONT style = {0};
     HFONT font, old_font;
@@ -25,12 +30,13 @@ static void paint_splash(HWND hwnd) {
     RECT client, line;
     HDC dc = BeginPaint(hwnd, &ps);
     HBRUSH background = CreateSolidBrush(RGB(16, 29, 37));
-    const int icon_size = 48;
+    const int scale = wince_screen_scale();
+    const int icon_size = 48 * scale;
     int top;
     HICON icon;
 
     GetClientRect(hwnd, &client);
-    top = (client.bottom - 104) / 2;
+    top = (client.bottom - 104 * scale) / 2;
     if (top < 0)
         top = 0;
     FillRect(dc, &client, background ? background : GetStockObject(BLACK_BRUSH));
@@ -45,12 +51,12 @@ static void paint_splash(HWND hwnd) {
 
     SetBkMode(dc, TRANSPARENT);
     line = client;
-    line.top = top + 54;
-    line.bottom = top + 84;
-    draw_splash_text(dc, &line, L"Navit Pocket", 24, FW_BOLD, RGB(239, 253, 253));
+    line.top = top + 54 * scale;
+    line.bottom = top + 84 * scale;
+    draw_splash_text(dc, &line, L"Navit Pocket", 24 * scale, FW_BOLD, RGB(239, 253, 253));
     line.top = line.bottom;
-    line.bottom += 20;
-    draw_splash_text(dc, &line, L"Version " PACKAGE_VERSION, 15, FW_NORMAL, RGB(81, 211, 205));
+    line.bottom += 20 * scale;
+    draw_splash_text(dc, &line, L"Version " PACKAGE_VERSION, 15 * scale, FW_NORMAL, RGB(81, 211, 205));
     EndPaint(hwnd, &ps);
 }
 

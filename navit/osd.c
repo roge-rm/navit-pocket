@@ -201,6 +201,14 @@ static void osd_calculate_sizes(struct osd_item *item, int w, int h, struct padd
 
     if (item->rel_w != ATTR_REL_RELSHIFT) {
         item->w = attr_rel2real(item->rel_w, w, 1);
+#ifdef HAVE_API_WIN32_CE
+        /* Round adjoining percentage panels at the same edge on wide displays. */
+        if (item->rel_x > ATTR_REL_RELSHIFT && item->rel_x <= ATTR_REL_RELSHIFT + 100
+            && item->rel_w > ATTR_REL_RELSHIFT && item->rel_w <= ATTR_REL_RELSHIFT + 100) {
+            int right = item->rel_x - ATTR_REL_RELSHIFT + item->rel_w;
+            item->w = attr_rel2real(right, w, 1) - attr_rel2real(item->rel_x, w, 1);
+        }
+#endif
     }
     if (item->w < 0) {
         item->w = 0;

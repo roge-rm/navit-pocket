@@ -225,7 +225,13 @@ static void gui_internal_highlight_possible_keys(struct gui_priv *this, char *po
                 // The data_free part is an evil hack based on the observation that
                 // regular keys have set it to non-NULL whereas special keys appear
                 // to have it set to NULL.
-                if (child_->data && strcmp("\b", child_->data) && child_->data_free) {
+                if (child_->data_free && child_->data && strcmp("\b", child_->data)) {
+#ifdef WINCE
+                    if (!this->hide_keys && !*possible_keys) {
+                        child_->state &= ~STATE_HIGHLIGHTED;
+                        continue;
+                    }
+#endif
                     if ((strlen(possible_keys) == 0) || (g_strrstr(possible_keys, child_->data) != NULL)) {
                         if (this->hide_keys) {
                             child_->state |= STATE_SENSITIVE | STATE_CLEAR;
@@ -523,6 +529,13 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
     char *country;
     int keyboard_mode;
     gui_internal_search_list_new(this);
+#ifdef WINCE
+    /* Without a country the initial town search has no map to search. */
+    if (flags && !strcmp(type, "Town") && !this->country_iso2) {
+        what = _("Country");
+        type = "Country";
+    }
+#endif
     keyboard_mode = VKBD_FLAG_2
                     | gui_internal_keyboard_init_mode(this->country_iso2 ? this->country_iso2 : getenv("LANG"));
     wb = gui_internal_menu(this, what);
@@ -532,14 +545,20 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
     gui_internal_widget_append(w, wr);
     we = gui_internal_box_new(this, gravity_left_center | orientation_horizontal | flags_fill);
 #ifdef WINCE
-    we->bl = we->br = 4;
+    we->bl = we->br = 2;
+    we->bt = we->bb = 1;
     we->spx = 5;
     wr->spy = 3;
 #endif
     gui_internal_widget_append(wr, we);
     if (!strcmp(type, "Country")) {
-        wnext = gui_internal_image_new(this, image_new_xs(this, "gui_select_town"));
-        wnext->func = gui_internal_search_town;
+#ifdef WINCE
+        if (this->country_iso2)
+#endif
+        {
+            wnext = gui_internal_image_new(this, image_new_xs(this, "gui_select_town"));
+            wnext->func = gui_internal_search_town;
+        }
     } else if (!strcmp(type, "Town")) {
         if (this->country_iso2) {
 #ifdef HAVE_API_ANDROID
@@ -572,7 +591,19 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
         wb->func = gui_internal_back;
         keyboard_mode = VKBD_NUMERIC | VKBD_FLAG_2;
     }
+#ifdef WINCE
+    if (we->children) {
+        struct widget *previous = we->children->data;
+        previous->w = previous->h = 28;
+    }
+    if (wnext)
+        wnext->w = wnext->h = 28;
+#endif
     gui_internal_widget_append(we, wk = gui_internal_label_new(this, NULL));
+#ifdef WINCE
+    wk->flags |= flags_query;
+    wk->h = 28;
+#endif
     if (wnext) {
         gui_internal_widget_append(we, wnext);
         wnext->state |= STATE_SENSITIVE;
@@ -587,7 +618,12 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
     gui_internal_menu_data(this)->search_list = wl;
     wk->state |= STATE_EDIT | STATE_EDITABLE;
     wk->background = this->background;
+#ifdef WINCE
+    /* Keep the fixed input height when the row is repacked after rotation. */
+    wk->flags |= flags_expand;
+#else
     wk->flags |= flags_expand | flags_fill;
+#endif
     wk->func = gui_internal_search_changed;
     wk->name = g_strdup(type);
     if (this->keyboard)
@@ -620,5 +656,9 @@ void gui_internal_search_town_in_country(struct gui_priv *this, struct widget *w
         g_free(this->country_iso2);
         this->country_iso2 = g_strdup(((struct search_list_country *)slc)->iso2);
     }
+#ifdef WINCE
+    gui_internal_search(this, _("Town"), "Town", 0);
+#else
     gui_internal_search(this, widget->name, "Town", 0);
+#endif
 }

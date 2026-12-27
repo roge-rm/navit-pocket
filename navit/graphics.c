@@ -30,6 +30,9 @@
 #include "callback.h"
 #include "color.h"
 #include "config.h"
+#ifdef HAVE_API_WIN32_CE
+#    include "splash_wince.h"
+#endif
 #include "coord.h"
 #include "debug.h"
 #include "event.h"
@@ -355,8 +358,11 @@ struct graphics *graphics_new(struct attr *parent, struct attr **attrs) {
 
     this_ = g_new0(struct graphics, 1);
     this_->attrs = attr_list_dup(attrs);
-    /* start with no scaling */
+#ifdef HAVE_API_WIN32_CE
+    this_->dpi_factor = wince_screen_scale();
+#else
     this_->dpi_factor = 1;
+#endif
     this_->cbl = callback_list_new();
     cbl_attr.type = attr_callback_list;
     cbl_attr.u.callback_list = this_->cbl;
@@ -385,7 +391,7 @@ struct graphics *graphics_new(struct attr *parent, struct attr **attrs) {
             dbg(lvl_error, "Using virtual dpi %f, real dpi %f factor %d", virtual_dpi, real_dpi, this_->dpi_factor);
         }
     }
-    if (this_->dpi_factor != 1)
+    if (virtual_dpi_attr && this_->dpi_factor != 1)
         callback_list_call_attr_2(this_->cbl, attr_resize, GINT_TO_POINTER(navit_get_width(parent->u.navit)),
                                   GINT_TO_POINTER(navit_get_height(parent->u.navit)));
     while (*attrs) {
@@ -813,10 +819,27 @@ static void image_new_helper(struct graphics *gra, struct graphics_image *this_,
     int mode = 1;
     int bmstd = 0;
     sz = width > 0 ? width : height;
+#ifdef HAVE_API_WIN32_CE
+    /* Prefer native VGA controls and keep the normal fallback for older cards. */
+    if (gra->dpi_factor > 1 && width > 0 && height > 0) {
+        const char *icon = strrchr(name, '/');
+        icon = icon ? icon + 1 : name;
+        if (!strncmp(icon, "gui_", 4) || !strncmp(icon, "pocket_", 7)
+            || !strncmp(icon, "nav_", 4) || !strncmp(icon, "status_", 7))
+            mode = 0;
+    }
+#endif
     while (mode <= 8) {
         char *new_name = NULL;
         int n;
         switch (mode) {
+#ifdef HAVE_API_WIN32_CE
+        case 0:
+            mode++;
+            new_name = g_strdup_printf("%s_%d_%d.png", name, graphics_dpi_scale(gra, width),
+                                       graphics_dpi_scale(gra, height));
+            break;
+#endif
         case 1:
             /* The best variant both for cpu usage and quality would be prescaled png of a needed size */
             mode++;

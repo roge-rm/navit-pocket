@@ -75,6 +75,16 @@ void gui_internal_widget_move(struct gui_priv *this, struct widget *dst, struct 
 
 static void gui_internal_background_render(struct gui_priv *this, struct widget *w) {
     struct point pnt = w->p;
+#ifdef WINCE
+    if (w->flags & flags_key) {
+        /* The gutter is inside the touch target. */
+        pnt.x++;
+        pnt.y++;
+        graphics_draw_rectangle(this->gra, (w->state & STATE_HIGHLIGHTED) ? this->highlight_background : w->background,
+                                &pnt, w->w - 2, w->h - 2);
+        return;
+    }
+#endif
     if (w->state & STATE_HIGHLIGHTED)
         graphics_draw_rectangle(this->gra, this->highlight_background, &pnt, w->w, w->h);
     else {
@@ -171,6 +181,32 @@ static void gui_internal_image_render(struct gui_priv *this, struct widget *w) {
 static void gui_internal_label_render(struct gui_priv *this, struct widget *w) {
     struct point pnt = w->p;
     gui_internal_background_render(this, w);
+#ifdef WINCE
+    if (w->flags & flags_query) {
+        struct point bounds[4];
+        char *query = w->text ? w->text : "";
+        int width = 0;
+        graphics_draw_rectangle(this->gra, this->panel, &pnt, w->w, w->h);
+        pnt.y += w->h - 2;
+        graphics_draw_rectangle(this->gra, this->highlight_background, &pnt, w->w, 2);
+        while (*query) {
+            graphics_get_text_bbox(this->gra, this->fonts[w->font_idx], query, 0x10000, 0, bounds, 0);
+            width = bounds[2].x - bounds[0].x;
+            if (width <= w->w - 14)
+                break;
+            query = g_utf8_next_char(query);
+        }
+        pnt.x += 6;
+        pnt.y = w->p.y + (w->h + this->font_size / 16) / 2;
+        if (*query) {
+            graphics_draw_text(this->gra, w->foreground, NULL, this->fonts[w->font_idx], query, &pnt, 0x10000, 0);
+            pnt.x += width + 1;
+        }
+        pnt.y = w->p.y + 6;
+        graphics_draw_rectangle(this->gra, this->text_foreground, &pnt, 1, w->h - 12);
+        return;
+    }
+#endif
     if (w->state & STATE_EDIT)
         graphics_draw_rectangle(this->gra, this->highlight_background, &pnt, w->w, w->h);
     if (w->text) {
@@ -453,7 +489,7 @@ void gui_internal_box_pack(struct gui_priv *this, struct widget *w) {
         count++;
         l = g_list_next(l);
     }
-    if (orientation == orientation_horizontal_vertical && count <= cols)
+    if (orientation == orientation_horizontal_vertical && count <= cols && (!count || !(w->flags & flags_tiles)))
         orientation = orientation_horizontal;
     switch (orientation) {
     case orientation_horizontal:
@@ -648,6 +684,9 @@ void gui_internal_box_pack(struct gui_priv *this, struct widget *w) {
         width /= cols;
         height /= rows;
         while (l) {
+            /* Centre the short last row, including its touch targets. */
+            if ((w->flags & flags_tiles) && !count && !g_list_nth(l, cols - 1))
+                x += (cols - g_list_length(l)) * width / 2;
             wc = l->data;
             wc->p.x = x;
             wc->p.y = y;
@@ -945,7 +984,16 @@ static void gui_internal_scroll_buttons_init(struct gui_priv *this, struct widge
     gui_internal_widget_append(sb->button_box, sb->prev_button);
     gui_internal_widget_append(sb->button_box, sb->next_button);
 
+#ifdef WINCE
+    sb->prev_button->flags |= flags_expand;
+    sb->next_button->flags |= flags_expand;
+    sb->prev_button->bt = sb->prev_button->bb = 5;
+    sb->next_button->bt = sb->next_button->bb = 5;
+    sb->button_box->spx = 2;
+    sb->prev_button->background = sb->next_button->background = this->panel;
+#else
     sb->button_box->bl = this->spacing;
+#endif
     gui_internal_widget_pack(this, sb->button_box);
 }
 
@@ -1435,14 +1483,23 @@ void gui_internal_table_render(struct gui_priv *this, struct widget *w) {
             cur_row_widget->w = w->w;
             cur_row_widget->p.y = y;
             cur_row_widget->h = max_height;
+#ifdef WINCE
+            if (table_data->min_row_height && w->w > 12) {
+                struct point line = {w->p.x + 6, y + max_height - 1};
+                graphics_draw_rectangle(this->gra, this->panel, &line, w->w - 12, 1);
+            }
+#endif
             y = y + max_height;
             table_data->bottom_row = cur_row;
             current_desc = g_list_next(current_desc);
         }
     }
 
-    /* By default, hide all scroll buttons. */
-    if (this->hide_keys) {
+    /* Show only the available page actions on Pocket. */
+#ifndef WINCE
+    if (this->hide_keys)
+#endif
+    {
         table_data->scroll_buttons.next_button->state |= STATE_INVISIBLE;
         table_data->scroll_buttons.prev_button->state |= STATE_INVISIBLE;
     }
@@ -1467,7 +1524,7 @@ void gui_internal_table_render(struct gui_priv *this, struct widget *w) {
             table_data->scroll_buttons.next_button->state &= ~STATE_INVISIBLE;
         }
 
-        if (table_data->top_row != w->children) {
+        if (gui_internal_widget_table_prev_row(table_data->top_row)) {
             table_data->scroll_buttons.prev_button->state |= STATE_SENSITIVE;
             table_data->scroll_buttons.prev_button->state &= ~STATE_INVISIBLE;
         }

@@ -8,6 +8,16 @@ def transform(source: bytes) -> bytes:
         raise ValueError("Expected a Navit car layout")
     dark = root.get("name") == "Car-dark"
     root.set("color", "#202832" if dark else "#edeae1")
+    # Keep the marker distinct from the blue route in both layouts.
+    still = root.find("./cursor/itemgra[@speed_range='-2']")
+    moving = root.find("./cursor/itemgra[@speed_range='3-']")
+    for shape, colour in zip(still, ("#fff2c2", "#ffbd42", "#ffbd42", "#102537"), strict=True):
+        shape.set("color", colour)
+    for face, colour in zip(moving.findall("polygon"), ("#ffb537", "#ffe49b", "#ec8521", "#bd5b18"), strict=True):
+        face.set("color", colour)
+    for edge in moving.findall("polyline"):
+        edge.set("color", "#102537")
+
     layers = {layer.attrib["name"]: layer for layer in root.findall("layer")}
     for name in ("POI Symbols", "POI Labels", "heightlines"):
         root.remove(layers[name])

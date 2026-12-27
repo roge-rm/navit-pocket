@@ -591,6 +591,9 @@ void gui_internal_select_waypoint(struct gui_priv *this, const char *title, cons
     wb = gui_internal_menu(this, title);
     w = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
     gui_internal_widget_append(wb, w);
+#ifdef WINCE
+    w->bt = w->spy = 6;
+#endif
     if (hint)
         gui_internal_widget_append(w, gui_internal_label_new(this, hint));
     wtable =
@@ -630,8 +633,12 @@ void gui_internal_select_waypoint(struct gui_priv *this, const char *title, cons
 }
 
 static void gui_internal_cmd_insert_destination(struct gui_priv *this, struct widget *wm, void *data) {
-    gui_internal_select_waypoint(this, data, _("Select waypoint to insert the new one before"), wm,
-                                 gui_internal_cmd_insert_destination_do, data);
+#ifdef WINCE
+    const char *hint = _("Visit before...");
+#else
+    const char *hint = _("Select waypoint to insert the new one before");
+#endif
+    gui_internal_select_waypoint(this, data, hint, wm, gui_internal_cmd_insert_destination_do, data);
 }
 
 static void gui_internal_cmd_set_position(struct gui_priv *this, struct widget *wm, void *data) {
@@ -1414,7 +1421,8 @@ void gui_internal_cmd_bookmarks(struct gui_priv *this, struct widget *wm, void *
     wb->background = this->background;
     w = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
 #ifdef WINCE
-    w->spy = 8;
+    w->bt = 6;
+    w->spy = 10;
 #endif
     gui_internal_widget_append(wb, w);
 
@@ -2477,7 +2485,12 @@ static void gui_internal_button(void *data, int pressed, int button, struct poin
 }
 
 static void gui_internal_setup(struct gui_priv *this) {
+#ifdef WINCE
+    struct color panel = {0x1b1b, 0x3333, 0x4141, 0xffff};
+    struct color cbh = {0x1666, 0x6666, 0x7070, 0xffff};
+#else
     struct color cbh = {0x9fff, 0x9fff, 0x9fff, 0xffff};
+#endif
     struct color cf = {0xbfff, 0xbfff, 0xbfff, 0xffff};
     struct graphics *gra = this->gra;
     unsigned char *buffer;
@@ -2489,6 +2502,10 @@ static void gui_internal_setup(struct gui_priv *this) {
         return;
     this->background = graphics_gc_new(gra);
     this->background2 = graphics_gc_new(gra);
+#ifdef WINCE
+    this->panel = graphics_gc_new(gra);
+    graphics_gc_set_foreground(this->panel, &panel);
+#endif
     this->highlight_background = graphics_gc_new(gra);
     graphics_gc_set_foreground(this->highlight_background, &cbh);
     this->foreground = graphics_gc_new(gra);
@@ -3004,6 +3021,9 @@ static void gui_internal_destroy(struct gui_priv *this) {
     if (this->gra) {
         graphics_gc_destroy(this->background);
         graphics_gc_destroy(this->background2);
+#ifdef WINCE
+        graphics_gc_destroy(this->panel);
+#endif
         graphics_gc_destroy(this->highlight_background);
         graphics_gc_destroy(this->foreground);
         graphics_gc_destroy(this->text_foreground);

@@ -1,4 +1,4 @@
-"""Driving controls for the two rx5915 screen orientations."""
+"""Driving controls for Windows Mobile screens in logical pixels."""
 import re
 from xml.etree import ElementTree as ET
 
@@ -54,13 +54,13 @@ def transform(source: bytes) -> bytes:
 
     def button(name, command, x, y, when=None):
         add("button", x, y, 44, 44, when, colour="#24465bff", use_overlay="1",
-            src=name + "_32_32", command=command)
+            src="pocket_" + name, command=command)
 
     # Pass the release back to the control when it opens the menu on press.
     add("text", "80%", -44, "20%", 44, colour="#24465bff", font_size="265",
         label="Menu", command="gui.menu(1)")
-    button("zoom_in", "zoom_in()", -46, -138)
-    button("zoom_out", "zoom_out()", -46, -92)
-    button("follow", "follow=0;set_center_cursor()", 2, -92, "follow>1")
+    button("zoom_in", "zoom_in()", -50, -144)
+    button("zoom_out", "zoom_out()", -50, -94)
+    button("follow", "follow=0;set_center_cursor()", 6, -94, "follow>1")
     match = matches[0]
     return source[:match.start()] + b"".join(controls) + source[match.end():]

@@ -58,7 +58,9 @@ def stage_runtime(build: Path, locales: Path, output: Path, *, port: int = 7,
         raise FileExistsError(f"Output already exists: {output}")
     binary = build / "navit"
     icons = binary / "icons"
-    if not (icons / "zoom_in_32_32.png").is_file():
+    required = ("pocket_zoom_in_44_44.png", "pocket_zoom_in_88_88.png",
+                "gui_search_40_40.png", "gui_search_80_80.png")
+    if not all((icons / name).is_file() for name in required):
         raise ValueError("Build the WinCE images target first")
     if not (locales / "fr/LC_MESSAGES/navit.mo").is_file():
         raise ValueError("Choose the compiled locale directory containing fr/LC_MESSAGES/navit.mo")

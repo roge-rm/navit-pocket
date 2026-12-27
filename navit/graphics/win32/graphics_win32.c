@@ -125,8 +125,13 @@ HFONT EzCreateFont(HDC hdc, TCHAR *szFaceName, int iDeciPtHeight, int iDeciPtWid
 #endif
 
     if (fLogRes) {
+#ifdef HAVE_API_WIN32_CE
+        /* Navit already scales the font size along with its drawing area. */
+        cxDpi = cyDpi = 96;
+#else
         cxDpi = (FLOAT)GetDeviceCaps(hdc, LOGPIXELSX);
         cyDpi = (FLOAT)GetDeviceCaps(hdc, LOGPIXELSY);
+#endif
     } else {
         cxDpi = (FLOAT)(25.4 * GetDeviceCaps(hdc, HORZRES) / GetDeviceCaps(hdc, HORZSIZE));
 

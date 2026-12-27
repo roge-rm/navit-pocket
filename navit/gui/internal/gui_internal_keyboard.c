@@ -6,6 +6,7 @@
 #include "gui_internal_menu.h"
 #include "gui_internal_priv.h"
 #include "gui_internal_widget.h"
+#include "navit_nls.h"
 #include "point.h"
 #include <glib.h>
 #include <stdlib.h>
@@ -80,14 +81,31 @@ static struct widget *gui_internal_keyboard_key_data(struct gui_priv *this, stru
                                                                   void *data),
                                                      void *data, void (*data_free)(void *data), int w, int h) {
     struct widget *wk;
+    struct graphics_image *symbol = NULL;
 #ifdef WINCE
+    if (func == gui_internal_cmd_keypress) {
+        if (!strcmp(data, "\b"))
+            symbol = image_new_xs(this, "gui_key_backspace");
+        else if (!strcmp(data, " "))
+            symbol = image_new_xs(this, "gui_key_space");
+    } else if (func && !strcmp(text, "v")) {
+        symbol = image_new_xs(this, "gui_key_hide");
+    }
     if (font == 2)
         font = 1;
 #endif
     gui_internal_widget_append(wkbd, wk = gui_internal_button_font_new_with_callback(
-                                         this, text, font, NULL, gravity_center | orientation_vertical, func, data));
+                                         this, symbol ? NULL : text, font, symbol, gravity_center | orientation_vertical, func, data));
     wk->data_free = data_free;
+#ifdef WINCE
+    if (func) {
+        wk->flags |= flags_key;
+        wk->background = func == gui_internal_cmd_keypress && strcmp(data, "\b") && strcmp(data, " ")
+                             ? this->panel : this->background2;
+    }
+#else
     wk->background = this->background;
+#endif
     wk->bl = 0;
     wk->br = 0;
     wk->bt = 0;
@@ -185,7 +203,7 @@ struct widget *gui_internal_keyboard_do(struct gui_priv *this, struct widget *wk
     /* The rx5915 system font lacks the arrow and triangle glyphs. */
     char *backspace = "<-";
     char *hide = "v";
-    char *unhide = "^";
+    const char *unhide = _("Keyboard");
 #else
     char *backspace = "←";
     char *hide = "▼";
@@ -215,6 +233,10 @@ struct widget *gui_internal_keyboard_do(struct gui_priv *this, struct widget *wk
     wkbd->on_resize = gui_internal_keyboard_topbox_resize;
     max_w = max_w / 8;
     max_h = max_h / 8;  // Allows 3 results in the list when searching for Towns
+#ifdef WINCE
+    /* Leave room for a two-line result and the page controls on short screens. */
+    max_h = MIN(42, MAX(20, (this->root.h - 32) / 8));
+#endif
     wkbd->p.y = max_h * 2;
     if (((mode & VKBD_LAYOUT_MASK) == VKBD_CYRILLIC_UPPER) || ((mode & VKBD_LAYOUT_MASK) == VKBD_CYRILLIC_LOWER)
         || ((mode & VKBD_LAYOUT_MASK) == VKBD_GREEK_UPPER)
@@ -641,12 +663,12 @@ struct widget *gui_internal_keyboard_do(struct gui_priv *this, struct widget *wk
     }
 
     if (mode & VKBD_FLAG_1024) {
-        char *text = NULL;
-        int font = 0;
         struct widget *wkl;
         mode &= ~VKBD_FLAG_1024;
-        text = gui_internal_keyb_modes[mode / 8].title;
-        font = gui_internal_keyb_modes[mode / 8].font;
+#ifndef WINCE
+        char *text = gui_internal_keyb_modes[mode / 8].title;
+        int font = gui_internal_keyb_modes[mode / 8].font;
+#endif
         wk = gui_internal_box_new(this, gravity_center | orientation_horizontal | flags_fill);
         wk->func = gui_internal_keyboard_change;
         wk->data = wkbdb;
@@ -655,14 +677,23 @@ struct widget *gui_internal_keyboard_do(struct gui_priv *this, struct widget *wk
         wk->br = 0;
         wk->bt = 0;
         wk->bb = 0;
+#ifdef WINCE
+        wk->w = this->root.w;
+#else
         wk->w = max_w;
+#endif
         wk->h = max_h;
         wk->datai = mode;
         wk->state |= STATE_SENSITIVE;
         gui_internal_widget_append(wk, wkl = gui_internal_label_new(this, unhide));
         wkl->background = NULL;
+#ifdef WINCE
+        wk->background = this->background2;
+        wk->flags |= flags_key;
+#else
         gui_internal_widget_append(wk, wkl = gui_internal_label_font_new(this, text, font));
         wkl->background = NULL;
+#endif
         gui_internal_widget_append(wkbd, wk);
         if (render)
             render = 2;

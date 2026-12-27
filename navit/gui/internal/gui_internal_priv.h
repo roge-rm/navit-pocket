@@ -55,6 +55,9 @@ struct gui_priv {
     struct graphics *gra;
     struct graphics_gc *background;
     struct graphics_gc *background2;
+#ifdef WINCE
+    struct graphics_gc *panel;
+#endif
     struct graphics_gc *highlight_background;
     struct graphics_gc *foreground;
     struct graphics_gc *text_foreground;

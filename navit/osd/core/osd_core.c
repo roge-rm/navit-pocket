@@ -3179,6 +3179,9 @@ struct osd_text {
     struct callback *dismiss_cb;
     struct event_timeout *dismiss_timer;
     int timeout_ms;
+#ifdef HAVE_API_WIN32_CE
+    struct graphics_font *compact;
+#endif
 };
 
 /**
@@ -3419,6 +3422,46 @@ static const char *osd_guidance_caption(struct item *item) {
     }
 }
 
+#ifdef HAVE_API_WIN32_CE
+/* Keep long street names inside the overlay without changing the cached source text. */
+static struct graphics_font *fit_osd_line(struct osd_priv_common *opc, char *line, int available, struct point *box) {
+    struct osd_item *item = &opc->osd_item;
+    struct osd_text *text = (struct osd_text *)opc->data;
+    int low = 0, high;
+
+    if (box[2].x - box[0].x <= available)
+        return item->font;
+    if (!text->compact)
+        text->compact = graphics_named_font_new(item->gr, item->font_name, item->font_size * 4 / 5, 1);
+    if (!text->compact)
+        return item->font;
+    graphics_get_text_bbox(item->gr, text->compact, line, 0x10000, 0, box, 0);
+    if (box[2].x - box[0].x <= available || strlen(line) < 3)
+        return text->compact;
+
+    graphics_get_text_bbox(item->gr, text->compact, "...", 0x10000, 0, box, 0);
+    available -= box[2].x - box[0].x;
+    high = g_utf8_strlen(line, -1);
+    while (low + 1 < high) {
+        int mid = (low + high) / 2;
+        char *end = g_utf8_offset_to_pointer(line, mid);
+        char saved = *end;
+        *end = 0;
+        graphics_get_text_bbox(item->gr, text->compact, line, 0x10000, 0, box, 0);
+        *end = saved;
+        if (box[2].x - box[0].x <= available)
+            low = mid;
+        else
+            high = mid;
+    }
+    while (low && strlen(g_utf8_offset_to_pointer(line, low)) < 3)
+        low--;
+    strcpy(g_utf8_offset_to_pointer(line, low), "...");
+    graphics_get_text_bbox(item->gr, text->compact, line, 0x10000, 0, box, 0);
+    return text->compact;
+}
+#endif
+
 static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, struct vehicle *v) {
     struct osd_text *this = (struct osd_text *)opc->data;
     struct point p, p2[4];
@@ -3617,12 +3660,16 @@ static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, stru
             }
 
             while (str) {
+                struct graphics_font *font = opc->osd_item.font;
                 next = strstr(str, "\\n");
                 if (next) {
                     *next = '\0';
                     next += 2;
                 }
                 graphics_get_text_bbox(opc->osd_item.gr, opc->osd_item.font, str, 0x10000, 0x0, p2, 0);
+#ifdef HAVE_API_WIN32_CE
+                font = fit_osd_line(opc, str, opc->osd_item.w - 2 * xspacing, p2);
+#endif
                 switch (this->align & 12) {
                 case 4:
                     p.x = xspacing;
@@ -3634,7 +3681,7 @@ static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, stru
                     p.x = ((p2[0].x - p2[2].x) / 2) + (opc->osd_item.w / 2);
                 }
                 p.y += height + yspacing;
-                graphics_draw_text(opc->osd_item.gr, opc->osd_item.graphic_fg_text, NULL, opc->osd_item.font, str, &p,
+                graphics_draw_text(opc->osd_item.gr, opc->osd_item.graphic_fg_text, NULL, font, str, &p,
                                    0x10000, 0);
                 str = next;
             }
@@ -3897,6 +3944,10 @@ static void osd_text_destroy(struct osd_priv *priv) {
     osd_remove_callback(nav, &this->draw_cb);
     osd_remove_callback(nav, &this->click_cb);
     osd_remove_callback(nav, &this->graphics_ready_cb);
+#ifdef HAVE_API_WIN32_CE
+    if (this->compact)
+        graphics_font_destroy(this->compact);
+#endif
     osd_destroy_std_graphic(&opc->osd_item, nav);
     g_free(this->text);
     g_free(this->last);

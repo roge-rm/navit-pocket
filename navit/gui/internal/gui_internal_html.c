@@ -170,6 +170,9 @@ static struct widget *html_image(struct gui_priv *this, const char **names, cons
         const char *class = find_attr(names, values, "class");
         if (class && !strcasecmp(class, "centry"))
             size = "xs";
+        else if (this->html_container && (this->html_container->flags & flags_tiles)
+                 && this->root.h <= 260 && this->root.w <= this->root.h)
+            size = "s";
         else
             size = "l";
     }
@@ -374,6 +377,28 @@ static void gui_internal_set_refresh_callback(struct gui_priv *this, char *cond)
     }
 }
 
+static struct widget *tile_caption(struct gui_priv *this, const char *text) {
+    int cols = this->root.w > this->root.h ? 3 : 2;
+    int available = this->root.w / cols - 6;
+    int flags = gravity_top_center | orientation_vertical;
+    struct widget *caption = gui_internal_text_new(this, text, flags);
+    const char *space = strchr(text, ' ');
+    char *wrapped = NULL;
+
+    if (caption->w > available && space && !strchr(text, '\n')) {
+        wrapped = g_strdup(text);
+        wrapped[space - text] = '\n';
+        gui_internal_widget_destroy(this, caption);
+        caption = gui_internal_text_new(this, wrapped, flags);
+    }
+    if (caption->w > available || (this->root.h <= 260 && this->root.w <= this->root.h && caption->h > 20)) {
+        gui_internal_widget_destroy(this, caption);
+        caption = gui_internal_text_font_new(this, wrapped ? wrapped : text, 1, flags);
+    }
+    g_free(wrapped);
+    return caption;
+}
+
 static void gui_internal_html_text(xml_context *dummy, const char *text, gsize len, void *data, GError **error) {
     struct gui_priv *this = data;
     struct widget *w;
@@ -429,16 +454,9 @@ static void gui_internal_html_text(xml_context *dummy, const char *text, gsize l
                 w = gui_internal_box_new(this, gravity_center | orientation_vertical);
             gui_internal_widget_append(w, html->w);
             if (this->html_container && (this->html_container->flags & flags_tiles)) {
-                struct widget *caption =
-                    gui_internal_text_new(this, _(text_stripped), gravity_top_center | orientation_vertical);
-                /* Reserve two lines so the icons stay aligned across each row. */
-                caption->spy = 4;
-                if (caption->children && !caption->children->next) {
-                    caption->bb = caption->h + caption->spy;
-                    caption->w = caption->h = 0;
-                }
+                struct widget *caption = tile_caption(this, _(text_stripped));
                 w->flags |= flags_fill;
-                w->spy = 7;
+                w->spy = 6;
                 gui_internal_widget_append(w, caption);
             } else {
 #ifdef WINCE
@@ -478,6 +496,26 @@ void gui_internal_html_parse_text(struct gui_priv *this, char *doc) {
     }
 }
 
+/* A second line in one tile should not move its icon above the others. */
+static void align_tile_captions(struct widget *grid) {
+    GList *entry;
+    int height = 0;
+    for (entry = grid->children; entry; entry = entry->next) {
+        struct widget *tile = entry->data;
+        if (tile->children && tile->children->next) {
+            struct widget *caption = tile->children->next->data;
+            height = MAX(height, caption->h);
+        }
+    }
+    for (entry = grid->children; entry; entry = entry->next) {
+        struct widget *tile = entry->data;
+        if (tile->children && tile->children->next) {
+            struct widget *caption = tile->children->next->data;
+            caption->h = height;
+        }
+    }
+}
+
 void gui_internal_html_menu(struct gui_priv *this, const char *document, char *anchor) {
     char *doc = g_strdup(document);
     graphics_draw_mode(this->gra, draw_mode_begin);
@@ -491,6 +529,8 @@ void gui_internal_html_menu(struct gui_priv *this, const char *document, char *a
     callback_list_call_attr_2(this->cbl, attr_gui, anchor, &doc);
     gui_internal_html_parse_text(this, doc);
     g_free(doc);
+    if (this->html_container && (this->html_container->flags & flags_tiles))
+        align_tile_captions(this->html_container);
     if (this->keyboard_required) {
         this->html_container->flags = gravity_center | orientation_vertical | flags_expand | flags_fill;
         if (this->keyboard)
