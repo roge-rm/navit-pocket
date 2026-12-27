@@ -1,4 +1,5 @@
 name: Navit Pocket Windows Map Builder
+run-name: ${{ inputs.diagnostic && 'Windows Map Builder diagnostic' || 'Windows Map Builder' }}
 
 on:
   workflow_dispatch:
@@ -8,6 +9,10 @@ on:
         required: true
         type: string
         default: v0.6.0-rc2
+      diagnostic:
+        description: Record build or smoke test failures in the summary without failing the run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -69,9 +74,14 @@ jobs:
             mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-mtools
       - name: Build and stage the Windows tools
+        id: build
+        continue-on-error: ${{ inputs.diagnostic }}
         shell: msys2 {0}
         run: bash pocket/package_windows.sh
       - name: Test the native package
+        id: smoke
+        if: steps.build.outcome == 'success'
+        continue-on-error: ${{ inputs.diagnostic }}
         shell: pwsh
         run: |
           python -B pocket/smoke_windows.py build/windows-kit
@@ -81,7 +91,18 @@ jobs:
           Compress-Archive -Path build/windows-kit/* -DestinationPath $archive
           $digest = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           "$digest  $(Split-Path -Leaf $archive)" | Set-Content -Encoding ascii "$archive.sha256"
+      - name: Report diagnostic result
+        if: always() && inputs.diagnostic
+        shell: pwsh
+        env:
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          SMOKE_RESULT: ${{ steps.smoke.outcome }}
+        run: |
+          "Build: $env:BUILD_RESULT" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "Smoke test and archive: $env:SMOKE_RESULT" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v6
+        if: steps.smoke.outcome == 'success'
         with:
           name: navit-pocket-map-builder-windows-x64
           path: |

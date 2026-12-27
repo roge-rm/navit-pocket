@@ -17,11 +17,13 @@
  * Boston, MA  02110-1301, USA.
  */
 
+#include "config.h"
 #include "config_.h"
 #include "attr.h"
 #include "debug.h"
 #include "event.h"
 #include "file.h"
+#include "main.h"
 #include "navit.h"
 #include "xmlconfig.h"
 #include <glib.h>

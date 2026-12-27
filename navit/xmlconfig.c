@@ -33,6 +33,7 @@
 #include "item.h"
 #include "layout.h"
 #include "log.h"
+#include "main.h"
 #include "map.h"
 #include "mapset.h"
 #include "navigation.h"

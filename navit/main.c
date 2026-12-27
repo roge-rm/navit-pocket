@@ -64,7 +64,7 @@ struct callback_list *cbl;
 
 #ifdef HAVE_API_WIN32
 #    ifndef HAVE_API_WIN32_CE
-void setenv(char *var, char *val, int overwrite) {
+void setenv(const char *var, const char *val, int overwrite) {
     char *str = g_strdup_printf("%s=%s", var, val);
     if (overwrite || !getenv(var))
         putenv(str);

@@ -10,7 +10,7 @@ cmake -S . -B build/windows-maptool -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DUSE_PLUGINS=OFF -Dgraphics/svg_debug=OFF -Dgraphics/win32=OFF \
   -Dgui/internal=OFF -Dosd/core=OFF -Dbinding/win32=OFF -Dspeech/cmdline=OFF \
   -Dvehicle/file=OFF -DPROTOBUF_C_PROTOC_EXECUTABLE="$(cygpath -m /ucrt64/bin/protoc.exe)"
-cmake --build build/windows-maptool --target maptool --parallel 4
+cmake --build build/windows-maptool --target maptool --parallel 4 -- -k 0
 
 mkdir -p "$tools" "$kit/pocket" "$kit/licenses"
 cp build/windows-maptool/navit/maptool/maptool.exe "$tools/"
