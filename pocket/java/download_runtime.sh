@@ -4,7 +4,7 @@ set -euo pipefail
 tag=${1:?Choose a release tag}
 output=${2:?Choose a new download folder}
 if [[ ! $tag =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[A-Za-z0-9.-]+)?$ ]]; then
-  echo 'Enter a release tag such as v0.6.0-rc2' >&2
+  echo 'Enter a release tag such as v0.6.0' >&2
   exit 1
 fi
 grep -Fqx "set(NAVIT_VERSION_MAJOR \"${BASH_REMATCH[1]}\")" CMakeLists.txt

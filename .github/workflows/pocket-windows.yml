@@ -8,7 +8,7 @@ on:
         description: Existing release tag containing the matching Windows Mobile runtime ZIP
         required: true
         type: string
-        default: v0.6.0-rc2
+        default: v0.6.0
       diagnostic:
         description: Record build or smoke test failures in the summary without failing the run
         type: boolean
@@ -37,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ($env:RUNTIME_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') {
-            throw 'Enter a release tag such as v0.6.0-rc2'
+            throw 'Enter a release tag such as v0.6.0'
           }
           $version = $env:RUNTIME_TAG.Substring(1)
           $prefix = 'navit-pocket-{0}' -f $version

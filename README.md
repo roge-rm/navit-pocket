@@ -34,7 +34,7 @@ Extract the Linux x64 `.tar.gz` and run `bin/Navit Pocket Map Builder` from the 
 | Windows Mobile device with an SD slot | ARM, compatible GPS port and enough space on the card for the install |
 | Map Builder computer | Windows x64, Ubuntu 24.04 x64 or Debian 13 amd64 |
 
-The release candidate was checked on the rx5915 in Frond. Testing on the physical iPAQ and other Windows Mobile models is pending.
+The Windows Mobile build was checked in Frond on the iPAQ rx5915, h4350 and 210. Physical iPAQ testing is pending.
 
 ## Install on the iPAQ
 
@@ -96,7 +96,7 @@ Build with JDK 21. Extract the Windows Mobile runtime ZIP into a kit folder. Add
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.6.0-rc3
+bash pocket/java/package.sh build/java-kit build/java-app v0.6.0
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
