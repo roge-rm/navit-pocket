@@ -6,13 +6,23 @@ Navit Pocket gives the HP iPAQ rx5915 offline maps, address and place search, an
 
 Map data © OpenStreetMap contributors. [OpenStreetMap copyright](https://www.openstreetmap.org/copyright)
 
-[Quick start](#quick-start) · [Supported devices](#supported-devices) · [Install on the iPAQ](#install-on-the-ipaq) · [Use Navit](#use-navit) · [Make a map](#make-a-map) · [Update a map](#update-a-map) · [Build from source](#build-from-source)
+[Quick start](#quick-start) · [Install Map Builder](#install-map-builder) · [Supported devices](#supported-devices) · [Install on the iPAQ](#install-on-the-ipaq) · [Use Navit](#use-navit) · [Make a map](#make-a-map) · [Update a map](#update-a-map) · [Build from source](#build-from-source)
 
 ## Quick start
 
-1. Open [GitHub Releases](https://github.com/roge-rm/navit-pocket/releases) and choose the Alberta Car download for [SD](#run-from-sd) or the [iPAQ File Store](#copy-to-the-ipaq-file-store).
-2. Put the files on the device and open `navit.exe` in File Explorer.
-3. Tap **Menu**, then **Search** for an address or **Nearby** for fuel, food and other places.
+1. [Install Map Builder](#install-map-builder) on your computer.
+2. [Build a map](#make-a-map) for the region you want, then export an [SD install](#run-from-sd) or an [iPAQ File Store install](#copy-to-the-ipaq-file-store).
+3. Open `navit.exe` on the iPAQ. Tap **Menu**, then **Search** for an address or **Nearby** for fuel, food and other places.
+
+## Install Map Builder
+
+Download the Navit Pocket Map Builder Debian package from [GitHub Releases](https://github.com/roge-rm/navit-pocket/releases). Install it with APT on Debian 13 for 64-bit PCs, then open **Navit Pocket Map Builder** from the applications menu.
+
+```sh
+sudo apt install ./navit-pocket-map-builder_0.6.0~rc2-1_amd64.deb
+```
+
+The package includes the map converter, Windows Mobile runtime and map updater. Map Builder downloads the region you choose or opens an OpenStreetMap PBF you already have. The [source build](#desktop-map-builder) is available for other Linux systems.
 
 ## Supported devices
 
@@ -20,7 +30,7 @@ Map data © OpenStreetMap contributors. [OpenStreetMap copyright](https://www.op
 |---|---|
 | HP iPAQ rx5915 | Windows Mobile 5, built-in GPS on COM7, portrait or landscape |
 | Windows Mobile device with an SD slot | ARM, compatible GPS port and enough space on the card for the install |
-| Map Builder computer | Linux, Python 3.10 or newer with Tk, mtools and Navit Pocket's host maptool |
+| Map Builder computer | Debian 13 on a 64-bit PC for the packaged builder |
 
 The release candidate was checked on the rx5915 in Frond. Testing on the physical iPAQ and other Windows Mobile models is pending.
 
@@ -28,13 +38,13 @@ The release candidate was checked on the rx5915 in Frond. Testing on the physica
 
 ### Run from SD
 
-Download the Alberta SD image ZIP. Unpack the image and write it to a spare SD card with an image writer. Writing the image replaces the card's contents.
+Choose **Run from SD** when you export the install. Write an exported image to a spare card with an image writer, or copy the contents of a folder export to a card. Writing an image replaces the card's contents.
 
 In File Explorer, open the card, open `navit`, then tap `navit.exe`. The app uses about 2 MiB of temporary space on the device. Its map and saved places stay on the card.
 
 ### Copy to the iPAQ File Store
 
-Download the Alberta File Store ZIP. Unpack it and copy its contents to an SD card. On the iPAQ, copy the `navit` folder from the card into the iPAQ File Store. Open the copied folder and tap `navit.exe`. You can eject the card after the copy.
+Choose **Copy to internal storage** when you export the install. Put the exported files on a card. On the iPAQ, copy the `navit` folder from the card into the iPAQ File Store. Open the copied folder and tap `navit.exe`. You can eject the card after the copy.
 
 ## Use Navit
 
@@ -50,19 +60,17 @@ Choose **Menu**, **Settings**, **Tools**, **Quit** before changing the map or re
 
 ## Make a map
 
-Download the Pocket runtime ZIP and extract it. Use the matching source download to [build the host maptool](#desktop-map-builder).
-
 1. Open Map Builder and choose a Geofabrik region. Click **Check download** to see its date and size. You can also pick a local OpenStreetMap PBF file.
 2. Choose **Car**, **Car with more detail** or **Custom**. Car keeps address search and Nearby while saving space. The detailed preset adds buildings, land cover, small waterways, paths and minor service roads.
 3. Choose a new output folder and click **Build map**.
-4. Click **Export install**. Select the extracted runtime folder and the converted map folder. Choose **Run from SD** or **Copy to internal storage**, then choose a folder or FAT16 image. Enter the card capacity and, for the File Store, the free space reported on the device.
+4. Click **Export install**. Choose **Run from SD** or **Copy to internal storage**, then choose a folder or FAT16 image. Enter the card capacity and, for the File Store, the free space reported on the device.
 
 ## Update a map
 
 Open **Map updates**, then **Refresh saved map**. Select the previous converted map folder. Its manifest supplies the region, profile and detail options. For a local extract, select the new PBF under **Map setup** and build it again.
 
 - **Run from SD.** Quit Navit, mount the card on the computer, then use **Update Run from SD**. Select the new map and the existing navit folder on the card.
-- **iPAQ File Store.** Use **Export update card** and select `navit-update.exe` from the runtime ZIP. Copy the export onto a spare card or write the update image to that card. Quit Navit and open `navit-update.exe` on the card in File Explorer.
+- **iPAQ File Store.** Use **Export update card**. Copy the export onto a spare card or write the update image to that card. Quit Navit and open `navit-update.exe` on the card in File Explorer.
 
 The update keeps favourites, History and settings in place. It retains the previous map while switching files. If a File Store update is interrupted, run the updater again before opening Navit.
 
@@ -95,4 +103,4 @@ The updater is at `build/ce/navit-update.exe`. Pass `--language fr` to `stage_ru
 
 Navit Pocket is maintained by rmrf. See [the upstream Navit README](README.upstream.md), [COPYING](COPYING), [GPL-2](GPL-2) and [LGPL-2](LGPL-2).
 
-The Alberta starter map uses OpenStreetMap data supplied by Geofabrik under the Open Database License 1.0. The map manifest records the source snapshot and conversion settings. [OpenStreetMap copyright](https://www.openstreetmap.org/copyright) · [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
+Maps made from Geofabrik extracts use OpenStreetMap data under the Open Database License 1.0. The map manifest records the source snapshot and conversion settings. [OpenStreetMap copyright](https://www.openstreetmap.org/copyright) · [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/)

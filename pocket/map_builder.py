@@ -25,8 +25,13 @@ CACHE_HOME = (Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "
               if os.name == "nt" else
               Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"))
 DEFAULT_CACHE = CACHE_HOME / "navit-pocket"
-DEFAULT_MAPTOOL = (ROOT / "build" / "host" / "navit" / "maptool"
-                   / ("maptool.exe" if os.name == "nt" else "maptool"))
+MAPTOOL_NAME = "maptool.exe" if os.name == "nt" else "maptool"
+BUNDLED_MAPTOOL = ROOT / "tools" / MAPTOOL_NAME
+DEFAULT_MAPTOOL = (BUNDLED_MAPTOOL if BUNDLED_MAPTOOL.is_file() else
+                   ROOT / "build" / "host" / "navit" / "maptool" / MAPTOOL_NAME)
+BUNDLED_RUNTIME = ROOT / "runtime"
+BUNDLED_UPDATER = ROOT / "navit-update.exe"
+DEFAULT_UPDATER = BUNDLED_UPDATER if BUNDLED_UPDATER.is_file() else ROOT / "build" / "ce" / "navit-update.exe"
 
 
 def display_size(size):
@@ -51,7 +56,9 @@ class MapBuilder:
         self.source_date = tk.StringVar(value=settings.get("date", ""))
         self.country = tk.StringVar(value=settings.get("country", ""))
         self.output = tk.StringVar(value=settings.get("output", ""))
-        self.maptool = tk.StringVar(value=str(maptool or settings.get("maptool") or DEFAULT_MAPTOOL))
+        saved_tool = Path(settings.get("maptool", "")).expanduser()
+        preferred_tool = saved_tool if saved_tool.is_file() else DEFAULT_MAPTOOL
+        self.maptool = tk.StringVar(value=str(maptool or preferred_tool))
         profile = settings.get("profile", "car")
         self.profile = tk.StringVar(value=PROFILES.get(profile, PROFILES["car"]))
         choices = settings.get("custom_details")
@@ -66,6 +73,9 @@ class MapBuilder:
             ("runtime", ""), ("install_mode", "sd"), ("install_format", "folder"),
             ("card_mib", "192"), ("internal_mib", ""), ("install_output", ""),
         )}
+        saved_runtime = Path(self.install_settings["runtime"]).expanduser()
+        if not (saved_runtime / "navit.xml").is_file() and (BUNDLED_RUNTIME / "navit.xml").is_file():
+            self.install_settings["runtime"] = str(BUNDLED_RUNTIME)
         self.regions = {}
         self.checked_url = settings.get("checked_url", "")
         self.source_info = self.read_source_info(settings)
@@ -628,7 +638,7 @@ class MapBuilder:
         destination = tk.StringVar(dialog)
         output_format = tk.StringVar(dialog, FORMATS["folder"])
         card = tk.StringVar(dialog, self.install_settings["card_mib"])
-        updater = tk.StringVar(dialog, str(ROOT / "build/ce/navit-update.exe"))
+        updater = tk.StringVar(dialog, str(DEFAULT_UPDATER))
         status = tk.StringVar(dialog)
         ttk.Label(form, text="Action").grid(row=0, column=0, sticky="w")
         ttk.Combobox(form, textvariable=action, values=options, state="readonly", width=25).grid(
