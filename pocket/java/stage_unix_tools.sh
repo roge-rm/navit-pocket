@@ -23,9 +23,9 @@ fi
 
 cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DSAMPLE_MAP=OFF -DBUILD_MAPTOOL=ON \
-  -DUSE_PLUGINS=OFF -Dgraphics/svg_debug=OFF -Dgui/internal=OFF \
+  -DUSE_PLUGINS=OFF -Dgraphics/svg_debug=OFF -Dgraphics/opengl=OFF -Dgui/internal=OFF \
   -Dosd/core=OFF -Dspeech/cmdline=OFF -Dvehicle/file=OFF "${cmake_args[@]}"
-cmake --build "$build" --target maptool --parallel 4
+cmake --build "$build" --target maptool --parallel 4 -- -k 0
 
 cp "$build/navit/maptool/maptool" "$tools/"
 cp -L "$(command -v mformat)" "$(command -v mcopy)" "$tools/"
