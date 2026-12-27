@@ -39,6 +39,6 @@ with tempfile.TemporaryDirectory(prefix="Navit Pocket ") as folder:
     extracted = work / "readback.bin"
     subprocess.run(
         [str(tools / "mcopy.exe"), "-i", f"{image}@@65536",
-         "::/navit/maps/map.bin", str(extracted)], check=True,
+         "::/navit/maps/map.bin", extracted.name], cwd=work, check=True,
     )
     assert extracted.read_bytes() == map_path.read_bytes()
