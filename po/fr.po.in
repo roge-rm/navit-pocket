@@ -1955,6 +1955,9 @@ msgstr "Voir les attributs"
 msgid "Set as position (and deactivate vehicle)"
 msgstr "Définir comme position (et désactiver véhicule)"
 
+msgid "Set position, pause GPS"
+msgstr "Position sans GPS"
+
 msgid "POIs"
 msgstr "Points d'intérêt"
 

@@ -1026,7 +1026,12 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
     } else
         return;
 
+#ifdef WINCE
+    /* The bookmark name fits better without the redundant prefix. */
+    wb = gui_internal_menu(this, (flags & 512) && wm && wm->text ? wm->text : name);
+#else
     wb = gui_internal_menu(this, name);
+#endif
     w = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
     gui_internal_widget_append(wb, w);
 #ifdef WINCE
@@ -1036,7 +1041,11 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
     {
         char coord_str[32];
         pcoord_format_degree_short(&pc, coord_str, sizeof(coord_str), " ");
-        gui_internal_widget_append(w, gui_internal_label_new(this, coord_str));
+        wc = gui_internal_label_new(this, coord_str);
+#ifdef WINCE
+        wc->h += 4;
+#endif
+        gui_internal_widget_append(w, wc);
     }
     wtable =
         gui_internal_widget_table_new(this, gravity_left_top | flags_fill | flags_expand | orientation_vertical, 1);
@@ -1123,7 +1132,11 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
                  && !strcmp("demo://", source.u.str)))
             deactivate = 1;
 
+#ifdef WINCE
+        text = deactivate ? _("Set position, pause GPS") : _("Set as position");
+#else
         text = deactivate ? _("Set as position (and deactivate vehicle)") : _("Set as position");
+#endif
 
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
