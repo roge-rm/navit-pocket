@@ -1271,6 +1271,9 @@ static int gui_internal_cmd_debug(struct gui_priv *this, char *function, struct 
 
 #ifdef HAVE_API_WIN32_CE
 #include "pocket_tracks.h"
+#include "pocket_gps.h"
+#include "pocket_preview.h"
+#include "pocket_maps.h"
 #endif
 
 static int gui_internal_cmd2(struct gui_priv *this, char *function, struct attr **in, struct attr ***out) {
@@ -1311,8 +1314,14 @@ static int gui_internal_cmd2(struct gui_priv *this, char *function, struct attr 
     else if (!strcmp(function, "setting_rules"))
         gui_internal_cmd2_setting_rules(this, function, in, out);
 #ifdef HAVE_API_WIN32_CE
+    else if (!strcmp(function, "pocket_maps"))
+        pocket_maps(this);
+    else if (!strcmp(function, "preview_route"))
+        pocket_preview(this, NULL);
     else if (!strcmp(function, "tracks"))
         gui_internal_cmd_pocket_tracks(this);
+    else if (!strcmp(function, "gps_diagnostics"))
+        pocket_gps_diagnostics(this);
     else if (!strcmp(function, "gps_port"))
         gui_internal_gps_port(this);
 #endif
@@ -1357,7 +1366,10 @@ static struct command_table commands[] = {
     {"setting_maps",         command_cast(gui_internal_cmd2)                 },
     {"setting_rules",        command_cast(gui_internal_cmd2)                 },
 #ifdef HAVE_API_WIN32_CE
+    {"pocket_maps",          command_cast(gui_internal_cmd2)                 },
+    {"preview_route",        command_cast(gui_internal_cmd2)                 },
     {"tracks",               command_cast(gui_internal_cmd2)                 },
+    {"gps_diagnostics",      command_cast(gui_internal_cmd2)                 },
     {"gps_port",             command_cast(gui_internal_cmd2)                 },
 #endif
     {"setting_vehicle",      command_cast(gui_internal_cmd2)                 },

@@ -139,6 +139,7 @@ struct route_graph_segment {
  */
 struct route_graph {
     struct route_candidate *candidates;
+    struct item_hash *usual_roads; /**< Roads to discourage until the next stop or graph rebuild. */
     int store_segment_scores; /**< Store a match score after each segment's optional data. */
 #if defined(WINCE) && !defined(AVOID_FLOAT)
     struct route_scale_cache scale_cache;

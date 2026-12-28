@@ -634,6 +634,11 @@ void gui_internal_select_waypoint(struct gui_priv *this, const char *title, cons
 
 static void gui_internal_cmd_insert_destination(struct gui_priv *this, struct widget *wm, void *data) {
 #ifdef WINCE
+    if (navit_get_destination_count(this->nav) == 1) {
+        wm->datai = 1;
+        gui_internal_cmd_insert_destination_do(this, wm, data);
+        return;
+    }
     const char *hint = _("Visit before...");
 #else
     const char *hint = _("Select waypoint to insert the new one before");
@@ -1130,7 +1135,13 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
             gui_internal_widget_append(wtable, row = gui_internal_widget_table_row_new(
                                                    this, gravity_left | orientation_horizontal | flags_fill));
             gui_internal_widget_append(row, wbc = gui_internal_button_new_with_callback(
-                                                this, _("Visit before..."), image_new_xs(this, "gui_active"),
+                                                this,
+#ifdef WINCE
+                                                _("Add stop"),
+#else
+                                                _("Visit before..."),
+#endif
+                                                image_new_xs(this, "gui_active"),
                                                 gravity_left_center | orientation_horizontal | flags_fill,
                                                 gui_internal_cmd_insert_destination, g_strdup(name)));
             wbc->data_free = g_free_func;

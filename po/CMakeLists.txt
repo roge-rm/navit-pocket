@@ -23,7 +23,10 @@ set(POTFILES
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/gui_internal_search.c
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/gui_internal_widget.c
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_compass.h
+	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_gps.h
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_tracks.h
+	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_preview.h
+	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_maps.h
 	${PROJECT_SOURCE_DIR}/navit/osd/core/pocket_compass.h
 	${PROJECT_SOURCE_DIR}/navit/osd/core/osd_core.c
 	${CMAKE_CURRENT_BINARY_DIR}/navit_shipped.c

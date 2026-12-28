@@ -97,6 +97,7 @@ static void vehicleprofile_free_hash_item(gpointer key, gpointer value, gpointer
 }
 
 static void vehicleprofile_free_hash(struct vehicleprofile *this_) {
+    memset(this_->road_by_type, 0, sizeof(this_->road_by_type));
     if (this_->roadprofile_hash) {
         g_hash_table_foreach(this_->roadprofile_hash, vehicleprofile_free_hash_item, NULL);
         g_hash_table_destroy(this_->roadprofile_hash);
@@ -155,6 +156,9 @@ static void vehicleprofile_apply_roadprofile(struct vehicleprofile *this_, struc
                     oldrp->func->unref(oldrp);
                 g_hash_table_insert(this_->roadprofile_hash, (void *)(long)(*types), rp->func->ref(rp));
             }
+            if (*types >= route_item_first && *types <= route_item_last)
+                this_->road_by_type[*types - route_item_first] =
+                    g_hash_table_lookup(this_->roadprofile_hash, (void *)(long)(*types));
             types++;
         }
     }
@@ -259,6 +263,8 @@ int vehicleprofile_remove_attr(struct vehicleprofile *this_, struct attr *attr) 
 }
 
 struct roadprofile *vehicleprofile_get_roadprofile(struct vehicleprofile *this_, enum item_type type) {
+    if (type >= route_item_first && type <= route_item_last)
+        return this_->road_by_type[type - route_item_first];
     return g_hash_table_lookup(this_->roadprofile_hash, (void *)(long)type);
 }
 

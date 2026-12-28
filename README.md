@@ -4,14 +4,18 @@ Navit Pocket is an offline GPS navigator for Windows Mobile and Pocket PC. You c
 
 <img src="docs/navit-pocket-route.png" alt="Night driving near Calgary Airport on a VGA screen, keeping right in 1.5 km" width="200">
 
-[Quick start](#quick-start) · [Supported devices](#supported-devices) · [Make a map](#make-a-map) · [Install Navit](#install-navit) · [Set up GPS](#set-up-gps) · [Travel modes](#travel-modes) · [GPX tracks](#gpx-tracks) · [Update a map](#update-a-map) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+[Quick start](#quick-start) · [Supported devices](#supported-devices) · [Make a map](#make-a-map) · [Install Navit](#install-navit) · [Set up GPS](#set-up-gps) · [Travel modes](#travel-modes) · [GPX tracks](#gpx-tracks) · [Several regions](#keep-several-regions-on-one-card) · [Update a map](#update-a-map) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 ## Quick start
 
-1. Download your region from [Navit Pocket Maps](https://github.com/roge-rm/navit-pocket-maps/releases/latest). Each ZIP includes the app. For other regions, get [Map Builder](https://github.com/roge-rm/navit-pocket/releases/latest) and [make a map](#make-a-map).
-2. Extract the ZIP and copy the whole `navit` folder to your SD card. If you already use Navit, [update just the map](https://github.com/roge-rm/navit-pocket-maps#update-a-map).
-3. Open `navit/navit.exe` in File Explorer and [set up GPS](#set-up-gps).
-4. Tap **Menu**, then **Travel** to choose a mode. Use **Search** to [plan a trip](#plan-a-trip).
+1. Download the ZIP ending in `-runtime.zip` for your version from [Navit Pocket releases](https://github.com/roge-rm/navit-pocket/releases/latest) and a region from [Navit Pocket Maps](https://github.com/roge-rm/navit-pocket-maps/releases/latest). If you already have the app, [update just the map](https://github.com/roge-rm/navit-pocket-maps#install-or-update-a-map).
+2. Extract the runtime ZIP and rename the `runtime` folder to `navit`. For SD use, rename `navit.exe` to `navit-core.exe`, then `navit-sd.exe` to `navit.exe`. For internal storage leave the file names alone.
+3. Extract the map ZIP. Copy its `maps` folder into `navit` so the map is at `navit/maps/map.bin`. Copy the whole `navit` folder to the card or device.
+4. Open `navit/navit.exe` in File Explorer and [set up GPS](#set-up-gps). Tap **Menu**, then **Travel** to choose a mode. Use **Search** to [plan a trip](#plan-a-trip).
+
+The standard runtime starts near Calgary Airport. If your map opens outside its coverage, tap **Search**, tap the country flag, choose the country, find a town and tap **View on map**.
+
+The December 2026 maps include the app. You can use the whole `navit` folder from those ZIPs or copy just `navit/maps` into another installation. For other regions, use [Map Builder](https://github.com/roge-rm/navit-pocket/releases/latest) to [make a map](#make-a-map).
 
 ## Supported devices
 
@@ -74,6 +78,8 @@ Navit opens `COM7` by default. If your built-in receiver uses that port, you’r
 2. In Navit, tap **Menu**, **Settings**, then **GPS port**.
 3. Use the arrows to choose the port and tap **Save**. Quit Navit and reopen it to use the new port. If the Bluetooth browser opens, choose the receiver.
 
+On the map, **GPS 8** means eight satellites are in use. **GPS !** means there’s no fix. Open **Settings**, then **GPS status** to check the active port and fix. If the receiver reports them, you’ll also see the satellite count and horizontal dilution of precision (HDOP).
+
 ## Travel modes
 
 Tap **Menu**, then **Travel**. Navit remembers the mode you pick. If you use more than one mode, build an **All-purpose** map. Changing modes can't add paths left out of a Car map.
@@ -88,7 +94,13 @@ On the walking and cycling maps, dashed brown lines are trails, short red bars a
 
 ### Plan a trip
 
-Tap **Menu**, then **Search**. Choose the country if asked, enter a town and pick a street or house number. Tap **Set as destination**. The top of the map shows the next turn and the distance to it. To switch the map between day and night, tap **Settings**, **Display**, then **Day/night**.
+Tap **Menu**, then **Search**. Choose the country if asked, enter a town and pick a street or house number. Tap **»** to complete the first town or street name in the list. For a business, tap **Nearby**, pick a category and tap **Search by name**.
+
+Tap **Set as destination**. To visit another place on the way, find it and tap **Add stop**. If you already have several stops, choose which one to visit immediately afterwards.
+
+Open **Travel**, then **Route**. **Preview** shows the distance and time. Tap **Other route** to try different roads to the next stop, **Usual route** to switch back or **Show map** to see the trip. A new route calculation can reset the choice. **Directions** lists the turns.
+
+Under **Settings**, **Display**, **Day/night**, choose **Automatic** to use sunrise and sunset at your GPS position, or pick **Day** or **Night**. **Auto zoom** changes the scale with speed.
 
 | Control | What it does |
 |---|---|
@@ -110,9 +122,19 @@ Tap **Menu**, **Travel**, **Tracks**, then **Record track**. Look for **REC** on
 
 To play a recording, select its name in **Tracks**. You can also copy a GPX file with track or route points into that folder. **Replay** replaces the GPS position with one point per second, regardless of the times in the file. Speed is calculated at that rate. **Stop playback** or the end of the file returns you to GPS.
 
+## Keep several regions on one card
+
+1. Keep your main map in `navit/maps`. Create a `regions` folder alongside `maps`.
+2. Copy the second download’s entire `maps` folder into `regions` and rename the copy, for example `navit/regions/Oregon/map.bin`. Use up to 48 English letters, digits, spaces, underscores or hyphens for the folder name.
+3. Tap **Settings**, **Maps**, select a region and restart Navit. Pick **Main map** to switch back. Change the search country if needed.
+
+The map keeps the last position. If it opens outside the new region, use **Search** to find a town there and tap **View on map**.
+
+Only one map is open at a time. For a route across a border, build one map covering the trip. Bookmarks, History and GPS settings are shared. If the extra map is missing, Navit opens the main map.
+
 ## Update a map
 
-Quit Navit before updating. Both methods keep bookmarks, History and settings. Leave room for the previous map while the files are switched.
+Quit Navit before updating. For an extra region, replace only its folder under `navit/regions`. The following methods update the main map and keep bookmarks, History and settings. Leave room for the previous map while the files are switched.
 
 In **Map updates**, choose **Refresh saved map** and select the map folder you kept. Map Builder reads the region, profile and detail options from `manifest.json`. For a local extract, use **Build map** with the new PBF file.
 

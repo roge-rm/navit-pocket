@@ -26,6 +26,7 @@ def configure(source: bytes, port: int, language: str) -> bytes:
     source = replace_once(source, b'<config xmlns:xi="http://www.w3.org/2001/XInclude">',
                           f'<config xmlns:xi="http://www.w3.org/2001/XInclude" language="{language}" '
                           f'cache_size="2097152">'.encode())
+    source = replace_once(source, b'zoom="256"', b'zoom="128"')
     source = replace_once(source, b'center="11.5666 48.1333"',
                           f'center="{location.LON} {location.LAT}"'.encode())
     source = replace_once(source, b'source="wince:COM2:" baudrate="4800"',
@@ -75,7 +76,9 @@ def configure(source: bytes, port: int, language: str) -> bytes:
             ("Compass", "Boussole"), ("Tracks", "Traces"), ("Day/night", "Jour/nuit"),
             ("Nearby", "À proximité"), ("Fuel", "Carburant"), ("Charging", "Recharge"),
             ("Food", "Restaurants"), ("Shops", "Commerces"), ("Lodging", "Hébergement"),
-            ("Data licences", "Licences"),
+            ("Data licences", "Licences"), ("GPS status", "État GPS"), ("Automatic", "Auto"), ("Day", "Jour"), ("Night", "Nuit"),
+            ("Preview", "Aperçu"), ("Directions", "Détails"), ("Stops", "Étapes"),
+            ("Drop next", "Ôter suiv."), ("Drop last", "Ôter fin"),
         ):
             source = source.replace(f"<text>{label}</text>".encode(), f"<text>{translation}</text>".encode())
     ET.fromstring(source)

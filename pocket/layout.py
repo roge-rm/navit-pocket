@@ -7,11 +7,11 @@ ROAD_COLOURS = {
     "street_parking_lane": (("#c3cacb", "#e5e9e7"), ("#283848", "#475967")),
     "street_service": (("#b8c1c5", "#f6f7f3"), ("#253443", "#586c7c")),
     "street_pedestrian": (("#bbc4c9", "#e4e9ea"), ("#253443", "#4c606e")),
-    "street_0": (("#9eabb3", "#ffffff"), ("#192a39", "#8195a4")),
-    "street_2_city": (("#a3957e", "#fff2cd"), ("#172737", "#b2ada0")),
-    "street_3_city": (("#ac8c5c", "#ffdb93"), ("#182737", "#d2b47d")),
-    "street_4_city": (("#a87442", "#ffbb68"), ("#192635", "#eaab61")),
-    "highway_city": (("#9d5a38", "#ff9858"), ("#192635", "#fa9060")),
+    "street_0": (("#9eabb3", "#ffffff"), ("#192a39", "#738795")),
+    "street_2_city": (("#988869", "#fff3bc"), ("#172737", "#afb5ad")),
+    "street_3_city": (("#ac8c5c", "#ffd478"), ("#182737", "#d9ba78")),
+    "street_4_city": (("#a87442", "#ffb361"), ("#192635", "#eaab61")),
+    "highway_city": (("#9d5a38", "#f78654"), ("#192635", "#fa9060")),
 }
 
 
@@ -49,10 +49,6 @@ def outdoor_map(root, roads, mode, dark):
     cycling = mode == "Cycling"
     root.set("name", mode + ("-dark" if dark else ""))
     root.set("daylayout" if dark else "nightlayout", mode if dark else mode + "-dark")
-    # Keep town labels at overview scales and leave the finish flag unobstructed.
-    for rule in root.findall("./layer[@name='labels']/itemgra"):
-        if rule.get("item_types", "").startswith("town_label") and rule.get("order").endswith("-"):
-            rule.set("order", rule.get("order") + "11")
     for rule in root.findall("./layer/itemgra[@item_types='waypoint,route_end']"):
         rule.set("item_types", "waypoint")
         circle = rule.find("circle")
@@ -154,6 +150,14 @@ def transform(source: bytes, mode: str = "Car") -> bytes:
     for rule in list(labels):
         if rule.get("item_types", "").startswith(("district_", "house_number", "town_label,")):
             labels.remove(rule)
+        elif rule.get("item_types", "").startswith("town_label"):
+            # Leave room for street names at neighbourhood scales.
+            if rule.get("order").endswith("-"):
+                rule.set("order", rule.get("order") + "11")
+            circle = rule.find("circle")
+            circle.set("color", "#eff5fa" if dark else "#23374a")
+            circle.set("background_color", "#142331" if dark else "#ffffff")
+            circle.set("text_size", str(max(10, min(14, int(circle.get("text_size"))))))
 
     roads = layers["streets"]
     # Draw the route over roads and under street names at every zoom.
@@ -175,12 +179,24 @@ def transform(source: bytes, mode: str = "Car") -> bytes:
             text = rule.find("text")
             text.set("color", "#f6fafc" if dark else "#1a3041")
             text.set("background_color", "#162331" if dark else "#ffffff")
-            text.set("text_size", "11" if rule.get("order") == "10-18" else "10")
             order = rule.get("order")
-            rule.set("order", {"11-18": "12-18", "12-18": "15-18"}.get(order, order))
+            text.set("text_size", {"10-18": "12", "11-18": "11", "12-18": "10"}[order])
+            if order == "10-18":
+                rule.set("item_types", rule.get("item_types").replace(",living_street", ""))
+            if order == "12-18":
+                kinds = "street_nopass,street_0,street_1_city,street_1_land,living_street,street_pedestrian"
+                if mode != "Car":
+                    kinds += ",cycleway,footway,path,track_paved"
+                rule.set("item_types", kinds)
+                rule.set("order", "13-18")
         else:
             kind = rule.get("item_types")
-            if kind == "street_parking_lane" and rule.get("order") == "12":
+            if kind == "highway_exit_label":
+                marker = rule.find("circle")
+                marker.set("text_size", "10")
+                marker.set("color", "#ffffff")
+                marker.set("background_color", "#185641")
+            elif kind == "street_parking_lane" and rule.get("order") == "12":
                 roads.remove(rule)
             elif kind.startswith(("track_gravelled,", "forest_way_")):
                 for line in rule.findall("polyline"):

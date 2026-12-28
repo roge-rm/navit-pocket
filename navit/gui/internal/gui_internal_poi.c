@@ -478,7 +478,7 @@ static int gui_internal_cmd_pois_item_selected(struct poi_param *param, struct i
     enum item_type type = item->type;
     struct attr attr;
     int match = 0;
-    if (type >= type_line && param->filter == NULL)
+    if (type >= type_line && (!param->filter || param->nearby))
         return 0;
     if (!sel || !sel->types) {
         match = 1;
@@ -486,18 +486,23 @@ static int gui_internal_cmd_pois_item_selected(struct poi_param *param, struct i
         types = sel->types;
         while (*types != type_none) {
             if (item->type >= types[0] && item->type <= types[1]) {
-                return 1;
+                match = 1;
+                break;
             }
             types += 2;
         }
     }
-    if (type == type_house_number && !param->filter)
+    if (!match || (type == type_house_number && !param->filter))
         return 0;
     if (param->filter) {
         char *long_name, *s;
         GList *f;
         int i;
-        if (param->AddressFilterType > 0) {
+        if (param->nearby) {
+            if (!item_attr_get(item, attr_label, &attr))
+                return 0;
+            s = g_strdup(map_convert_string_tmp(item->map, attr.u.str));
+        } else if (param->AddressFilterType > 0) {
             s = gui_internal_compose_item_address_string(item, param->AddressFilterType == 2 ? 1 : 0);
         } else if (item_attr_get(item, attr_label, &attr)) {
             s = g_strdup_printf("%s %s", item_to_name(item->type), map_convert_string_tmp(item->map, attr.u.str));
@@ -515,7 +520,10 @@ static int gui_internal_cmd_pois_item_selected(struct poi_param *param, struct i
                 if (!s) {
                     break;
                 }
-                s = g_utf8_strchr(s, -1, ' ');
+                if (!param->nearby)
+                    s = g_utf8_strchr(s, -1, ' ');
+                else
+                    s = long_name_exp;
             }
             g_free(long_name_exp);
             if (!f)
@@ -541,6 +549,7 @@ static void gui_internal_cmd_pois_more(struct gui_priv *this, struct widget *wm,
     wm->data_free = NULL;
     gui_internal_back(this, NULL, NULL);
     gui_internal_cmd_pois(this, w, w->data);
+    gui_internal_poi_param_free(w->data);
     free(w);
 }
 
@@ -555,12 +564,13 @@ static void gui_internal_cmd_pois_filter_do(struct gui_priv *this, struct widget
     struct widget *w = data;
     struct poi_param *param;
 
-    if (!w->text)
+    if (!w->text || !*g_strstrip(w->text))
         return;
 
     if (w->data) {
         param = gui_internal_poi_param_clone(w->data);
         param->pagenb = 0;
+        param->count = 0;
     } else {
         param = g_new0(struct poi_param, 1);
     }
@@ -600,7 +610,7 @@ void gui_internal_cmd_pois_filter(struct gui_priv *this, struct widget *wm, void
     struct widget *wb, *w, *wr, *wk, *we;
     int keyboard_mode;
     keyboard_mode = VKBD_FLAG_2 | gui_internal_keyboard_init_mode(getenv("LANG"));
-    wb = gui_internal_menu(this, "Filter");
+    wb = gui_internal_menu(this, data ? _("Search by name") : "Filter");
     w = gui_internal_box_new(this, gravity_center | orientation_vertical | flags_expand | flags_fill);
     gui_internal_widget_append(wb, w);
     wr = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
@@ -615,21 +625,35 @@ void gui_internal_cmd_pois_filter(struct gui_priv *this, struct widget *wm, void
     wk->flags |= flags_expand | flags_fill;
     wk->name = g_strdup("POIsFilter");
     wk->c = wm->c;
-    gui_internal_widget_append(we, wb = gui_internal_image_new(this, image_new_xs(this, "gui_active")));
-    wb->state |= STATE_SENSITIVE;
-    wb->func = gui_internal_cmd_pois_filter_do;
-    wb->name = g_strdup("NameFilter");
-    wb->data = wk;
-    gui_internal_widget_append(we, wb = gui_internal_image_new(this, image_new_xs(this, "post")));
-    wb->state |= STATE_SENSITIVE;
-    wb->name = g_strdup("AddressFilter");
-    wb->func = gui_internal_cmd_pois_filter_do;
-    wb->data = wk;
-    gui_internal_widget_append(we, wb = gui_internal_image_new(this, image_new_xs(this, "zipcode")));
-    wb->state |= STATE_SENSITIVE;
-    wb->name = g_strdup("AddressFilterZip");
-    wb->func = gui_internal_cmd_pois_filter_do;
-    wb->data = wk;
+    if (data) {
+        wk->data = gui_internal_poi_param_clone(data);
+        wk->data_free = gui_internal_poi_param_free;
+        wk->flags = (wk->flags & ~flags_fill) | flags_query;
+        wk->h = 30;
+        wb = gui_internal_label_new(this, _("Search"));
+        wb->state |= STATE_SENSITIVE;
+        wb->func = gui_internal_cmd_pois_filter_do;
+        wb->data = wk;
+        wb->name = g_strdup("NameFilter");
+        wb->h = 30;
+        gui_internal_widget_append(we, wb);
+    } else {
+        gui_internal_widget_append(we, wb = gui_internal_image_new(this, image_new_xs(this, "gui_active")));
+        wb->state |= STATE_SENSITIVE;
+        wb->func = gui_internal_cmd_pois_filter_do;
+        wb->name = g_strdup("NameFilter");
+        wb->data = wk;
+        gui_internal_widget_append(we, wb = gui_internal_image_new(this, image_new_xs(this, "post")));
+        wb->state |= STATE_SENSITIVE;
+        wb->name = g_strdup("AddressFilter");
+        wb->func = gui_internal_cmd_pois_filter_do;
+        wb->data = wk;
+        gui_internal_widget_append(we, wb = gui_internal_image_new(this, image_new_xs(this, "zipcode")));
+        wb->state |= STATE_SENSITIVE;
+        wb->name = g_strdup("AddressFilterZip");
+        wb->func = gui_internal_cmd_pois_filter_do;
+        wb->data = wk;
+    }
 
     if (this->keyboard)
         gui_internal_widget_append(w, gui_internal_keyboard(this, keyboard_mode));
@@ -699,6 +723,16 @@ void gui_internal_cmd_pois(struct gui_priv *this, struct widget *wm, void *data)
     wb = gui_internal_menu(this, isel ? isel->name : _("POIs"));
     w = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
     gui_internal_widget_append(wb, w);
+    if (param->nearby && !param->filter) {
+        struct widget *filter = gui_internal_button_new_with_callback(
+            this, _("Search by name"), image_new_xs(this, "gui_search"),
+            gravity_left_center | orientation_horizontal | flags_fill, gui_internal_cmd_pois_filter,
+            gui_internal_poi_param_clone(param));
+        filter->c = wm->c;
+        filter->h = 32;
+        filter->data_free = gui_internal_poi_param_free;
+        gui_internal_widget_append(w, filter);
+    }
     if (!isel && !param->filter)
         gui_internal_widget_append(w, gui_internal_cmd_pois_selector(this, &wm->c, pagenb));
     w2 = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);

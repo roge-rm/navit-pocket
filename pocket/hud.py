@@ -70,7 +70,7 @@ def transform(source: bytes) -> bytes:
     button("zoom_in", "zoom_in()", -44, -134)
     button("zoom_out", "zoom_out()", -44, -89)
     button("follow", "follow=0;set_center_cursor()", 0, -89, "follow>1")
-    add("pocket_compass", 2, 77, 56, 20, osd_configuration="0", font_size="195")
+    add("pocket_compass", 2, 77, 60, 20, colour="#152637d0", osd_configuration="0", font_size="195")
     add("pocket_compass", 0, 0, "100%", "100%", osd_configuration="8", font_size="275")
     match = matches[0]
     return source[:match.start()] + b"".join(controls) + source[match.end():]

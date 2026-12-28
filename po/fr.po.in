@@ -239,7 +239,7 @@ msgid "Enter the roundabout %s"
 msgstr "%s Entrez dans le rond-point"
 
 msgid "then enter the roundabout"
-msgstr ""
+msgstr "puis entrez dans le rond-point"
 
 #. TRANSLATORS: first arg. is the manieth exit, second arg. is the destination to follow
 #, c-format
@@ -357,11 +357,11 @@ msgstr "fortement "
 
 #, c-format
 msgid "then take the %1$s road to the %2$s"
-msgstr ""
+msgstr "puis prenez la %1$s rue %2$s"
 
 #, c-format
 msgid "Take the %1$s road to the %2$s"
-msgstr "Empreintez la %1$s rue en direction de %2$s"
+msgstr "Prenez la %1$s rue %2$s"
 
 #, c-format
 msgid "after %i roads"
@@ -3205,3 +3205,68 @@ msgstr "GPX illisible"
 
 msgid "Cannot save GPX"
 msgstr "Échec d’écriture GPX"
+
+msgid "No matches"
+msgstr "Aucun résultat"
+
+msgid "Search by name"
+msgstr "Chercher par nom"
+
+msgid "No places found"
+msgstr "Aucun lieu trouvé"
+
+msgid "Add stop"
+msgstr "Ajouter une étape"
+
+msgid "Show map"
+msgstr "Voir la carte"
+
+msgid "Preview"
+msgstr "Aperçu"
+
+msgid "No other route"
+msgstr "Pas d’autre trajet"
+
+msgid "Other route"
+msgstr "Autre trajet"
+
+msgid "Usual route"
+msgstr "Trajet habituel"
+
+msgid "Route unavailable"
+msgstr "Trajet indisponible"
+
+msgid "Restart to switch"
+msgstr "Relancez Navit"
+
+msgid "Could not save map"
+msgstr "Échec de sélection"
+
+msgid "Main map"
+msgstr "Carte principale"
+
+#, c-format
+msgid "then take the exit %s"
+msgstr "puis prenez la sortie %s"
+
+#, c-format
+msgid "then turn %1$s%2$s"
+msgstr "puis tournez %1$s%2$s"
+
+msgid "slightly "
+msgstr "légèrement "
+
+msgid "sharply "
+msgstr "franchement "
+
+msgid "GPS status"
+msgstr "État GPS"
+
+msgid "GPS fix"
+msgstr "Position GPS"
+
+msgid "No fix"
+msgstr "Sans position"
+
+msgid "Satellites used"
+msgstr "Satellites utilisés"

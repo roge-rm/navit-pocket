@@ -171,38 +171,21 @@ static char *town_display_label(struct search_list_result *res, int level, int f
                            county_sep, county);
 }
 
-static void gui_internal_find_next_possible_key(char *search_text, char *wm_name, char *possible_keys,
-                                                char *item_name) {
-    gchar *trunk_name, *expanded_name;
-    if (item_name) {
+static char possible_keys_incremental_search[256];
 
-        expanded_name = linguistics_expand_special(item_name, 1);
-        trunk_name = expanded_name;
-        if (!trunk_name) {
-            trunk_name = g_strrstr(item_name, search_text);
-        }
+static void gui_internal_add_possible_key(const char *next) {
+    char *keys = possible_keys_incremental_search;
+    size_t len = strlen(keys);
+    size_t bytes = g_utf8_next_char(next) - next;
+    const char *p;
 
-        if (trunk_name) {
-            int next_char_pos = strlen(search_text);
-            int trunk_len = strlen(trunk_name);
-            if (next_char_pos < trunk_len && !strncmp(trunk_name, search_text, next_char_pos)) {
-                char next_char = trunk_name[next_char_pos];
-                int i;
-                int len = strlen(possible_keys);
-
-                for (i = 0; (i < len) && (possible_keys[i] != next_char); i++)
-                    ;
-
-                if (i == len) {
-                    possible_keys[len] = trunk_name[next_char_pos];
-                    possible_keys[len + 1] = '\0';
-                }
-            }
-            dbg(lvl_info, "searching for %s, found: %s, currently possible_keys: %s ", search_text, item_name,
-                possible_keys);
-        }
-        g_free(expanded_name);
-    }
+    if (len + bytes >= sizeof(possible_keys_incremental_search))
+        return;
+    for (p = keys; *p; p = g_utf8_next_char(p))
+        if (!strncmp(p, next, bytes))
+            return;
+    memcpy(keys + len, next, bytes);
+    keys[len + bytes] = 0;
 }
 
 static void gui_internal_highlight_possible_keys(struct gui_priv *this, char *possible_keys) {
@@ -265,42 +248,39 @@ static void gui_internal_highlight_possible_keys(struct gui_priv *this, char *po
 static int gui_internal_get_match_quality(char *item_name, char *search_text, int is_house_number_without_street) {
     enum match_quality {
         full_string_match,
+        prefix_match,
         word_match,
         substring_match,
         housenum_but_no_street_match
     } match_quality;
-    if (is_house_number_without_street) {
-        match_quality = housenum_but_no_street_match;
-    } else if (item_name) {
-        int i;
-        char *folded_name = linguistics_casefold(item_name);
-        char *folded_query = linguistics_casefold(search_text);
-        match_quality = substring_match;
+    char *folded_name = linguistics_casefold(item_name);
+    char *folded_query = linguistics_casefold(search_text);
+    size_t len = strlen(folded_query);
+    int i;
 
-        for (i = 0; i < 3; i++) {
-            char *exp = linguistics_expand_special(folded_name, i);
-            char *p;
-            if (!exp)
+    match_quality = substring_match;
+    for (i = 0; i < 3; i++) {
+        char *exp = linguistics_expand_special(folded_name, i);
+        char *p;
+        if (!exp)
+            continue;
+        for (p = exp; (p = strstr(p, folded_query)) != NULL && len; p += len) {
+            if (p != exp && !strchr(LINGUISTICS_WORD_SEPARATORS_ASCII, p[-1]))
                 continue;
-            if (!strcmp(exp, folded_query)) {
-                dbg(lvl_debug, "exact match for the whole string %s", exp);
+            if (p[len])
+                gui_internal_add_possible_key(p + len);
+            if (p == exp && !p[len])
                 match_quality = full_string_match;
-                g_free(exp);
-                break;
-            }
-            if ((p = strstr(exp, folded_query)) != NULL) {
-                p += strlen(folded_query);
-                if (!*p || strchr(LINGUISTICS_WORD_SEPARATORS_ASCII, *p)) {
-                    dbg(lvl_debug, "exact matching word found inside string %s", exp);
-                    match_quality = word_match;
-                }
-            }
-            g_free(exp);
+            else if (p == exp && match_quality > prefix_match)
+                match_quality = prefix_match;
+            else if (match_quality > word_match && (!p[len] || strchr(LINGUISTICS_WORD_SEPARATORS_ASCII, p[len])))
+                match_quality = word_match;
         }
-        g_free(folded_name);
-        g_free(folded_query);
+        g_free(exp);
     }
-    return match_quality;
+    g_free(folded_name);
+    g_free(folded_query);
+    return is_house_number_without_street ? housenum_but_no_street_match : match_quality;
 }
 
 static struct widget *gui_internal_create_resultlist_entry(struct gui_priv *this, struct search_list_result *res,
@@ -340,10 +320,12 @@ static struct widget *gui_internal_create_resultlist_entry(struct gui_priv *this
     return resultlist_entry;
 }
 
-/**
- * @brief List of possible next keys/characters given the current result list of the incremental search.
- */
-char possible_keys_incremental_search[256] = "";
+static void gui_internal_show_matches(struct gui_priv *this, struct widget *search_list) {
+    gui_internal_widget_pack(this, search_list);
+    graphics_draw_mode(this->gra, draw_mode_begin);
+    gui_internal_widget_render(this, g_list_last(this->root.children)->data);
+    graphics_draw_mode(this->gra, draw_mode_end);
+}
 
 static void gui_internal_search_idle(struct gui_priv *this, char *wm_name, struct widget *search_list, void *param) {
     char *result_main_label = NULL, *result_sublabel = NULL, *item_name = NULL, *widget_name = NULL, *search_text;
@@ -355,6 +337,15 @@ static void gui_internal_search_idle(struct gui_priv *this, char *wm_name, struc
     res = search_list_get_result(this->sl);
     if (!res) {
         gui_internal_search_idle_end(this);
+#ifdef WINCE
+        if (!search_list->datai) {
+            resultlist_row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill);
+            gui_internal_widget_append(resultlist_row, gui_internal_label_new(this, _("No matches")));
+            gui_internal_widget_append(search_list, resultlist_row);
+        }
+        if (!search_list->datai || (search_list->datai > 1 && search_list->datai % 8))
+            gui_internal_show_matches(this, search_list);
+#endif
         gui_internal_highlight_possible_keys(this, possible_keys_incremental_search);
         return;
     }
@@ -392,8 +383,6 @@ static void gui_internal_search_idle(struct gui_priv *this, char *wm_name, struc
     dbg_assert(search_input);
     search_text = search_input->text;
 
-    gui_internal_find_next_possible_key(search_text, wm_name, possible_keys_incremental_search, item_name);
-
     resultlist_row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill);
     if (!result_sublabel)
         resultlist_row->text = g_strdup(result_main_label);
@@ -406,10 +395,12 @@ static void gui_internal_search_idle(struct gui_priv *this, char *wm_name, struc
     resultlist_entry =
         gui_internal_create_resultlist_entry(this, res, result_main_label, result_sublabel, param, widget_name, item);
     gui_internal_widget_append(resultlist_row, resultlist_entry);
-    gui_internal_widget_pack(this, search_list);
-    graphics_draw_mode(this->gra, draw_mode_begin);
-    gui_internal_widget_render(this, menu);
-    graphics_draw_mode(this->gra, draw_mode_end);
+#ifdef WINCE
+    /* Show the first hit immediately and batch the rest between redraws. */
+    search_list->datai++;
+    if (search_list->datai == 1 || !(search_list->datai % 8))
+#endif
+        gui_internal_show_matches(this, search_list);
 
     g_free(result_main_label);
     g_free(result_sublabel);
@@ -428,6 +419,7 @@ static void gui_internal_search_changed(struct gui_priv *this, struct widget *wm
     void *param = (void *)3;
 
     gui_internal_widget_table_clear(this, search_list);
+    search_list->datai = 0;
     possible_keys_incremental_search[0] = '\0';
 
     if (!strcmp(wm->name, "Country"))
@@ -466,6 +458,21 @@ static void gui_internal_search_changed(struct gui_priv *this, struct widget *wm
     l = g_list_last(this->root.children);
     gui_internal_widget_render(this, l->data);
 }
+
+#ifdef WINCE
+static void gui_internal_complete_query(struct gui_priv *this, struct widget *button, void *data) {
+    struct widget *input = data;
+    struct widget *table = gui_internal_menu_data(this)->search_list;
+    GList *top = gui_internal_widget_table_top_row(this, table);
+    struct widget *row = top ? top->data : NULL;
+    struct widget *entry = row && row->children ? row->children->data : NULL;
+    if (!entry || !entry->name || !input->text || !strcmp(input->text, entry->name))
+        return;
+    g_free(input->text);
+    input->text = g_strdup(entry->name);
+    gui_internal_search_changed(this, input, NULL);
+}
+#endif
 
 static void gui_internal_search_list_set_default_country(struct gui_priv *this) {
     struct attr search_attr, country_name, country_iso2, *country_attr;
@@ -603,6 +610,14 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
 #ifdef WINCE
     wk->flags |= flags_query;
     wk->h = 28;
+    if (!strcmp(type, "Town") || !strcmp(type, "Street")) {
+        struct widget *complete = gui_internal_label_new(this, "»");
+        complete->w = complete->h = 28;
+        complete->state |= STATE_SENSITIVE;
+        complete->func = gui_internal_complete_query;
+        complete->data = wk;
+        gui_internal_widget_append(we, complete);
+    }
 #endif
     if (wnext) {
         gui_internal_widget_append(we, wnext);

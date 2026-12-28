@@ -22,6 +22,7 @@ extern "C" {
 #endif
 
 #include "callback.h"
+#include "item.h"
 #include "navit.h"
 
 struct vehicleprofile {
@@ -45,6 +46,8 @@ struct vehicleprofile {
     struct attr active_callback;
     int turn_around_penalty;  /**< Penalty when turning around */
     int turn_around_penalty2; /**< Penalty when turning around, for planned turn arounds */
+    /* Borrowed from roadprofile_hash for the contiguous routing types. */
+    struct roadprofile *road_by_type[route_item_last - route_item_first + 1];
 };
 
 struct vehicleprofile *vehicleprofile_new(struct attr *parent, struct attr **attrs);

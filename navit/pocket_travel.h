@@ -5,19 +5,48 @@ struct pocket_mode {
 };
 
 static const struct pocket_mode pocket_modes[] = {
-    {"car", "Car", "Car-dark", 1, 256, -1},
+    {"car", "Car", "Car-dark", 1, 128, -1},
     {"bike", "Cycling", "Cycling-dark", 2, 64, -1},
     {"pedestrian", "Walking", "Walking-dark", 4, 16, 0},
 };
 
-static FILE *pocket_mode_file(int save) {
+static FILE *pocket_setting_file(const char *file, int save) {
     char *dir = navit_get_user_data_directory(save);
     if (!dir)
         return NULL;
-    char *path = g_strjoin(NULL, dir, "/travel-mode.txt", NULL);
+    char *path = g_strjoin(NULL, dir, "/", file, NULL);
     FILE *fp = fopen(path, save ? "wb" : "rb");
     g_free(path);
     return fp;
+}
+
+static void pocket_save_light(struct navit *nav) {
+    FILE *fp = pocket_setting_file("day-night.txt", 1);
+    if (fp) {
+        int written = fputs(nav->auto_switch ? "auto" : nav->layout_current->dayname ? "night" : "day", fp);
+        if (fclose(fp) == 0 && written >= 0)
+            return;
+    }
+    dbg(lvl_error, "Could not save day/night setting");
+}
+
+static void pocket_restore_light(struct navit *nav) {
+    char value[8] = {0};
+    FILE *fp = pocket_setting_file("day-night.txt", 0);
+    if (!fp)
+        return;
+    size_t len = fread(value, 1, sizeof(value), fp);
+    fclose(fp);
+    if (!nav->layout_current || len == sizeof(value) || strlen(value) != len)
+        return;
+    if (!strcmp(value, "auto")) {
+        nav->auto_switch = TRUE;
+    } else if (!strcmp(value, "day") || !strcmp(value, "night")) {
+        const char *target = !strcmp(value, "day") ? nav->layout_current->dayname : nav->layout_current->nightname;
+        nav->auto_switch = FALSE;
+        if (target)
+            navit_set_layout_by_name(nav, target);
+    }
 }
 
 static const struct pocket_mode *pocket_mode_for(const char *profile) {
@@ -45,10 +74,11 @@ static void pocket_apply_mode(struct navit *nav, const char *name, int save) {
     navit_set_attr_do(nav, &a, !save);
     if (!save)
         transform_set_yaw(nav->trans, 0);
+    nav->scale_before_preview = 0;
     transform_set_scale(nav->trans, mode->zoom);
     navit_set_layout_by_name(nav, nav->layout_current && nav->layout_current->dayname ? mode->night : mode->day);
     if (save) {
-        FILE *fp = pocket_mode_file(1);
+        FILE *fp = pocket_setting_file("travel-mode.txt", 1);
         if (fp) {
             int written = fputs(mode->profile, fp);
             if (fclose(fp) == 0 && written >= 0)
@@ -66,7 +96,7 @@ static void pocket_choose_mode(struct navit *nav, char *name) {
 
 static void pocket_restore_mode(struct navit *nav) {
     char name[16] = {0};
-    FILE *fp = pocket_mode_file(0);
+    FILE *fp = pocket_setting_file("travel-mode.txt", 0);
     if (!fp)
         return;
     size_t len = fread(name, 1, sizeof(name), fp);

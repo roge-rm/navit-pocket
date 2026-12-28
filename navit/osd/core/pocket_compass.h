@@ -5,12 +5,14 @@ extern double cos(double);
 extern double atan2(double, double);
 extern double sqrt(double);
 
+#include "pocket_reception.h"
+
 struct pocket_compass {
     struct callback *ready, *button, *command, *tick;
     struct event_timeout *timer;
     struct graphics_gc *accent;
     struct pcoord target;
-    int waypoint, previous, badge, state;
+    int waypoint, previous, badge, state, satellites;
 };
 
 static int pocket_fix(struct vehicle *v) {
@@ -59,17 +61,23 @@ static void pocket_compass_draw(struct osd_priv_common *opc, struct navit *nav, 
         return;
     if (!v && navit_get_attr(nav, attr_vehicle, &a, NULL))
         v = a.u.vehicle;
-    badge = v ? pocket_badge(vehicle_track_state(v)) : NULL;
+    struct pocket_reception gps = pocket_reception_read(v);
+    badge = pocket_badge(gps.track);
     if (c->badge) {
-        graphics_overlay_disable(i->gr, !badge);
-        if (badge) {
-            osd_fill_with_bgcolor(i);
-            pocket_label(i, c->accent, i->w / 2, i->h / 2, badge);
-            graphics_draw_mode(i->gr, draw_mode_end);
-        } else {
-            graphics_draw_mode(i->gr, draw_mode_begin);
-            graphics_draw_mode(i->gr, draw_mode_end);
+        char reception[16];
+        if (gps.track == POCKET_RECORDING && !gps.fix)
+            badge = "REC !";
+        if (!badge) {
+            if (gps.used)
+                g_snprintf(reception, sizeof(reception), "GPS %d", gps.used);
+            else
+                g_strlcpy(reception, gps.fix ? "GPS" : "GPS !", sizeof(reception));
+            badge = reception;
         }
+        graphics_overlay_disable(i->gr, 0);
+        osd_fill_with_bgcolor(i);
+        pocket_label(i, c->accent, i->w / 2, i->h / 2, badge);
+        graphics_draw_mode(i->gr, draw_mode_end);
         return;
     }
 
@@ -180,10 +188,13 @@ static void pocket_tick(struct osd_priv_common *opc) {
     struct pocket_compass *c = (void *)opc->data;
     struct attr a;
     if (c->badge) {
-        int state = navit_get_attr(nav, attr_vehicle, &a, NULL) ? vehicle_track_state(a.u.vehicle) : POCKET_IDLE;
-        if (state == c->state && (!state || !graphics_is_disabled(opc->osd_item.gr)))
+        struct pocket_reception gps = pocket_reception_read(navit_get_attr(nav, attr_vehicle, &a, NULL)
+                                                               ? a.u.vehicle : NULL);
+        int satellites = gps.fix ? gps.used : -1;
+        if (gps.track == c->state && satellites == c->satellites && !graphics_is_disabled(opc->osd_item.gr))
             return;
-        c->state = state;
+        c->state = gps.track;
+        c->satellites = satellites;
     }
     pocket_compass_draw(opc, nav, NULL);
 }
@@ -230,6 +241,7 @@ static struct osd_priv *pocket_new(struct navit *nav, struct osd_methods *meth, 
     meth->destroy = pocket_destroy;
     osd_set_std_attr(attrs, &opc->osd_item, ITEM_HAS_TEXT);
     c->badge = opc->osd_item.osd_configuration == 0;
+    c->state = -1;
     if (!c->badge) {
         command_add_table_attr(commands, 1, opc, &command);
         c->command = command.u.callback;

@@ -100,6 +100,8 @@ struct mapset *route_get_mapset(struct route *this_);
 struct route_info *route_get_pos(struct route *this_);
 struct route_info *route_get_dst(struct route *this_);
 int route_get_path_set(struct route *this_);
+int route_has_alternative(struct route *this_);
+int route_set_alternative(struct route *this_, int enabled);
 int route_contains(struct route *this_, struct item *item);
 int route_destination_reached(struct route *this_);
 void route_set_position(struct route *this_, struct pcoord *pos);

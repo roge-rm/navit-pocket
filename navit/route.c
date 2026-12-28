@@ -687,6 +687,26 @@ static struct route_info *route_previous_destination(struct route *this) {
     return l->data;
 }
 
+static void route_path_totals(struct route *this) {
+    struct route_path_segment *seg;
+    int time = 0, len = 0;
+    for (seg = this->path2->path; seg; seg = seg->next) {
+        int duration = route_time_seg(this->vehicleprofile, seg->data, NULL);
+        if (duration != INT_MAX)
+            time += duration;
+        len += seg->data->len;
+    }
+    this->path2->path_time = time;
+    this->path2->path_len = len;
+}
+
+static void route_clear_alternative(struct route_graph *graph) {
+    if (graph && graph->usual_roads) {
+        item_hash_destroy(graph->usual_roads);
+        graph->usual_roads = NULL;
+    }
+}
+
 /**
  * @brief Updates or recreates the route graph.
  *
@@ -726,20 +746,7 @@ static void route_path_update_done(struct route *this, int new_graph) {
         }
     }
     if (this->path2) {
-        struct route_path_segment *seg = this->path2->path;
-        int path_time = 0, path_len = 0;
-        while (seg) {
-            /* FIXME */
-            int seg_time = route_time_seg(this->vehicleprofile, seg->data, NULL);
-            if (seg_time == INT_MAX) {
-                dbg(lvl_debug, "seg_time == INT_MAX");
-            } else
-                path_time += seg_time;
-            path_len += seg->data->len;
-            seg = seg->next;
-        }
-        this->path2->path_time = path_time;
-        this->path2->path_len = path_len;
+        route_path_totals(this);
         if (prev_dst != this->pos) {
             this->link_path = 1;
             this->current_dst = prev_dst;
@@ -1295,6 +1302,7 @@ void route_remove_waypoint(struct route *this) {
         route_info_free(ri);
         this->path2 = this->path2->next;
         route_path_destroy(path, 0);
+        route_clear_alternative(this->graph);
         if (!this->destinations) {
             this->route_status = route_status_no_destination;
             dbg(lvl_debug, "route_status set to: %i", this->route_status);
@@ -1918,6 +1926,7 @@ void route_graph_free_segments(struct route_graph *this) {
 static void route_graph_destroy(struct route_graph *this) {
     if (this) {
         route_graph_build_done(this, 1);
+        route_clear_alternative(this);
         route_graph_free_points(this);
         route_graph_free_segments(this);
         fh_deleteheap(this->heap);
@@ -2111,7 +2120,7 @@ static int route_value_seg(struct vehicleprofile *profile, struct route_graph_po
     if (over->data.item.type == type_traffic_distortion)
         return INT_MAX;
     if ((over->start->flags & RP_TRAFFIC_DISTORTION) && (over->end->flags & RP_TRAFFIC_DISTORTION)
-        && route_get_traffic_distortion(over, dir, profile, &dist) && dir != 2 && dir != -2) {
+        && dir != 2 && dir != -2 && route_get_traffic_distortion(over, dir, profile, &dist)) {
         /* we have a traffic distortion */
         distp = &dist;
     }
@@ -2146,18 +2155,23 @@ static int route_graph_segment_match(struct route_graph_segment *s1, struct rout
  * Unlike regular addition, this function is safe to use if one of the two arguments is `INT_MAX`
  * (which Navit uses to express that a segment cannot be traversed or a point cannot be reached):
  * If any of the two arguments is `INT_MAX`, then `INT_MAX` is returned; else the sum of the two
- * arguments is returned.
- *
- * Note that this currently does not cover cases in which both arguments are less than `INT_MAX` but add
- * up to `val1 + val2 >= INT_MAX`. With Navit’s internal cost definition, `INT_MAX` (2^31) is equivalent
- * to approximately 7 years, making this unlikely to become a real issue.
+ * arguments is capped at INT_MAX.
  */
 static int route_value_add(int val1, int val2) {
     if (val1 == INT_MAX)
         return INT_MAX;
     if (val2 == INT_MAX)
         return INT_MAX;
+    if (val1 > 0 && val2 > INT_MAX - val1)
+        return INT_MAX;
     return val1 + val2;
+}
+
+/* Double the cost of roads on the usual route without changing speeds or access. */
+static int route_preferred_cost(struct route_graph *graph, struct route_graph_segment *s, int cost) {
+    if (graph->usual_roads && item_hash_lookup(graph->usual_roads, &s->data.item))
+        return route_value_add(cost, cost);
+    return cost;
 }
 
 /**
@@ -2195,6 +2209,9 @@ static void route_graph_point_update(struct vehicleprofile *profile, struct rout
     }
 
     for (s = p->start; s; s = s->start_next) { /* Iterate over all the segments leading away from our point */
+        /* An unreachable neighbour always gives INT_MAX, regardless of the segment cost. */
+        if (s->end->value == INT_MAX)
+            continue;
         val = route_value_seg(profile, s->end, s, 1);
         if (val != INT_MAX && s->end->seg && item_is_equal(s->data.item, s->end->seg->data.item)) {
             if (profile->turn_around_penalty2)
@@ -2203,7 +2220,7 @@ static void route_graph_point_update(struct vehicleprofile *profile, struct rout
                 val = INT_MAX;
         }
         if (val != INT_MAX) {
-            new = route_value_add(val, s->end->value);
+            new = route_value_add(route_preferred_cost(graph, s, val), s->end->value);
             if (new < p->rhs) {
                 p->rhs = new;
                 p->seg = s;
@@ -2212,6 +2229,8 @@ static void route_graph_point_update(struct vehicleprofile *profile, struct rout
     }
 
     for (s = p->end; s; s = s->end_next) { /* Iterate over all the segments leading towards our point */
+        if (s->start->value == INT_MAX)
+            continue;
         val = route_value_seg(profile, s->start, s, -1);
         if (val != INT_MAX && s->start->seg && item_is_equal(s->data.item, s->start->seg->data.item)) {
             if (profile->turn_around_penalty2)
@@ -2220,7 +2239,7 @@ static void route_graph_point_update(struct vehicleprofile *profile, struct rout
                 val = INT_MAX;
         }
         if (val != INT_MAX) {
-            new = route_value_add(val, s->start->value);
+            new = route_value_add(route_preferred_cost(graph, s, val), s->start->value);
             if (new < p->rhs) {
                 p->rhs = new;
                 p->seg = s;
@@ -2922,7 +2941,7 @@ static struct route_path *route_path_new(struct route_graph *this, struct route_
             if (route_graph_segment_match(s, this->avoid_seg) && pos->street_direction < 0)
                 val += profile->turn_around_penalty;
             dbg(lvl_debug, "val1 %d", val);
-            val1_new = s->end->value + val;
+            val1_new = route_value_add(s->end->value, val);
             dbg(lvl_debug, "val1 +%d=%d", s->end->value, val1_new);
             if (val1_new < val1) {
                 val1 = val1_new;
@@ -2936,7 +2955,7 @@ static struct route_path *route_path_new(struct route_graph *this, struct route_
             if (route_graph_segment_match(s, this->avoid_seg) && pos->street_direction > 0)
                 val += profile->turn_around_penalty;
             dbg(lvl_debug, "val2 %d", val);
-            val2_new = s->start->value + val;
+            val2_new = route_value_add(s->start->value, val);
             dbg(lvl_debug, "val2 +%d=%d", s->start->value, val2_new);
             if (val2_new < val2) {
                 val2 = val2_new;
@@ -3011,6 +3030,84 @@ static struct route_path *route_path_new(struct route_graph *this, struct route_
         route_path_add_line(ret, &dst->lp, &dst->c, dst->lenextra);
     dbg(lvl_debug, "%d segments", segs);
     return ret;
+}
+
+int route_has_alternative(struct route *this) {
+    return this && this->graph && this->graph->usual_roads;
+}
+
+static void route_reflood_leg(struct route *this) {
+    route_graph_reset(this->graph);
+    route_graph_init(this->graph, this->current_dst, this->vehicleprofile);
+    route_graph_compute_shortest_path(this->graph, this->vehicleprofile, NULL);
+}
+
+int route_set_alternative(struct route *this, int enabled) {
+    struct route_graph *graph;
+    struct route_path *usual, *candidate;
+    int previous_dir;
+    struct route_path_segment *seg;
+    struct item_hash *previous;
+    struct route_graph_segment *avoid;
+    struct attr status;
+
+    if (!this || !this->pos || !this->current_dst || !this->destinations
+        || this->current_dst != this->destinations->data || !this->graph || this->graph->busy
+        || !this->path2 || this->path2->in_use != 1 || !this->path2->path_hash
+        || (this->route_status != route_status_path_done_new && this->route_status != route_status_path_done_incremental))
+        return 0;
+    if (!!enabled == route_has_alternative(this))
+        return 1;
+    graph = this->graph;
+    usual = this->path2;
+    previous = graph->usual_roads;
+    avoid = graph->avoid_seg;
+    previous_dir = this->pos->dir;
+    graph->usual_roads = NULL;
+    if (enabled) {
+        graph->usual_roads = item_hash_new();
+        for (seg = usual->path; seg; seg = seg->next)
+            if (seg->data->item.map)
+                item_hash_insert(graph->usual_roads, &seg->data->item, graph);
+    }
+    route_reflood_leg(this);
+    /* Keep the current path intact until a different road is available. */
+    candidate = route_path_new(graph, NULL, this->pos, this->current_dst, this->vehicleprofile);
+    if (candidate && enabled) {
+        for (seg = candidate->path; seg; seg = seg->next)
+            if (seg->data->item.map && !item_hash_lookup(graph->usual_roads, &seg->data->item))
+                break;
+        if (!seg) {
+            route_path_destroy(candidate, 0);
+            candidate = NULL;
+        }
+    }
+    if (!candidate) {
+        route_clear_alternative(graph);
+        graph->usual_roads = previous;
+        this->pos->dir = previous_dir;
+        if (graph->avoid_seg != avoid) {
+            if (graph->avoid_seg)
+                route_graph_set_traffic_distortion(graph, graph->avoid_seg, 0);
+            graph->avoid_seg = avoid;
+            if (avoid)
+                route_graph_set_traffic_distortion(graph, avoid, this->vehicleprofile->turn_around_penalty);
+        }
+        route_reflood_leg(this);
+        return 0;
+    }
+    if (previous)
+        item_hash_destroy(previous);
+    candidate->next = usual->next;
+    this->path2 = candidate;
+    route_path_destroy(usual, 0);
+    route_path_totals(this);
+    status.type = attr_route_status;
+    status.u.num = route_status_building_path;
+    route_set_attr(this, &status);
+    status.u.num = route_status_path_done_new;
+    route_set_attr(this, &status);
+    return 1;
 }
 
 static int route_graph_build_next_map(struct route_graph *rg) {

@@ -67,12 +67,31 @@ def transform(source: bytes) -> bytes:
                                    b'text_background="#101d25" flags_town="169" '
                                    b'on_map_click="menu(&quot;#Map Point&quot;)" '
                                    b'flags_street="170" flags_house_number="168"')
-    secondary = source[end:close]
+    secondary = source[end:close].replace(b"setting_maps()", b"pocket_maps()")
     secondary = secondary.replace(
         b"""<a href='#Settings Layouts'><img src='gui_display'><text>Layout</text></img></a>""",
-        b"""<img src='gui_display' onclick='navit.switch_layout_day_night("manual_toggle");back_to_map()'><text>Day/night</text></img>""")
+        b"""<a href='#Lighting'><img src='gui_display'><text>Day/night</text></img></a>""")
+    secondary += b"""
+            <a name='Lighting' class='tiles'><text>Day/night</text>
+                <img src='gui_zoom_auto' onclick='navit.switch_layout_day_night("auto");back_to_map()'><text>Automatic</text></img>
+                <img src='gui_display' onclick='navit.switch_layout_day_night("manual_day");back_to_map()'><text>Day</text></img>
+                <img src='gui_map' onclick='navit.switch_layout_day_night("manual_night");back_to_map()'><text>Night</text></img>
+            </a>"""
+    secondary = re.sub(rb"<a name='Route'><text>Route</text>.*?</a>", b"""
+            <a name='Route'><text>Route</text>
+                <img cond='navit.route.route_status&amp;48' src='gui_zoom_route' onclick='preview_route()'><text>Preview</text></img>
+                <img cond='navit.route.route_status&amp;48' src='gui_description' onclick='route_description()'><text>Directions</text></img>
+                <img cond='navit.route.route_status&amp;48' src='gui_nearby' onclick='waypoints()'><text>Stops</text></img>
+                <img cond='navit.route.route_status&amp;1' src='gui_stop' onclick='navit.route_remove_next_waypoint();back_to_map()'><text>Drop next</text></img>
+                <img cond='navit.route.route_status&amp;1' src='gui_stop' onclick='navit.route_remove_last_waypoint();back_to_map()'><text>Drop last</text></img>
+                <img src='gui_search' onclick='town()'><text>Search</text></img>
+            </a>""", secondary, flags=re.S)
     vehicle = b"<img src='gui_vehicle' onclick='setting_vehicle()'><text>Vehicle</text></img>"
     secondary = secondary.replace(vehicle, b"<img src='gui_position' onclick='gps_port()'><text>GPS port</text></img>")
+    rules = b"<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>"
+    if rules in secondary:
+        secondary = secondary.replace(rules, b"<img src='gui_strength_4' onclick='gps_diagnostics()'><text>GPS status</text></img>")
+        secondary = secondary.replace(b"<img src='gui_town' onclick='town()'><text>Town</text></img>", rules)
     tools = TOOLS + vehicle if b"gps_port()" in secondary else TOOLS
     for page, links in [(b"Actions", ACTIONS), (b"Settings", SETTINGS), (b"Tools", tools)]:
         title = b"<a name='" + page + b"'><text>" + page + b"</text>"

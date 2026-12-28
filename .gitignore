@@ -32,6 +32,7 @@ plans/
 /pocket/trial.py
 /pocket/test_*.py
 /pocket/test_*.c
+/pocket/test_*.sh
 /evidence/
 /out/
 __pycache__/

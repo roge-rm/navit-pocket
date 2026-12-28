@@ -48,6 +48,10 @@
 #include "route.h"
 #include "speech.h"
 #include "sunriset.h"
+#include "layout_daylight.h"
+#ifdef HAVE_API_WIN32_CE
+#include "pocket_display.h"
+#endif
 #include "track.h"
 #include "traffic.h"
 #include "transform.h"
@@ -154,6 +158,7 @@ struct navit {
     int pan_prefetch;
 #ifdef HAVE_API_WIN32_CE
     int graph_view_drawn;
+    long scale_before_preview;
 #endif
     int ignore_button;
     int ignore_graphics_events;
@@ -174,7 +179,7 @@ struct navit {
     GList *vehicleprofiles;
     int pitch;
     int follow_cursor;
-    int prevTs;
+    int last_light_minute;
     int graphics_flags;
     int zoom_min, zoom_max;
     int radius;
@@ -797,7 +802,7 @@ static void navit_scale(struct navit *this_, long scale, struct point *p, int dr
  *
  * @param this_ The navit struct
  * @param center The "immovable" point - i.e. the vehicles position if we're centering on the vehicle
- * @param speed The vehicles speed in meters per second
+ * @param speed The vehicle speed in km/h
  * @param dir The direction into which the vehicle moves
  */
 static void navit_autozoom(struct navit *this_, struct coord *center, int speed, int draw) {
@@ -826,6 +831,11 @@ static void navit_autozoom(struct navit *this_, struct coord *center, int speed,
      * screen. This doesn't necessarily mean the point is visible because of
      * perspective etc. Quite rough, but should be enough. */
 
+#ifdef HAVE_API_WIN32_CE
+    if (this_->vehicleprofile && this_->vehicleprofile->name)
+        new_scale = pocket_zoom_scale(this_->vehicleprofile->name, speed, scale);
+    else
+#endif
     if (w > h) {
         new_scale = (double)distance / h * 16;
     } else {
@@ -1554,7 +1564,7 @@ struct navit *navit_new(struct attr *parent, struct attr **attrs) {
 
     this_->bookmarks = bookmarks_new(&this_->self, NULL, this_->trans);
 
-    this_->prevTs = 0;
+    this_->last_light_minute = 0;
 
     for (; *attrs; attrs++) {
         navit_set_attr_do(this_, *attrs, 1);
@@ -2175,6 +2185,7 @@ int navit_init(struct navit *this_) {
     navit_set_vehicle(this_, this_->vehicle);
 #ifdef HAVE_API_WIN32_CE
     pocket_restore_mode(this_);
+    pocket_restore_light(this_);
 #endif
     dbg(lvl_info, "Adding dynamic maps to mapset %p", this_->mapsets);
     if (this_->mapsets) {
@@ -2359,6 +2370,10 @@ void navit_zoom_to_route(struct navit *this_, int orientation) {
         return;
     if (orientation != -1)
         transform_set_yaw(this_->trans, orientation);
+#ifdef HAVE_API_WIN32_CE
+    if (!this_->scale_before_preview)
+        this_->scale_before_preview = transform_get_scale(this_->trans);
+#endif
     navit_zoom_to_rect(this_, &r);
 }
 
@@ -2537,6 +2552,12 @@ void navit_set_center_cursor(struct navit *this_, int autozoom, int keep_orienta
     }
     if (vehicle_get_attr(nv->vehicle, attr_position_valid, &attr, NULL) && (attr.u.num == attr_position_valid_invalid))
         return;
+#ifdef HAVE_API_WIN32_CE
+    if (this_->scale_before_preview) {
+        transform_set_scale(this_->trans, this_->scale_before_preview);
+        this_->scale_before_preview = 0;
+    }
+#endif
     navit_get_cursor_pnt(this_, &pn, keep_orientation, &dir);
     transform_set_yaw(this_->trans, dir);
     navit_set_center_coord_screen(this_, &nv->coord, &pn, 0);
@@ -3609,14 +3630,12 @@ struct displaylist *navit_get_displaylist(struct navit *this_) {
 
 void navit_layout_switch(struct navit *n) {
 
-    int currTs = 0;
+    int hour, minute, light_minute;
     struct attr iso8601_attr, geo_attr, valid_attr, layout_attr;
     double trise, tset;
     struct layout *l;
     int year, month, day;
-    int after_sunrise = FALSE;
-    int after_sunset = FALSE;
-    int tunnel = tracking_get_current_tunnel(n->tracking);
+    int tunnel = n->tunnel_nightlayout && n->tracking && tracking_get_current_tunnel(n->tracking);
 
     if (navit_get_attr(n, attr_layout, &layout_attr, NULL) != 1) {
         return;  // No layout - nothing to switch
@@ -3627,13 +3646,6 @@ void navit_layout_switch(struct navit *n) {
 
     if (l->dayname || l->nightname) {
         // Ok, we know that we have profile to switch
-
-        // Check that we aren't calculating too fast
-        if (vehicle_get_attr(n->vehicle->vehicle, attr_position_time_iso8601, &iso8601_attr, NULL) == 1) {
-            currTs = iso8601_to_secs(iso8601_attr.u.str);
-            dbg(lvl_debug, "currTs: %02u:%02u", currTs % 86400 / 3600, ((currTs % 86400) % 3600) / 60);
-        }
-        dbg(lvl_debug, "prevTs: %02u:%02u", n->prevTs % 86400 / 3600, ((n->prevTs % 86400) % 3600) / 60);
 
         if (n->auto_switch == FALSE)
             return;
@@ -3665,12 +3677,14 @@ void navit_layout_switch(struct navit *n) {
             }
         }
 
-        if (currTs - (n->prevTs) < 60) {
-            // We've have to wait a little
+        if (!vehicle_get_attr(n->vehicle->vehicle, attr_position_time_iso8601, &iso8601_attr, NULL)
+            || !iso8601_attr.u.str
+            || sscanf(iso8601_attr.u.str, "%4d-%2d-%2dT%2d:%2d", &year, &month, &day, &hour, &minute) != 5
+            || year < 1801 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31
+            || hour < 0 || hour > 23 || minute < 0 || minute > 59)
             return;
-        }
-
-        if (sscanf(iso8601_attr.u.str, "%d-%02d-%02dT", &year, &month, &day) != 3)
+        light_minute = days_since_2000_Jan_0(year, month, day) * 1440 + hour * 60 + minute;
+        if (light_minute == n->last_light_minute)
             return;
         if (vehicle_get_attr(n->vehicle->vehicle, attr_position_valid, &valid_attr, NULL)
             && valid_attr.u.num == attr_position_valid_invalid) {
@@ -3682,60 +3696,13 @@ void navit_layout_switch(struct navit *n) {
             return;
         }
 
-        // We calculate sunrise anyway, cause it is needed both for day and for night
-        if (__sunriset__(year, month, day, geo_attr.u.coord_geo->lng, geo_attr.u.coord_geo->lat, n->sunrise_degrees, 1,
-                         &trise, &tset)
-            != 0) {
-            dbg(lvl_debug, "near the pole sun never rises/sets, so we should never switch profiles");
-            dbg(lvl_debug, "trise: %02u:%02u", HOURS(trise), MINUTES(trise));
-            dbg(lvl_debug, "tset: %02u:%02u", HOURS(tset), MINUTES(tset));
-            n->prevTs = currTs;
-            return;
-        }
-
-        dbg(lvl_debug, "trise: %02u:%02u", HOURS(trise), MINUTES(trise));
-        dbg(lvl_debug, "tset: %02u:%02u", HOURS(tset), MINUTES(tset));
-        dbg(lvl_debug, "dayname = %s, name =%s ", l->dayname, l->name);
-        dbg(lvl_debug, "nightname = %s, name = %s ", l->nightname, l->name);
-
-        // We want any times to be in [0;1439].
-        if (trise < 0)
-            trise += 24;
-        if (tset >= 24)
-            tset -= 24;
-
-        int trmin = HOURS(trise) * 60 + MINUTES(trise);  // rise time in minutes
-        int tsmin = HOURS(tset) * 60 + MINUTES(tset);    // set time in minutes
-        int tcur = (currTs % 86400) / 60;                // minutes elapsed today
-
-        if (trmin <= tcur) {  // use <= to have defined values for after_sunrise for any value of tcur
-            after_sunrise = TRUE;
-        }
-
-        if (tsmin > trmin) {  // set > rise
-            if (trmin <= tcur) {
-                after_sunrise = TRUE;
-            }
-            if (tsmin <= tcur || trmin > tcur) {
-                after_sunset = TRUE;
-            }
-        } else {  // rise > set
-            if ((tcur <= tsmin) || (tcur >= trmin)) {
-                after_sunrise = TRUE;
-            }
-            if (tcur > tsmin && tcur < trmin) {
-                after_sunset = TRUE;
-            }
-        }
-
-        if (after_sunrise && !after_sunset && l->dayname) {
-            navit_set_layout_by_name(n, l->dayname);
-            dbg(lvl_debug, "layout set to day");
-        } else if (after_sunset && l->nightname) {
-            navit_set_layout_by_name(n, l->nightname);
-            dbg(lvl_debug, "layout set to night");
-        }
-        n->prevTs = currTs;
+        int polar = __sunriset__(year, month, day, geo_attr.u.coord_geo->lng, geo_attr.u.coord_geo->lat,
+                                 n->sunrise_degrees, 1, &trise, &tset);
+        int daylight = layout_is_daylight(polar, trise, tset, (hour * 60 + minute) * 60);
+        const char *target = daylight ? l->dayname : l->nightname;
+        if (target)
+            navit_set_layout_by_name(n, target);
+        n->last_light_minute = light_minute;
     }
 }
 
@@ -3777,7 +3744,7 @@ static int navit_cmd_switch_layout_day_night(struct navit *this_, char *function
         this_->auto_switch = FALSE;
     } else if (!strcmp(in[0]->u.str, "auto")) {
         this_->auto_switch = TRUE;
-        this_->prevTs = 0;
+        this_->last_light_minute = 0;
         navit_layout_switch(this_);
     } else if (!strcmp(in[0]->u.str, "manual_toggle")) {
         if (this_->layout_current->dayname) {
@@ -3789,15 +3756,18 @@ static int navit_cmd_switch_layout_day_night(struct navit *this_, char *function
             this_->auto_switch = FALSE;
             dbg(lvl_debug, "toggeled layout to = %s", this_->layout_current->name);
         }
-    } else if (!strcmp(in[0]->u.str, "manual_day") && this_->layout_current->dayname) {
-        navit_set_layout_by_name(this_, this_->layout_current->dayname);
+    } else if (!strcmp(in[0]->u.str, "manual_day") || !strcmp(in[0]->u.str, "manual_night")) {
+        const char *target = !strcmp(in[0]->u.str, "manual_day") ? this_->layout_current->dayname
+                                                                 : this_->layout_current->nightname;
         this_->auto_switch = FALSE;
-        dbg(lvl_debug, "switched layout to = %s", this_->layout_current->name);
-    } else if (!strcmp(in[0]->u.str, "manual_night") && this_->layout_current->nightname) {
-        navit_set_layout_by_name(this_, this_->layout_current->nightname);
-        this_->auto_switch = FALSE;
-        dbg(lvl_debug, "switched layout to = %s", this_->layout_current->name);
+        if (target)
+            navit_set_layout_by_name(this_, target);
+    } else {
+        return 0;
     }
+#ifdef HAVE_API_WIN32_CE
+    pocket_save_light(this_);
+#endif
 
     dbg(lvl_debug, "auto = %i", this_->auto_switch);
     return 0;

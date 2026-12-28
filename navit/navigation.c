@@ -3130,7 +3130,10 @@ static char *show_maneuver(struct navigation *nav, struct navigation_itm *itm, s
         dbg(lvl_debug, "distance=%d level=%d type=0x%x", distance, level, itm->way.item.type);
     }
 
-    street_destination = select_announced_destinations(cmd);
+#ifdef WINCE
+    if (level != level_connect)
+#endif
+        street_destination = select_announced_destinations(cmd);
     if (street_destination)
         if (level == level_connect) {
             /* for the connected announcement suppress the destination, if this is the same as in the first part of the
@@ -3235,9 +3238,11 @@ static char *show_maneuver(struct navigation *nav, struct navigation_itm *itm, s
                         tellstreetname = 1;
                     else
                         cmd->itm->streetname_told = 0; /* reset just in case we come to the same street again */
-                } else if (level == level_connect) {
-                    tellstreetname = 1;
                 }
+#ifndef WINCE
+                else if (level == level_connect)
+                    tellstreetname = 1;
+#endif
             } else
                 tellstreetname = 1;
         }
@@ -3304,6 +3309,11 @@ static char *show_maneuver(struct navigation *nav, struct navigation_itm *itm, s
             case mex_exit_right:
                 direction = (cmd->maneuver->merge_or_exit == mex_exit_left) ? g_strdup(_("on your left"))
                                                                             : g_strdup(_("on your right"));
+#ifdef WINCE
+                if (level == level_connect)
+                    instruction = g_strdup_printf(_("then take the exit %s"), direction);
+                else
+#endif
                 if (exit_announce)
                     /* TRANSLATORS: the first arg. is exit ref and/or name, the second is the direction of exit and the
                      * third is distance */
@@ -3393,12 +3403,20 @@ static char *show_maneuver(struct navigation *nav, struct navigation_itm *itm, s
                 case type_nav_right_1:
                 case type_nav_left_1:
                     /* TRANSLATORS: as in "turn easily right" */
+#ifdef WINCE
+                    strength = g_strdup(_("slightly "));
+#else
                     strength = g_strdup(_("easily "));
+#endif
                     break;
                 case type_nav_right_3:
                 case type_nav_left_3:
                     /* TRANSLATORS: as in "turn strongly right" */
+#ifdef WINCE
+                    strength = g_strdup(_("sharply "));
+#else
                     strength = g_strdup(_("strongly "));
+#endif
                     break;
                 default:
                     strength = g_strdup("");
@@ -3413,19 +3431,18 @@ static char *show_maneuver(struct navigation *nav, struct navigation_itm *itm, s
                         else
                             instruction = g_strdup_printf(_("Take the %1$s road to the %2$s"),
                                                           get_count_str(skip_roads + 1), direction);
-                        /*and preserve skip_roads to signal that we already have an instruction*/
                     } else {
                         g_free(d);
                         d = g_strdup_printf(_("after %i roads"), skip_roads);
-                        skip_roads = 0; /*signal an instruction still has to be created*/
                     }
                 }
-                /* cave: no else - may come from 'if (skip_roads)' above ! */
-                if (skip_roads <= 0) {
-                    /* TRANSLATORS: the first arg. is strength, the second is direction, the third is distance, the
-                     * fourth is destination  */
+#ifdef WINCE
+                if (level == level_connect && skip_roads <= 0)
+                    instruction = g_strdup_printf(_("then turn %1$s%2$s"), strength, direction);
+#endif
+                if (!instruction)
+                    /* TRANSLATORS: turn strength, direction, distance and destination */
                     instruction = g_strdup_printf(_("Turn %1$s%2$s %3$s%4$s"), strength, direction, d, destination);
-                }
                 break;
             case type_nav_turnaround_left:
                 if (level == level_connect)
@@ -3582,13 +3599,18 @@ static char *show_next_maneuvers(struct navigation *nav, struct navigation_itm *
         enum announcement_level nextlevel = navigation_get_announce_level(
             nav, cmd->itm->way.item.type, cmd->itm->dest_length - cmd->next->itm->dest_length);
 
-        /* If this level starts with 1 or 0 concatenate the following announcement to the current: */
-        if (nextlevel <= level_soon) {
+#ifdef WINCE
+        /* Route time is in tenths of a second and follows the selected travel mode. */
+        int gap = cmd->itm->dest_time - cmd->next->itm->dest_time;
+        if (gap < 0 || gap > 120)
+            return ret;
+#endif
+        if (nextlevel >= level_now && nextlevel <= level_soon) {
             next = show_maneuver(nav, cmd->itm, cmd->next, type, level_connect);
             if (*next != '\0') { /* is the second announcement not an empty string? */
                 cmd->itm->told = 1;
                 buf = ret;
-                ret = g_strdup_printf("%s, %s", buf, next); /* concatenate both announcements */
+                ret = g_strdup_printf("%s, %s", g_strchomp(buf), g_strchomp(next)); /* concatenate both announcements */
                 g_free(buf);
             }
             g_free(next);

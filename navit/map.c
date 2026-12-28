@@ -38,6 +38,7 @@
  * will be used as "handle" for this map rect.
  */
 
+#include "config.h"
 #include "map.h"
 #include "attr.h"
 #include "callback.h"
@@ -52,6 +53,10 @@
 #include "xmlconfig.h"
 #include <glib.h>
 #include <string.h>
+#ifdef HAVE_API_WIN32_CE
+#include "pocket_region.h"
+#include "map_update_wince.h"
+#endif
 
 struct callback_list;
 
@@ -91,6 +96,35 @@ struct map *map_new(struct attr *parent, struct attr **attrs) {
         dbg(lvl_error, "missing type");
         return NULL;
     }
+#ifdef HAVE_API_WIN32_CE
+    struct attr *source = attr_search(attrs, attr_data);
+    if (!strcmp(type->u.str, "binfile") && source && !strcmp(source->u.str, "$NAVIT_SHAREDIR/maps/map.bin")) {
+        char *dir = navit_get_user_data_directory(0);
+        char *root = getenv("NAVIT_SHAREDIR");
+        char *path = dir ? g_strconcat(dir, "/region.txt", NULL) : NULL;
+        FILE *file = path ? fopen(path, "rb") : NULL;
+        char name[REGION_LIMIT + 1];
+        int selected = file && pocket_region_read(file, name);
+        if (file)
+            fclose(file);
+        g_free(path);
+        if (selected && root) {
+            WCHAR wide[MAX_PATH];
+            path = g_strconcat(root, "\\regions\\", name, "\\map.bin", NULL);
+            int valid = mbstowcs(wide, path, MAX_PATH) < MAX_PATH && wince_map_has_zip_ends(wide);
+            g_free(path);
+            if (valid) {
+                struct attr data = {.type = attr_data, .u.str = g_strconcat("$NAVIT_SHAREDIR/regions/", name, "/map.bin", NULL)};
+                struct attr **alternate = attr_generic_set_attr(attr_list_dup(attrs), &data);
+                m = map_new(parent, alternate);
+                attr_list_free(alternate);
+                g_free(data.u.str);
+                if (m)
+                    return m;
+            }
+        }
+    }
+#endif
     maptype_new = plugin_get_category_map(type->u.str);
     if (!maptype_new) {
         dbg(lvl_error, "invalid type '%s'", type->u.str);

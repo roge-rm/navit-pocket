@@ -354,6 +354,8 @@ static int vehicle_wince_available_ports(void) {
  */
 static void vehicle_wince_fix_timeout_cb(struct vehicle_priv *priv) {
     priv->valid = attr_position_valid_invalid;
+    priv->sats_used = 0;
+    priv->hdop = 0;
     priv->ev_fix_timeout = NULL;
     callback_list_call_attr_0(priv->cbl, attr_position_coord_geo);
 }
@@ -508,10 +510,8 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
 
         if (*item[6])
             sscanf(item[6], "%d", &priv->status);
-        if (*item[7])
-            sscanf(item[7], "%d", &priv->sats_used);
-        if (*item[8])
-            sscanf(item[8], "%lf", &priv->hdop);
+        priv->sats_used = priv->valid == attr_position_valid_valid ? atoi(item[7]) : 0;
+        priv->hdop = priv->valid == attr_position_valid_valid ? g_ascii_strtod(item[8], NULL) : 0;
         if (*item[9])
             sscanf(item[9], "%lf", &priv->height);
 
@@ -572,6 +572,9 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
             vehicle_wince_restart_fix_timeout(priv);
 
             if (*item[1] && strncmp(priv->fixtime, item[1], sizeof(priv->fixtime))) {
+                /* Wait for GGA measurements from this fix. */
+                priv->sats_used = 0;
+                priv->hdop = 0;
                 ret = 1;
                 strncpy(priv->fixtime, item[1], sizeof(priv->fixtime));
             }
@@ -581,6 +584,8 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
         } else {
             if (priv->valid == attr_position_valid_valid)
                 ret = 1;
+            priv->sats_used = 0;
+            priv->hdop = 0;
             priv->valid = attr_position_valid_invalid;
         }
     }
