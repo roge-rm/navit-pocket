@@ -282,6 +282,9 @@ static inline int map_selection_contains_polygon(struct map_selection *sel, stru
 struct map *map_new(struct attr *parent, struct attr **attrs);
 struct map *map_ref(struct map *m);
 void map_unref(struct map *m);
+#ifdef HAVE_API_WIN32_CE
+int map_pocket_matches(struct map *map, const char *source, unsigned long bytes, unsigned long low, unsigned long high);
+#endif
 int map_get_attr(struct map *this_, enum attr_type type, struct attr *attr, struct attr_iter *iter);
 int map_set_attr(struct map *this_, struct attr *attr);
 void map_add_callback(struct map *this_, struct callback *cb);

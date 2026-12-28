@@ -7,7 +7,14 @@ enum pocket_cleanup_kind { POCKET_EXTRA, POCKET_PREVIOUS, POCKET_BACKUP };
 /* Setup allocates backup1 through backup999 under maps. */
 static inline int pocket_backup_name(const char *name) {
     size_t n = strlen(name);
-    return n >= 7 && n <= 9 && !strncmp(name, "backup", 6) && name[6] != '0'
+    size_t i;
+    if (n < 7 || n > 9)
+        return 0;
+    /* FAT can return a short directory name in upper case. */
+    for (i = 0; i < 6; i++)
+        if (name[i] != "backup"[i] && name[i] != "BACKUP"[i])
+            return 0;
+    return name[6] != '0'
            && strspn(name + 6, "0123456789") == n - 6;
 }
 

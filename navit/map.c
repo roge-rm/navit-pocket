@@ -62,10 +62,43 @@ struct callback_list;
 
 struct map {
     NAVIT_OBJECT
+#ifdef HAVE_API_WIN32_CE
+    DWORD pocket_size;
+    FILETIME pocket_modified;
+#endif
     struct map_methods meth;        /**< Structure with pointers to the map plugin's functions */
     struct map_priv *priv;          /**< Private data of the map, only known to the map plugin */
     struct callback_list *attr_cbl; /**< List of callbacks that are called when attributes change */
 };
+
+#ifdef HAVE_API_WIN32_CE
+/* A mounted card can deny a second open. Match the file validated before the map was opened. */
+int map_pocket_matches(struct map *map, const char *source, unsigned long bytes, unsigned long low, unsigned long high) {
+    struct attr *data = attr_search(map->attrs, attr_data);
+    return bytes && bytes == map->pocket_size && data && !g_ascii_strcasecmp(source, data->u.str)
+           && map->pocket_modified.dwLowDateTime == low && map->pocket_modified.dwHighDateTime == high;
+}
+
+static void pocket_check_map(struct map *map, const char *source) {
+    const char prefix[] = "$NAVIT_SHAREDIR/";
+    char *root = getenv("NAVIT_SHAREDIR");
+    if (root && !strncmp(source, prefix, sizeof(prefix)-1) && !strcmp(source + strlen(source) - 8, "/map.bin")) {
+        WCHAR wide[MAX_PATH];
+        char *path = g_strconcat(root, "\\", source + sizeof(prefix)-1, NULL);
+        g_strdelimit(path, "/", '\\');
+        if (mbstowcs(wide, path, MAX_PATH) < MAX_PATH && wince_map_has_index(wide)) {
+            WIN32_FIND_DATAW data;
+            HANDLE find = FindFirstFileW(wide, &data);
+            if (find != INVALID_HANDLE_VALUE) {
+                map->pocket_size = data.nFileSizeLow;
+                map->pocket_modified = data.ftLastWriteTime;
+                FindClose(find);
+            }
+        }
+        g_free(path);
+    }
+}
+#endif
 
 struct map_rect {
     struct map *m;              /**< The map this extract is from */
@@ -136,6 +169,10 @@ struct map *map_new(struct attr *parent, struct attr **attrs) {
     m->func = &map_func;
     navit_object_ref((struct navit_object *)m);
     m->attr_cbl = callback_list_new();
+#ifdef HAVE_API_WIN32_CE
+    if (source && !strcmp(type->u.str, "binfile"))
+        pocket_check_map(m, source->u.str);
+#endif
     m->priv = maptype_new(&m->meth, attrs, m->attr_cbl);
     if (!m->priv) {
         map_destroy(m);

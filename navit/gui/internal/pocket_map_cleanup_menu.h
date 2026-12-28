@@ -38,6 +38,27 @@ static int pocket_file_info(const WCHAR *path, WIN32_FIND_DATAW *info) {
     return !(info->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !info->nFileSizeHigh && info->nFileSizeLow;
 }
 
+static int pocket_replacement_ready(struct gui_priv *this, const WCHAR *path, const char *folder) {
+    WIN32_FIND_DATAW info;
+    struct attr map;
+    struct attr_iter *iter;
+    int valid = 0;
+    char *source;
+    if (wince_map_has_index(path))
+        return 1;
+    if (!pocket_file_info(path, &info))
+        return 0;
+    source = g_strconcat("$NAVIT_SHAREDIR/", folder, "/map.bin", NULL);
+    g_strdelimit(source, "\\", '/');
+    iter = navit_attr_iter_new(NULL);
+    while (!valid && navit_get_attr(this->nav, attr_map, &map, iter))
+        valid = map_pocket_matches(map.u.map, source, info.nFileSizeLow, info.ftLastWriteTime.dwLowDateTime,
+                                   info.ftLastWriteTime.dwHighDateTime);
+    navit_attr_iter_destroy(iter);
+    g_free(source);
+    return valid;
+}
+
 /* Check again after confirmation. Never walk a tree or remove unrelated files. */
 static int pocket_cleanup_file(struct gui_priv *this, struct pocket_removal *item, int remove) {
     WCHAR path[MAX_PATH], current[MAX_PATH], previous[MAX_PATH];
@@ -61,7 +82,7 @@ static int pocket_cleanup_file(struct gui_priv *this, struct pocket_removal *ite
         return 1;
     }
     if (item->bytes != info.nFileSizeLow || memcmp(&item->modified, &info.ftLastWriteTime, sizeof(FILETIME))
-        || !wince_map_has_index(current) || !wince_map_has_zip_ends(path) || !DeleteFileW(path))
+        || !pocket_replacement_ready(this, current, old ? folder : "maps") || !wince_map_has_zip_ends(path) || !DeleteFileW(path))
         return 0;
     if (pocket_map_path(path, folder, old ? "manifest.json.previous" : "manifest.json"))
         DeleteFileW(path);
@@ -155,7 +176,7 @@ static void pocket_cleanup_menu(struct gui_priv *this) {
         WCHAR glob[MAX_PATH];
         WIN32_FIND_DATAW info;
         HANDLE find;
-        if (!pocket_map_path(glob, regions ? "regions" : "maps", regions ? "*" : "backup*"))
+        if (!pocket_map_path(glob, regions ? "regions" : "maps", "*"))
             continue;
         find = FindFirstFileW(glob, &info);
         if (find == INVALID_HANDLE_VALUE)
