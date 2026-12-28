@@ -40,9 +40,23 @@ On Windows, save card images on an NTFS drive. The Linux package is built on Ubu
 
 [Quick start](#quick-start) installs the app and a ready-made map together. Leave about 2 MiB free on the handheld for temporary files. The map opens in the region you chose.
 
-If you prefer to copy the files yourself, extract the [app ZIP ending in `-runtime.zip`](https://github.com/roge-rm/navit-pocket/releases/latest) and a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest). Drag `maps` into `navit`, then drag `navit` onto your card or device. Open `navit.exe` in either location. This copy starts near Calgary Airport. To move to your region, tap **Search**, choose the country, find a town and tap **View on map**.
+### Install on the handheld
+
+Copy the [installer ending in `-Setup.exe`](https://github.com/roge-rm/navit-pocket/releases/latest) to the device or card and tap it in File Explorer. Check the folder, then tap **Install**. Open **Navit Pocket** in Programs. You can delete the setup file afterwards.
+
+Tap **Français** to switch the installer to French. On devices with a classic Today screen, tap **Today Off** to switch the shortcut on before installing. To remove it, open setup again, tap **Today On** and confirm. The shortcut lives in internal storage, so keep the card inserted if you installed Navit on it.
+
+To include a map, extract a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest) and put its `maps` folder on the card. Before installing, tap **Copy a map**, open the card and tap **Use folder**. If you replace an existing map, setup keeps it in a numbered backup folder under `maps`. You can delete that backup after checking the new map.
+
+### Copy the files yourself
+
+Extract the [app ZIP ending in `-runtime.zip`](https://github.com/roge-rm/navit-pocket/releases/latest) and a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest). Drag `maps` into `navit`, then drag `navit` onto your card or device. Open `navit.exe` in either location. This copy starts near Calgary Airport. To move to your region, tap **Search**, choose the country, find a town and tap **View on map**.
 
 ## Update Navit
+
+On the handheld, quit Navit and open the new setup EXE. Check that it found the right folder and tap **Update**. Leave **Keep current map** selected to update just the app.
+
+To update from a computer with Map Builder, follow these steps.
 
 1. Quit Navit and open the latest Map Builder.
 2. Under **Install or update**, select your card in **Cards**. If you just inserted it, click **Rescan**. You can also choose **Update Navit** and browse to the existing `navit` folder.
@@ -103,7 +117,7 @@ For a built-in receiver, open **Details** → **Startup** and choose **While the
 The bottom left of the map shows `GPS...` while connecting. `GPS 3/12` means three of the twelve satellites in view have a reported signal. The count disappears once you have a fix. `GPS !` means Navit lost the fix or couldn’t open the port.
 
 For a first fix, stay still outdoors with a clear view of the sky. If **GPS settings** shows **Receiving data**, leave it connected.
-Tap **Details** or open **Settings** → **GPS status**. The bars show signal strength for each satellite. While searching, Navit shows elapsed seconds. After a fix it shows the time to first fix, satellites used, horizontal dilution of precision (HDOP), coordinates, speed and UTC time when available. Receivers that send NMEA GST can also show an estimated horizontal RMS error in metres.
+Tap **Details** or open **Settings** → **GPS status**. Tap the signal bars to see each satellite’s number (PRN) and signal strength (SNR). A dash means the receiver didn’t report a reading. While searching, Navit shows elapsed seconds. After a fix it shows the time to first fix, satellites used, horizontal dilution of precision (HDOP), coordinates, speed and UTC time when available. Receivers that send NMEA GST can also show an estimated horizontal RMS error in metres.
 
 Tap **Reconnect** to reopen the active port. If the Bluetooth browser stays on screen after you select the receiver on Pocket PC 2003, tap **«** in the top bar.
 
@@ -131,7 +145,7 @@ While calculating a route, Navit shows elapsed time and the number of points in 
 
 Open **Travel**, then **Route**. **Preview** shows the distance and time. Tap **Other route** to try different roads to the next stop, **Usual route** to switch back or **Show map** to see the trip. A new route calculation can reset the choice. **Directions** lists the turns.
 
-Under **Settings**, **Display**, **Day/night**, choose **Automatic** to use sunrise and sunset at your GPS position, or pick **Day** or **Night**. Before the first fix, **Automatic** uses the handheld clock and the map centre. **Auto zoom** changes the scale with speed.
+Under **Settings**, **Display**, **Day/night**, choose **Automatic** to use sunrise and sunset at your GPS position, or pick **Day** or **Night**. Before the first fix, **Automatic** uses the handheld clock and the map centre. **Auto zoom** changes the scale with speed. Navit remembers the zoom level, auto zoom and map orientation for each travel mode when you switch modes or quit.
 
 | Control | What it does |
 |---|---|
@@ -158,6 +172,8 @@ To play a recording, select its name in **Tracks**. You can also copy a GPX file
 Quit Navit. In Map Builder, choose **Install or update** → **Add or update a region**. Select a region and your existing `navit` folder, then click **Add or update a region**.
 
 On the handheld, tap **Settings**, **Maps**, select the region and restart Navit. Pick **Main map** to switch back.
+
+Tap **Remove maps** to see the size of unused regions and backups. Tap a map and confirm to delete it. You can’t remove the active map or the one selected for the next start. Check the new map before deleting a backup.
 
 The map keeps the last position. If it opens outside the new region, use **Search** to find a town there and tap **View on map**.
 
@@ -222,7 +238,7 @@ Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`.
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.12.0
+bash pocket/java/package.sh build/java-kit build/java-app v0.13.0
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
@@ -239,10 +255,11 @@ python3 pocket/stage_runtime.py build/ce build/pocket-runtime
 
 In the Python Map Builder, choose `build/pocket-runtime` as **Pocket runtime** when exporting an install. The updater is at `build/ce/navit-update.exe`. Pass `--language fr` to `stage_runtime.py` to start in French or `--gps-port` followed by a port number for a different GPS COM port.
 
-To make the download for both SD and internal storage, run this after staging the runtime.
+To make the portable ZIP and the standalone handheld installer, run these commands after staging the runtime.
 
 ```sh
-python3 pocket/package_runtime.py build/pocket-runtime build/ce/navit-update.exe build/navit-pocket-0.12.0-runtime.zip
+python3 pocket/package_runtime.py build/pocket-runtime build/ce/navit-update.exe build/navit-pocket-0.13.0-runtime.zip
+sh pocket/build_setup.sh build/navit-pocket-0.13.0-runtime.zip build/Navit-Pocket-0.13.0-Setup.exe
 ```
 
 ### Python Map Builder

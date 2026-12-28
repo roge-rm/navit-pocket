@@ -57,6 +57,9 @@ struct file {
     int reopen_flags;
     long long reopen_mtime;
     int reopen_enabled;
+    unsigned char *tile_buffer;
+    long long tile_offset;
+    int tile_hint, tile_bytes;
 #endif
     int special;
     int cache;

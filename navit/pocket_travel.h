@@ -57,6 +57,53 @@ static const struct pocket_mode *pocket_mode_for(const char *profile) {
     return NULL;
 }
 
+static const char *pocket_view_file(const struct pocket_mode *mode) {
+    if (mode == &pocket_modes[1])
+        return "view-bike.txt";
+    if (mode == &pocket_modes[2])
+        return "view-walk.txt";
+    return "view-car.txt";
+}
+
+static void pocket_save_view(struct navit *nav) {
+    const struct pocket_mode *mode;
+    FILE *fp;
+    long scale;
+    if (!nav->vehicleprofile || !nav->vehicleprofile->name || !nav->trans)
+        return;
+    mode = pocket_mode_for(nav->vehicleprofile->name);
+    if (!mode)
+        return;
+    /* A route overview is temporary, even if the user quits from it. */
+    scale = nav->scale_before_preview ? nav->scale_before_preview : transform_get_scale(nav->trans);
+    fp = pocket_setting_file(pocket_view_file(mode), 1);
+    if (fp) {
+        fprintf(fp, "%ld %d %d", scale, nav->orientation, !!nav->autozoom_active);
+        fclose(fp);
+    }
+}
+
+static void pocket_restore_view(struct navit *nav, const struct pocket_mode *mode) {
+    FILE *fp = pocket_setting_file(pocket_view_file(mode), 0);
+    char value[32] = {0}, extra;
+    int orientation, automatic;
+    long scale;
+    if (!fp)
+        return;
+    size_t len = fread(value, 1, sizeof(value), fp);
+    fclose(fp);
+    if (len == sizeof(value) || strlen(value) != len ||
+        sscanf(value, "%7ld %4d %1d%c", &scale, &orientation, &automatic, &extra) != 3 ||
+        scale < nav->zoom_min || scale > nav->zoom_max || orientation < -1 || orientation >= 360 ||
+        (automatic != 0 && automatic != 1))
+        return;
+    nav->orientation = orientation;
+    nav->autozoom_active = automatic;
+    nav->autozoom_paused = 0;
+    transform_set_scale(nav->trans, scale);
+    transform_set_yaw(nav->trans, orientation < 0 ? (nav->vehicle ? nav->vehicle->dir : 0) : orientation);
+}
+
 static void pocket_apply_mode(struct navit *nav, const char *name, int save) {
     const struct pocket_mode *mode = pocket_mode_for(name);
     struct attr a;
@@ -76,6 +123,7 @@ static void pocket_apply_mode(struct navit *nav, const char *name, int save) {
         transform_set_yaw(nav->trans, 0);
     nav->scale_before_preview = 0;
     transform_set_scale(nav->trans, mode->zoom);
+    pocket_restore_view(nav, mode);
     navit_set_layout_by_name(nav, nav->layout_current && nav->layout_current->dayname ? mode->night : mode->day);
     if (save) {
         FILE *fp = pocket_setting_file("travel-mode.txt", 1);
@@ -97,8 +145,10 @@ static void pocket_choose_mode(struct navit *nav, char *name) {
 static void pocket_restore_mode(struct navit *nav) {
     char name[16] = {0};
     FILE *fp = pocket_setting_file("travel-mode.txt", 0);
-    if (!fp)
+    if (!fp) {
+        pocket_restore_view(nav, pocket_modes);
         return;
+    }
     size_t len = fread(name, 1, sizeof(name), fp);
     fclose(fp);
     if (len < sizeof(name) && strlen(name) == len && pocket_mode_for(name)) {

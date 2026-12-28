@@ -134,7 +134,8 @@ struct vehicle_priv {
     int current_count;
     struct gps_sat current[24];
     int next_count;
-    int next_part;
+    int next_part, next_total, next_visible;
+    char next_talker;
     struct gps_sat next[24];
     struct item sat_item;
     int valid;
@@ -271,7 +272,7 @@ static int read_win32(struct vehicle_priv *priv) {
         /* Never join partial sentences or satellite reports across connections. */
         g_free(priv->nmea_data_buf);
         priv->nmea_data_buf = NULL;
-        priv->next_count = priv->current_count = 0;
+        priv->next_part = priv->next_count = priv->current_count = 0;
         priv->fixtime[0] = 0;
         if (priv->ev_fix_timeout)
             event_remove_timeout(priv->ev_fix_timeout);
@@ -725,7 +726,7 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
             vehicle_wince_drop_fix(priv);
         }
     }
-    if (!strncmp(buffer, "$GPGSV", 6) && i >= 4) {
+    if ((!strcmp(buffer, "$GPGSV") || !strcmp(buffer, "$GNGSV")) && i >= 4) {
         /*
                 0 GSV	   Satellites in view
                 1 2 	   Number of sentences for full data
@@ -740,29 +741,40 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
                 *75	   the checksum data, always begins with *
         */
         /* A receiver can restart a multipart report after a gap. */
-        int part = atoi(item[2]), total = atoi(item[1]);
+        int part = atoi(item[2]), total = atoi(item[1]), visible = atoi(item[3]);
         if (part == 1) {
             priv->next_count = 0;
             priv->next_part = 1;
+            priv->next_total = total;
+            priv->next_visible = visible;
+            priv->next_talker = buffer[2];
         }
-        if (part < 1 || part > total || total > 9 || part != priv->next_part) {
+        if (part < 1 || part > total || total > 9 || part != priv->next_part || total != priv->next_total
+            || visible != priv->next_visible || visible < 0 || visible > total * 4 || buffer[2] != priv->next_talker) {
             priv->next_part = priv->next_count = 0;
             return ret;
         }
         priv->next_part++;
         j = 4;
         while (j + 4 <= i && priv->next_count < (int)G_N_ELEMENTS(priv->next)) {
+            int prn = atoi(item[j]);
+            if (prn < 1 || prn > 999 || priv->next_count >= visible) {
+                j += 4;
+                continue;
+            }
             struct gps_sat *sat = &priv->next[priv->next_count++];
-            sat->prn = atoi(item[j]);
+            sat->prn = prn;
             sat->elevation = atoi(item[j + 1]);
             sat->azimuth = atoi(item[j + 2]);
-            sat->snr = atoi(item[j + 3]);
+            const char *snr = item[j + 3];
+            size_t digits = strspn(snr, "0123456789");
+            sat->snr = digits && digits <= 2 && (!snr[digits] || snr[digits] == '*') ? atoi(snr) : 0;
             j += 4;
         }
         if (part == total) {
             priv->next_part = 0;
             priv->last_view = GetTickCount();
-            priv->sats_visible = atoi(item[3]);
+            priv->sats_visible = visible;
             priv->sats_signal = 0;
             for (i = 0; i < priv->next_count; i++) {
                 priv->current[i] = priv->next[i];

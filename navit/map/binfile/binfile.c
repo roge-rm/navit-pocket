@@ -774,7 +774,14 @@ static int zipfile_to_tile(struct map_priv *m, struct zip_cd *cd, struct tile *t
         fi = m->fis[cd->zipdsk];
     else
         fi = m->fi;
+#ifdef WINCE
+    if (fi->reopen_enabled && cd->zipcsiz < 32768)
+        fi->tile_hint = sizeof(*lfh) + cd->zipcfnl + cd->zipcsiz;
+#endif
     lfh = binfile_read_lfh(fi, offset);
+#ifdef WINCE
+    fi->tile_hint = 0;
+#endif
     if (!lfh)
         return 0;
     t->start = (int *)binfile_read_content(m, fi, offset, lfh);
@@ -782,6 +789,9 @@ static int zipfile_to_tile(struct map_priv *m, struct zip_cd *cd, struct tile *t
         t->end = t->start + lfh->zipuncmp / 4;
         t->fi = fi;
     }
+#ifdef WINCE
+    fi->tile_bytes = 0;
+#endif
     file_data_free(fi, (unsigned char *)lfh);
     return t->start != NULL;
 }

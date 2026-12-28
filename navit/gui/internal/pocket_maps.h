@@ -33,20 +33,10 @@ static void pocket_map_row(struct gui_priv *this, struct widget *table, const ch
     gui_internal_widget_append(table, row);
 }
 
-static void pocket_maps(struct gui_priv *this) {
-    struct widget *menu = gui_internal_menu(this, _("Maps"));
-    struct widget *table = gui_internal_widget_table_new(this, gravity_left_top | flags_fill | flags_expand
-                                                         | orientation_vertical, 1);
-    WIN32_FIND_DATAW info;
-    WCHAR pattern[MAX_PATH];
-    char *root = getenv("NAVIT_SHAREDIR");
-    char *glob = root ? g_strconcat(root, "\\regions\\*", NULL) : NULL;
-    HANDLE find = glob && mbstowcs(pattern, glob, MAX_PATH) < MAX_PATH ? FindFirstFileW(pattern, &info) : INVALID_HANDLE_VALUE;
+static void pocket_active_region(struct gui_priv *this, char *active) {
     struct attr map, path;
     struct attr_iter *iter = navit_attr_iter_new(NULL);
-    char active[REGION_LIMIT + 1] = "";
-    GList *names = NULL, *entry;
-    g_free(glob);
+    *active = 0;
     while (navit_get_attr(this->nav, attr_map, &map, iter)) {
         const char prefix[] = "$NAVIT_SHAREDIR/regions/";
         if (map_get_attr(map.u.map, attr_data, &path, NULL) && !strncmp(path.u.str, prefix, sizeof(prefix)-1)) {
@@ -59,6 +49,24 @@ static void pocket_maps(struct gui_priv *this) {
         }
     }
     navit_attr_iter_destroy(iter);
+}
+
+static void pocket_maps(struct gui_priv *this);
+#include "pocket_map_cleanup_menu.h"
+
+static void pocket_maps(struct gui_priv *this) {
+    struct widget *menu = gui_internal_menu(this, _("Maps"));
+    struct widget *table = gui_internal_widget_table_new(this, gravity_left_top | flags_fill | flags_expand
+                                                         | orientation_vertical, 1);
+    WIN32_FIND_DATAW info;
+    WCHAR pattern[MAX_PATH];
+    char *root = getenv("NAVIT_SHAREDIR");
+    char *glob = root ? g_strconcat(root, "\\regions\\*", NULL) : NULL;
+    HANDLE find = glob && mbstowcs(pattern, glob, MAX_PATH) < MAX_PATH ? FindFirstFileW(pattern, &info) : INVALID_HANDLE_VALUE;
+    char active[REGION_LIMIT + 1];
+    GList *names = NULL, *entry;
+    g_free(glob);
+    pocket_active_region(this, active);
     ((struct table_data *)table->data)->min_row_height = 40;
     gui_internal_widget_append(menu, table);
     pocket_map_row(this, table, "", active);
@@ -87,5 +95,6 @@ static void pocket_maps(struct gui_priv *this) {
         g_free(entry->data);
     }
     g_list_free(names);
+    pocket_cleanup_row(this, table, _("Remove maps"), NULL);
     gui_internal_menu_render(this);
 }

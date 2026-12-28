@@ -3657,6 +3657,10 @@ int navit_set_vehicleprofile_name(struct navit *this_, char *name) {
     while (l) {
         if (vehicleprofile_get_attr(l->data, attr_name, &attr, NULL)) {
             if (!strcmp(attr.u.str, name)) {
+#ifdef HAVE_API_WIN32_CE
+                if (this_->ready == 3)
+                    pocket_save_view(this_);
+#endif
                 navit_set_vehicleprofile(this_, l->data);
 #ifdef HAVE_API_WIN32_CE
                 if (this_->ready == 3)
@@ -4136,6 +4140,7 @@ void navit_destroy(struct navit *this_) {
     graphics_draw_cancel(this_->gra, this_->displaylist);
 
 #ifdef HAVE_API_WIN32_CE
+    pocket_save_view(this_);
     if (this_->light_timer)
         event_remove_timeout(this_->light_timer);
     callback_destroy(this_->light_callback);

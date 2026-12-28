@@ -3399,3 +3399,18 @@ msgstr "Premier fix"
 
 msgid "RMS error"
 msgstr "Erreur RMS"
+
+msgid "Remove maps"
+msgstr "Retirer des cartes"
+
+msgid "Delete this backup?"
+msgstr "Supprimer cette copie ?"
+
+msgid "Cannot remove map"
+msgstr "Suppression impossible"
+
+msgid "Nothing to remove"
+msgstr "Rien à retirer"
+
+msgid "Map backup"
+msgstr "Copie"

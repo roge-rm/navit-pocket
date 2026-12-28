@@ -352,7 +352,7 @@ static int file_reopen(struct file *file) {
 }
 #endif
 
-static int file_read_at(struct file *file, long long offset, void *buffer, int size) {
+static int file_read_exact(struct file *file, long long offset, void *buffer, int size) {
     if (file->fd != -1 && offset >= 0 && lseek(file->fd, offset, SEEK_SET) == offset
         && read(file->fd, buffer, size) == size)
         return 1;
@@ -363,6 +363,31 @@ static int file_read_at(struct file *file, long long offset, void *buffer, int s
         return 1;
 #endif
     return 0;
+}
+
+static int file_read_at(struct file *file, long long offset, void *buffer, int size) {
+#ifdef WINCE
+    /* Fetch a small tile with its ZIP header on a cache miss. Only the next read can use it. */
+    int available = file->tile_bytes;
+    file->tile_bytes = 0;
+    if (available && offset >= file->tile_offset && size >= 0 && size <= available
+        && offset - file->tile_offset <= available - size) {
+        memcpy(buffer, file->tile_buffer + (offset - file->tile_offset), size);
+        return 1;
+    }
+    if (file->tile_hint > size && file->tile_hint <= 32768 && offset >= 0
+        && offset <= file->size - file->tile_hint) {
+        if (!file->tile_buffer)
+            file->tile_buffer = g_try_malloc(32768);
+        if (file->tile_buffer && file_read_exact(file, offset, file->tile_buffer, file->tile_hint)) {
+            file->tile_offset = offset;
+            file->tile_bytes = file->tile_hint;
+            memcpy(buffer, file->tile_buffer, size);
+            return 1;
+        }
+    }
+#endif
+    return file_read_exact(file, offset, buffer, size);
 }
 
 unsigned char *file_data_read(struct file *file, long long offset, int size) {
@@ -767,6 +792,9 @@ void file_destroy(struct file *f) {
         file_unmap(f);
     }
 
+#ifdef WINCE
+    g_free(f->tile_buffer);
+#endif
     g_free(f->buffer);
     g_free(f->name);
     g_free(f);
