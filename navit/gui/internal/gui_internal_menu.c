@@ -371,7 +371,7 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
     struct widget *w, *wm, *wh, *wc, *wcn;
     int dots_len, sep_len;
 #ifdef WINCE
-    const char *separator = " » ", *more = ".. » ";
+    const char *separator = " » ", *more = "  «  ";
 #else
     const char *separator = "»", *more = ".. »";
 #endif
@@ -400,6 +400,7 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
     w->spx = this->spacing;
 #ifdef WINCE
     w->bl = 4;
+    w->spx = 5;
     w->br = 4;
     w->bt = w->bb = 2;
 #endif
@@ -441,11 +442,11 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
     l = g_list_last(this->root.children);
     wcn = gui_internal_label_new(this, more);
     wcn->foreground = foreground;
-    dots_len = wcn->w;
+    dots_len = wcn->w + w->spx;
     gui_internal_widget_destroy(this, wcn);
     wcn = gui_internal_label_new(this, separator);
     wcn->foreground = foreground;
-    sep_len = wcn->w;
+    sep_len = wcn->w + w->spx;
     gui_internal_widget_destroy(this, wcn);
     while (l) {
         if (g_list_previous(l) || !g_list_next(l)) {

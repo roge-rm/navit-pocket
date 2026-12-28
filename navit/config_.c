@@ -31,6 +31,44 @@
 #include <stdlib.h>
 #ifdef HAVE_API_WIN32_CE
 #    include "libc.h"
+#    include <stdio.h>
+#    include <string.h>
+
+static FILE *language_file(int writing) {
+    char *dir = navit_get_user_data_directory(writing);
+    char *path = dir ? g_strconcat(dir, "/language.txt", NULL) : NULL;
+    FILE *file = path ? fopen(path, writing ? "wb" : "rb") : NULL;
+    g_free(path);
+    return file;
+}
+
+const char *config_saved_language(void) {
+    char buf[6];
+    FILE *file = language_file(0);
+    if (!file)
+        return NULL;
+    size_t len = fread(buf, 1, sizeof(buf), file);
+    int failed = ferror(file);
+    fclose(file);
+    if (!failed && len == 2 && !memcmp(buf, "fr", 2))
+        return "fr";
+    if (!failed && len == 5 && !memcmp(buf, "en_CA", 5))
+        return "en_CA";
+    return NULL;
+}
+
+int config_save_language(const char *language) {
+    if (!language || (strcmp(language, "en_CA") && strcmp(language, "fr")))
+        return 0;
+    FILE *file = language_file(1);
+    if (!file)
+        return 0;
+    int ok = fputs(language, file) >= 0;
+    if (fclose(file) || !ok)
+        return 0;
+    const char *saved = config_saved_language();
+    return saved && !strcmp(saved, language);
+}
 #endif
 
 struct config {
@@ -88,6 +126,15 @@ int config_get_attr(struct config *this_, enum attr_type type, struct attr *attr
 static int config_set_attr_int(struct config *this_, struct attr *attr) {
     switch (attr->type) {
     case attr_language:
+#ifdef HAVE_API_WIN32_CE
+        if (!configured) {
+            const char *saved = config_saved_language();
+            if (saved) {
+                setenv("LANG", saved, 1);
+                return 1;
+            }
+        }
+#endif
         setenv("LANG", attr->u.str, 1);
         return 1;
     case attr_cache_size:

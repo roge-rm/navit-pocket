@@ -72,6 +72,10 @@ In **Export install**, select the map folder and choose where Navit will run.
 
 Keep your existing installation if you already use Navit. See [Update a map](#update-a-map) before replacing any files.
 
+### Change the language
+
+Open **Settings** → **Display** → **Language** and choose **English** or **Français**. Quit Navit and open it again. In French, the same setting is under **Configuration** → **Affichage** → **Langue**.
+
 ## Set up GPS
 
 Navit opens `COM7` by default. If your built-in receiver uses that port, you’re ready to go.
@@ -187,7 +191,7 @@ Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`.
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.9.0
+bash pocket/java/package.sh build/java-kit build/java-app v0.10.0
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
@@ -202,7 +206,7 @@ QT_QPA_PLATFORM=offscreen cmake --build build/ce --target navit_config_xml image
 python3 pocket/stage_runtime.py build/ce build/pocket-runtime
 ```
 
-In the Python Map Builder, choose `build/pocket-runtime` as **Pocket runtime** when exporting an install. The updater is at `build/ce/navit-update.exe`. Pass `--language fr` to `stage_runtime.py` for French or `--gps-port` followed by a port number for a different GPS COM port.
+In the Python Map Builder, choose `build/pocket-runtime` as **Pocket runtime** when exporting an install. The updater is at `build/ce/navit-update.exe`. Pass `--language fr` to `stage_runtime.py` to start in French or `--gps-port` followed by a port number for a different GPS COM port.
 
 ### Python Map Builder
 

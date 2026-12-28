@@ -71,6 +71,11 @@ def transform(source: bytes) -> bytes:
     secondary = secondary.replace(
         b"""<a href='#Settings Layouts'><img src='gui_display'><text>Layout</text></img></a>""",
         b"""<a href='#Lighting'><img src='gui_display'><text>Day/night</text></img></a>""")
+    display = b"<a name='Settings Display'><text>Display</text>"
+    if secondary.count(display) != 1:
+        raise ValueError("Missing Display menu")
+    language = b"<img src='gui_description' onclick='pocket_language()'><text>Language</text></img>"
+    secondary = secondary.replace(display, display + language)
     secondary += b"""
             <a name='Lighting' class='tiles'><text>Day/night</text>
                 <img src='gui_zoom_auto' onclick='navit.switch_layout_day_night("auto");back_to_map()'><text>Automatic</text></img>

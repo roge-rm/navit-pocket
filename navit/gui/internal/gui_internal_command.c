@@ -210,6 +210,70 @@ static int gui_internal_cmd2_town(struct gui_priv *this, char *function, struct 
 }
 
 #ifdef HAVE_API_WIN32_CE
+struct language_picker {
+    struct widget *marker[2], *status;
+    int active, selected;
+};
+
+static void language_update(struct gui_priv *this, struct language_picker *picker, int failed) {
+    int i;
+    for (i = 0; i < 2; i++) {
+        const char *icon = picker->selected == i ? "gui_active" : "gui_inactive";
+        gui_internal_widget_children_destroy(this, picker->marker[i]);
+        gui_internal_widget_append(picker->marker[i], gui_internal_image_new(this, image_new_xs(this, icon)));
+    }
+    gui_internal_widget_children_destroy(this, picker->status);
+    if (failed || picker->selected != picker->active)
+        gui_internal_widget_append(picker->status, gui_internal_label_new(
+            this, failed ? _("Could not save language") : _("Restart to switch")));
+    gui_internal_menu_render(this);
+}
+
+static void language_select(struct gui_priv *this, struct widget *button, void *data) {
+    struct language_picker *picker = data;
+    int ok = config_save_language(button->datai ? "fr" : "en_CA");
+    if (ok)
+        picker->selected = button->datai;
+    language_update(this, picker, !ok);
+}
+
+static void pocket_language(struct gui_priv *this) {
+    struct widget *menu = gui_internal_menu(this, _("Language"));
+    struct widget *box = gui_internal_box_new(this, gravity_center | orientation_vertical | flags_expand | flags_fill);
+    struct language_picker *picker = g_new0(struct language_picker, 1);
+    const char *active = getenv("LANG"), *saved = config_saved_language();
+    int i;
+    picker->active = active && !strcmp(active, "fr");
+    picker->selected = saved ? !strcmp(saved, "fr") : picker->active;
+    box->data = picker;
+    box->data_free = g_free;
+    box->spy = 8;
+    gui_internal_widget_append(menu, box);
+    for (i = 0; i < 2; i++) {
+        const char *name = i ? "Français" : "English";
+        struct widget *button = gui_internal_button_new_with_callback(
+            this, NULL, NULL, gravity_left_center | orientation_horizontal, language_select, picker);
+        button->datai = i;
+        button->speech = g_strdup(name);
+        button->background = this->background2;
+        button->on_resize = NULL;
+        button->w = 190;
+        button->h = 46;
+        button->bl = 12;
+        button->spx = 10;
+        picker->marker[i] = gui_internal_box_new(this, gravity_center | orientation_horizontal);
+        gui_internal_widget_append(button, picker->marker[i]);
+        gui_internal_widget_append(button, gui_internal_label_new(this, name));
+        gui_internal_widget_append(box, button);
+    }
+    picker->status = gui_internal_box_new(this, gravity_center | orientation_horizontal);
+    picker->status->on_resize = NULL;
+    picker->status->w = 220;
+    picker->status->h = 28;
+    gui_internal_widget_append(box, picker->status);
+    language_update(this, picker, 0);
+}
+
 struct gps_picker {
     int active, selected, saved;
     struct widget *value, *status;
@@ -1322,6 +1386,8 @@ static int gui_internal_cmd2(struct gui_priv *this, char *function, struct attr 
         gui_internal_cmd_pocket_tracks(this);
     else if (!strcmp(function, "gps_diagnostics"))
         pocket_gps_diagnostics(this);
+    else if (!strcmp(function, "pocket_language"))
+        pocket_language(this);
     else if (!strcmp(function, "gps_port"))
         gui_internal_gps_port(this);
 #endif
@@ -1370,6 +1436,7 @@ static struct command_table commands[] = {
     {"preview_route",        command_cast(gui_internal_cmd2)                 },
     {"tracks",               command_cast(gui_internal_cmd2)                 },
     {"gps_diagnostics",      command_cast(gui_internal_cmd2)                 },
+    {"pocket_language",      command_cast(gui_internal_cmd2)                 },
     {"gps_port",             command_cast(gui_internal_cmd2)                 },
 #endif
     {"setting_vehicle",      command_cast(gui_internal_cmd2)                 },

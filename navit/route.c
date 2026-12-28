@@ -2204,6 +2204,7 @@ static void route_graph_point_update(struct vehicleprofile *profile, struct rout
     struct route_graph_segment *s = NULL;
     int new, val;
     struct fibheap *heap = graph->heap;
+    int previous_key = p->el ? MIN(p->rhs, p->value) : INT_MAX;
 
     p->rhs = INT_MAX;
     p->seg = NULL;
@@ -2258,9 +2259,13 @@ static void route_graph_point_update(struct vehicleprofile *profile, struct rout
     }
 
     if (p->el) {
-        /* Due to a limitation of the Fibonacci heap implementation, which causes fh_replacekey() to fail if the new
-         * key is greater than the current one, we always remove the point from the heap (and, if locally inconsistent,
-         * re-add it afterwards). */
+        /* A queued point can keep its heap entry unless the key increases or the point becomes consistent. */
+        int key = MIN(p->rhs, p->value);
+        if (p->rhs != p->value && key <= previous_key) {
+            if (key < previous_key)
+                fh_replacekey(heap, p->el, key);
+            return;
+        }
         fh_delete(heap, p->el);
         p->el = NULL;
     }

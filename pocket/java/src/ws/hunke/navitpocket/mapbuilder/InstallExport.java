@@ -369,6 +369,14 @@ final class InstallExport {
             throw new IOException("The package is missing the Navit Pocket runtime");
         }
         Set<String> names = new HashSet<>();
+        for (String file : List.of("locale/fr/LC_MESSAGES/navit.mo", "espeak-data/voices/en",
+                "espeak-data/voices/fr", "espeak-data/en_dict", "espeak-data/fr_dict",
+                "espeak-data/phondata", "espeak-data/phonindex", "espeak-data/phontab")) {
+            Path asset = runtime.resolve(file);
+            if (!Files.isRegularFile(asset) || Files.size(asset) == 0) {
+                throw new IOException("Missing language file " + file);
+            }
+        }
         try (var files = Files.walk(runtime)) {
             for (Path source : files.skip(1).toList()) {
                 Path relative = runtime.relativize(source);

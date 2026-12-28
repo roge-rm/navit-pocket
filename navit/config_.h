@@ -6,6 +6,10 @@ extern char *const *main_argv;
 extern struct config *config;
 extern int configured;
 extern int config_empty_ok;
+#ifdef HAVE_API_WIN32_CE
+const char *config_saved_language(void);
+int config_save_language(const char *language);
+#endif
 /* prototypes */
 enum attr_type;
 struct attr;

@@ -126,6 +126,7 @@ struct vehicle_priv {
     int current_count;
     struct gps_sat current[24];
     int next_count;
+    int next_part;
     struct gps_sat next[24];
     struct item sat_item;
     int valid;
@@ -375,16 +376,18 @@ static int vehicle_wince_available_ports(void) {
     return 0;
 }
 
-/**
- * @brief This is a callback function, called when the fix timeout
- * 		is done. Set the position to invalid.
- *
- * @param priv Pointer on the private data of the plugin
- */
-static void vehicle_wince_fix_timeout_cb(struct vehicle_priv *priv) {
+static void vehicle_wince_drop_fix(struct vehicle_priv *priv) {
+    priv->speed = 0;
+    priv->status = 0;
     priv->valid = attr_position_valid_invalid;
     priv->sats_used = 0;
     priv->hdop = 0;
+}
+
+static void vehicle_wince_fix_timeout_cb(struct vehicle_priv *priv) {
+    vehicle_wince_drop_fix(priv);
+    priv->next_part = priv->next_count = priv->current_count = 0;
+    priv->sats_signal = priv->sats_visible = 0;
     priv->ev_fix_timeout = NULL;
     callback_list_call_attr_0(priv->cbl, attr_position_coord_geo);
 }
@@ -441,7 +444,6 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
     int i, j, bcsum;
     int len = strlen(buffer);
     unsigned char csum = 0;
-    int valid = 0;
     int ret = 0;
 
     dbg(lvl_info, "enter: buffer='%s'", buffer);
@@ -534,11 +536,11 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
         } else {
             if (priv->valid == attr_position_valid_valid)
                 ret = 1;
-            priv->valid = attr_position_valid_invalid;
+            vehicle_wince_drop_fix(priv);
         }
 
-        if (*item[6])
-            sscanf(item[6], "%d", &priv->status);
+        if (priv->valid == attr_position_valid_valid)
+            priv->status = *item[6] - '0';
         priv->sats_used = priv->valid == attr_position_valid_valid ? atoi(item[7]) : 0;
         priv->hdop = priv->valid == attr_position_valid_valid ? g_ascii_strtod(item[8], NULL) : 0;
         if (*item[9])
@@ -554,12 +556,9 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
            Course Over Ground Degrees True[1],"T"[2],Course Over Ground Degrees Magnetic[3],"M"[4],
            Speed in Knots[5],"N"[6],"Speed in KM/H"[7],"K"[8]
          */
-        if (item[1] && item[7])
-            valid = 1;
-        if (i >= 10 && (*item[9] == 'A' || *item[9] == 'D'))
-            valid = 1;
-        if (valid) {
-            priv->direction = g_ascii_strtod(item[1], NULL);
+        if (i >= 9 && *item[7] && (i < 10 || *item[9] != 'N')) {
+            if (*item[1])
+                priv->direction = g_ascii_strtod(item[1], NULL);
             priv->speed = g_ascii_strtod(item[7], NULL);
             dbg(lvl_info, "direction %lf, speed %2.1lf", priv->direction, priv->speed);
         }
@@ -613,9 +612,7 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
         } else {
             if (priv->valid == attr_position_valid_valid)
                 ret = 1;
-            priv->sats_used = 0;
-            priv->hdop = 0;
-            priv->valid = attr_position_valid_invalid;
+            vehicle_wince_drop_fix(priv);
         }
     }
     if (!strncmp(buffer, "$GPGSV", 6) && i >= 4) {
@@ -632,11 +629,19 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
                            for up to 4 satellites per sentence
                 *75	   the checksum data, always begins with *
         */
-        if (item[3]) {
-            sscanf(item[3], "%d", &priv->sats_visible);
+        /* A receiver can restart a multipart report after a gap. */
+        int part = atoi(item[2]), total = atoi(item[1]);
+        if (part == 1) {
+            priv->next_count = 0;
+            priv->next_part = 1;
         }
+        if (part < 1 || part > total || total > 9 || part != priv->next_part) {
+            priv->next_part = priv->next_count = 0;
+            return ret;
+        }
+        priv->next_part++;
         j = 4;
-        while (j + 4 <= i && priv->current_count < 24) {
+        while (j + 4 <= i && priv->next_count < (int)G_N_ELEMENTS(priv->next)) {
             struct gps_sat *sat = &priv->next[priv->next_count++];
             sat->prn = atoi(item[j]);
             sat->elevation = atoi(item[j + 1]);
@@ -644,7 +649,9 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
             sat->snr = atoi(item[j + 3]);
             j += 4;
         }
-        if (!strcmp(item[1], item[2])) {
+        if (part == total) {
+            priv->next_part = 0;
+            priv->sats_visible = atoi(item[3]);
             priv->sats_signal = 0;
             for (i = 0; i < priv->next_count; i++) {
                 priv->current[i] = priv->next[i];

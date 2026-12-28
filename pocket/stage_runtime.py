@@ -63,24 +63,6 @@ def configure(source: bytes, port: int, language: str) -> bytes:
                                lambda m: m[1] + str(cost_speed).encode(), block)
         source = source[:start] + block + source[end:]
     source = menu.transform(hud.transform(source))
-    # These labels are generated after the gettext catalogue is built.
-    if language == "fr":
-        for label, translation in (
-            ("Speed", "Vitesse"), ("Course", "Cap"), ("Remaining", "Reste"), ("Arrival", "Arrivée"),
-            ("No route found", "Aucun itinéraire"), ("Waiting for GPS", "En attente du GPS"),
-            ("Calculating route", "Calcul en cours"), ("Recalculating route", "Nouveau calcul"),
-        ):
-            source = replace_once(source, f'label="{label}"'.encode(), f'label="{translation}"'.encode())
-        for label, translation in (
-            ("Travel", "Trajet"), ("Driving", "Voiture"), ("Walking", "À pied"), ("Cycling", "Vélo"),
-            ("Compass", "Boussole"), ("Tracks", "Traces"), ("Day/night", "Jour/nuit"),
-            ("Nearby", "À proximité"), ("Fuel", "Carburant"), ("Charging", "Recharge"),
-            ("Food", "Restaurants"), ("Shops", "Commerces"), ("Lodging", "Hébergement"),
-            ("Data licences", "Licences"), ("GPS status", "État GPS"), ("Automatic", "Auto"), ("Day", "Jour"), ("Night", "Nuit"),
-            ("Preview", "Aperçu"), ("Directions", "Détails"), ("Stops", "Étapes"),
-            ("Drop next", "Ôter suiv."), ("Drop last", "Ôter fin"),
-        ):
-            source = source.replace(f"<text>{label}</text>".encode(), f"<text>{translation}</text>".encode())
     ET.fromstring(source)
     return source
 

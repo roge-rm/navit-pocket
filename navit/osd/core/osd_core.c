@@ -3611,12 +3611,15 @@ static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, stru
             }
         }
 
-        next = g_strdup_printf("%s%s", str ? str : "", value ? value : " ");
-        if (value)
+        /* Most overlays have a single field. Keep its allocated string. */
+        if (!str) {
+            str = value ? value : g_strdup(" ");
+        } else {
+            next = g_strconcat(str, value ? value : " ", NULL);
             g_free(value);
-        if (str)
             g_free(str);
-        str = next;
+            str = next;
+        }
         oti = oti->next;
     }
 
@@ -4017,9 +4020,14 @@ static struct osd_priv *osd_text_new(struct navit *nav, struct osd_methods *meth
     this->last = NULL;
 
     attr = attr_search(attrs, attr_label);
-    if (attr)
-        this->text = g_strdup(attr->u.str);
-    else
+    if (attr) {
+        const char *label = attr->u.str;
+#ifdef HAVE_API_WIN32_CE
+        if (*label && !strstr(label, "${"))
+            label = _(label);
+#endif
+        this->text = g_strdup(label);
+    } else
         this->text = NULL;
     attr = attr_search(attrs, attr_align);
     if (attr)

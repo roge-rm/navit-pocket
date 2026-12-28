@@ -1,6 +1,7 @@
 FIND_PROGRAM(XGETTEXT xgettext)
 
 set(POTFILES
+	${CMAKE_CURRENT_SOURCE_DIR}/pocket_labels.h
 	${PROJECT_SOURCE_DIR}/navit/main.c
 	${PROJECT_SOURCE_DIR}/navit/navigation.c
 	${PROJECT_SOURCE_DIR}/navit/navit.c

@@ -2147,7 +2147,7 @@ msgid "Show Locale"
 msgstr "Afficher la locale"
 
 msgid "Network info"
-msgstr ""
+msgstr "Infos réseau"
 
 msgid "Former Destinations"
 msgstr "Destinations précédentes"
@@ -2302,13 +2302,13 @@ msgid "Window Mode"
 msgstr "Mode fenêtré"
 
 msgid "Auto zoom"
-msgstr ""
+msgstr "Zoom auto"
 
 msgid "Manual zoom"
-msgstr ""
+msgstr "Zoom manuel"
 
 msgid "Layers"
-msgstr ""
+msgstr "Calques"
 
 msgid "Zoom to route"
 msgstr ""
@@ -3270,3 +3270,87 @@ msgstr "Sans position"
 
 msgid "Satellites used"
 msgstr "Satellites utilisés"
+
+msgid "Speed"
+msgstr "Vitesse"
+
+msgid "Remaining"
+msgstr "Reste"
+
+msgid "Arrival"
+msgstr "Arrivée"
+
+msgid "No route found"
+msgstr "Aucun itinéraire"
+
+msgid "Calculating route"
+msgstr "Calcul en cours"
+
+msgid "Recalculating route"
+msgstr "Nouveau calcul"
+
+msgid "Travel"
+msgstr "Trajet"
+
+msgid "Driving"
+msgstr "Voiture"
+
+msgid "Walking"
+msgstr "À pied"
+
+msgid "Cycling"
+msgstr "Vélo"
+
+msgid "Compass"
+msgstr "Boussole"
+
+msgid "Day/night"
+msgstr "Jour/nuit"
+
+msgid "Nearby"
+msgstr "À proximité"
+
+msgid "Fuel"
+msgstr "Carburant"
+
+msgid "Charging"
+msgstr "Recharge"
+
+msgid "Food"
+msgstr "Restaurants"
+
+msgid "Shops"
+msgstr "Commerces"
+
+msgid "Lodging"
+msgstr "Hébergement"
+
+msgid "Data licences"
+msgstr "Licences"
+
+msgid "Automatic"
+msgstr "Auto"
+
+msgid "Day"
+msgstr "Jour"
+
+msgid "Night"
+msgstr "Nuit"
+
+msgid "Directions"
+msgstr "Détails"
+
+msgid "Stops"
+msgstr "Étapes"
+
+msgid "Drop next"
+msgstr "Ôter suiv."
+
+msgid "Drop last"
+msgstr "Ôter fin"
+
+msgid "Language"
+msgstr "Langue"
+
+msgid "Could not save language"
+msgstr "Langue non enregistrée"

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 kit=build/windows-kit
-test -f "$kit/runtime/navit.exe"
+bash pocket/check_runtime.sh "$kit/runtime"
 test -f "$kit/navit-update.exe"
 bash pocket/stage_windows_tools.sh "$kit" build/windows-maptool
 mkdir -p "$kit/pocket"

@@ -344,10 +344,20 @@ int linguistics_compare(const char *s1, const char *s2, enum linguistics_cmp_mod
     int ret = 0;
     int i;
     int s2len = strlen(s2);
+    char ascii[96];
     char *s1f;
+    /* Short ASCII address labels need neither a heap allocation nor special character expansion. */
+    for (i = 0; i < (int)sizeof(ascii); i++) {
+        unsigned char c = s1[i];
+        if (c >= 128)
+            break;
+        ascii[i] = c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+        if (!c)
+            break;
+    }
     /* Calling linguistics_casefold() before linguistics_expand_special() requires that result is independent of calling
        order. This seems to be true at the time of writing this comment. */
-    s1f = linguistics_casefold(s1);
+    s1f = i < (int)sizeof(ascii) && !s1[i] ? ascii : linguistics_casefold(s1);
     for (i = 0; i < 3; i++) {
         char *s, *word;
         if (i > 0)
@@ -366,10 +376,11 @@ int linguistics_compare(const char *s1, const char *s2, enum linguistics_cmp_mod
         }
         if (i > 0)
             g_free(s);
-        if (!ret || !(mode & linguistics_cmp_expand))
+        if (!ret || s1f == ascii || !(mode & linguistics_cmp_expand))
             break;
     }
-    g_free(s1f);
+    if (s1f != ascii)
+        g_free(s1f);
     return ret;
 }
 

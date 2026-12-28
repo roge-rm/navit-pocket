@@ -36,10 +36,13 @@ def check_options(mode: str, output_format: str, card_mib: int, internal_mib: in
 
 
 def runtime_files(runtime: Path, mode: str) -> list[Path]:
-    required = ("navit.exe", "navit.xml")
+    required = ("navit.exe", "navit.xml", "locale/fr/LC_MESSAGES/navit.mo",
+                "espeak-data/voices/en", "espeak-data/voices/fr",
+                "espeak-data/en_dict", "espeak-data/fr_dict",
+                "espeak-data/phondata", "espeak-data/phonindex", "espeak-data/phontab")
     if mode == "sd":
         required += ("navit-sd.exe",)
-    if not all((runtime / name).is_file() for name in required):
+    if not all((runtime / name).is_file() and (runtime / name).stat().st_size for name in required):
         raise ValueError("Choose an unpacked Navit Pocket runtime folder")
     paths = sorted(runtime.rglob("*"))
     seen = set()
