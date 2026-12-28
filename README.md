@@ -81,10 +81,10 @@ Open **Settings** → **Display** → **Language** and choose **English** or **F
 Navit opens `COM7` by default. If your built-in receiver uses that port, you’re ready to go.
 
 1. For a built-in receiver, look up the GPS port for your device. For a Bluetooth receiver, pair it with the handheld and set up an outgoing connection using the Serial Port Profile (SPP). Note the outgoing COM port.
-2. In Navit, tap **Menu**, **Settings**, then **GPS port**.
+2. In Navit, tap **Menu**, **Settings**, then **GPS settings**.
 3. Use the arrows to choose the port and tap **Save**. Quit Navit and reopen it to use the new port. Navit retries the saved port if the connection drops. If the Bluetooth browser opens, choose the receiver.
 
-The **GPS !** warning disappears when the receiver gets a fix. Open **Settings**, then **GPS status** to check the active port and fix. If the receiver reports them, you’ll also see the satellite count and horizontal dilution of precision (HDOP).
+The **GPS !** warning disappears when the receiver gets a fix. **GPS settings** shows the active port and whether it’s receiving data. Tap **Details** or open **Settings** → **GPS status** for the fix, satellite counts, horizontal dilution of precision (HDOP), coordinates and UTC time when available.
 
 ## Travel modes
 

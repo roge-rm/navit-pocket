@@ -274,6 +274,12 @@ static void pocket_language(struct gui_priv *this) {
     language_update(this, picker, 0);
 }
 
+#include "pocket_gps.h"
+
+static void gps_details(struct gui_priv *this, struct widget *button, void *data) {
+    pocket_gps_diagnostics(this);
+}
+
 struct gps_picker {
     int active, selected, saved;
     struct widget *value, *status;
@@ -287,7 +293,7 @@ static void gps_picker_update(struct gui_priv *this, struct gps_picker *picker, 
     else if (picker->saved != picker->active)
         status = g_strdup_printf(_("Restart Navit for COM%d"), picker->saved);
     else
-        status = g_strdup_printf(_("Active port: COM%d"), picker->active);
+        status = g_strdup("");
     gui_internal_widget_children_destroy(this, picker->value);
     gui_internal_widget_children_destroy(this, picker->status);
     gui_internal_widget_append(picker->value, gui_internal_label_new(this, value));
@@ -311,14 +317,14 @@ static void gps_picker_click(struct gui_priv *this, struct widget *button, void 
 
 static void gui_internal_gps_port(struct gui_priv *this) {
     struct attr vehicle, source;
-    struct widget *menu = gui_internal_menu(this, _("GPS port"));
+    struct widget *menu = gui_internal_menu(this, _("GPS settings"));
     struct widget *box = gui_internal_box_new(this, gravity_center | orientation_vertical | flags_expand | flags_fill);
     struct widget *row, *button;
     int step;
     struct gps_picker *picker = g_new0(struct gps_picker, 1);
     box->data = picker;
     box->data_free = g_free;
-    box->spy = 10;
+    box->spy = 5;
     gui_internal_widget_append(menu, box);
     if (!navit_get_attr(this->nav, attr_vehicle, &vehicle, NULL)
         || !vehicle_get_attr(vehicle.u.vehicle, attr_source, &source, NULL)
@@ -327,6 +333,7 @@ static void gui_internal_gps_port(struct gui_priv *this) {
         gui_internal_menu_render(this);
         return;
     }
+    pocket_gps_rows(this, box, 1);
     picker->saved = vehicle_saved_gps_port();
     if (picker->saved < 0)
         picker->saved = picker->active;
@@ -353,16 +360,27 @@ static void gui_internal_gps_port(struct gui_priv *this) {
         button->w = button->h = 48;
         gui_internal_widget_append(row, button);
     }
+    row = gui_internal_box_new(this, gravity_center | orientation_horizontal);
+    row->spx = 6;
+    gui_internal_widget_append(box, row);
     button = gui_internal_button_new_with_callback(this, _("Save"), NULL, gravity_center | orientation_horizontal,
                                                    gps_picker_click, picker);
     button->background = this->background2;
     button->on_resize = NULL;
-    button->w = 190;
+    button->w = 108;
     button->h = 44;
-    gui_internal_widget_append(box, button);
+    gui_internal_widget_append(row, button);
+    button = gui_internal_button_new_with_callback(this, _("Details"), NULL, gravity_center | orientation_horizontal,
+                                                   gps_details, NULL);
+    button->background = this->background2;
+    button->on_resize = NULL;
+    button->w = 100;
+    button->h = 44;
+    gui_internal_widget_append(row, button);
     picker->status = gui_internal_box_new(this, gravity_center | orientation_horizontal);
     picker->status->on_resize = NULL;
-    picker->status->w = 220;
+    picker->status->w = 224;
+    picker->status->h = 22;
     gui_internal_widget_append(box, picker->status);
     gps_picker_update(this, picker, 0);
 }
@@ -1335,7 +1353,6 @@ static int gui_internal_cmd_debug(struct gui_priv *this, char *function, struct 
 
 #ifdef HAVE_API_WIN32_CE
 #include "pocket_tracks.h"
-#include "pocket_gps.h"
 #include "pocket_preview.h"
 #include "pocket_maps.h"
 #endif

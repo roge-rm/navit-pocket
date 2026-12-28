@@ -92,7 +92,7 @@ def transform(source: bytes) -> bytes:
                 <img src='gui_search' onclick='town()'><text>Search</text></img>
             </a>""", secondary, flags=re.S)
     vehicle = b"<img src='gui_vehicle' onclick='setting_vehicle()'><text>Vehicle</text></img>"
-    secondary = secondary.replace(vehicle, b"<img src='gui_position' onclick='gps_port()'><text>GPS port</text></img>")
+    secondary = secondary.replace(vehicle, b"<img src='gui_position' onclick='gps_port()'><text>GPS settings</text></img>")
     rules = b"<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>"
     if rules in secondary:
         secondary = secondary.replace(rules, b"<img src='gui_strength_4' onclick='gps_diagnostics()'><text>GPS status</text></img>")

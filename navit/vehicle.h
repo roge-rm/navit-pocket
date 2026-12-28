@@ -48,6 +48,7 @@ struct vehicle;
 
 #ifdef HAVE_API_WIN32_CE
 #include <stdio.h>
+enum pocket_serial_link { POCKET_OPENING, POCKET_RETRYING, POCKET_WAITING, POCKET_RECEIVING };
 enum pocket_track_state { POCKET_IDLE, POCKET_RECORDING, POCKET_PLAYING, POCKET_TRACK_ERROR };
 enum pocket_track_state vehicle_track_state(struct vehicle *v);
 int vehicle_track_start(struct vehicle *v, FILE *file, int play);

@@ -87,6 +87,8 @@ struct vehicle_priv {
     struct event_timeout *ev_fix_timeout;
     volatile int is_running;
     int disconnected;
+    enum pocket_serial_link link;
+    DWORD last_read;
     int fd;
     HANDLE m_hGPSDevice;  // Handle to the device
     HANDLE m_hGPSThread;  // Handle to the thread
@@ -282,18 +284,25 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
         start_gps_service();
     while (priv->is_running) {
         int notify;
-        if (!priv->m_hGPSDevice && !initDevice(priv, source)) {
-            release_device(priv);
-            if (priv->file_type != file_type_device)
-                break;
-            Sleep(1000);
-            continue;
+        if (!priv->m_hGPSDevice) {
+            int opened = initDevice(priv, source);
+            g_mutex_lock(&priv->lock);
+            priv->link = opened ? POCKET_WAITING : POCKET_RETRYING;
+            g_mutex_unlock(&priv->lock);
+            if (!opened) {
+                release_device(priv);
+                if (priv->file_type != file_type_device)
+                    break;
+                Sleep(1000);
+                continue;
+            }
         }
         if (!priv->is_running)
             break;
         if (!ReadFile(priv->m_hGPSDevice, chunk_buffer, sizeof(chunk_buffer), &bytes_read, NULL)) {
             release_device(priv);
             g_mutex_lock(&priv->lock);
+            priv->link = POCKET_RETRYING;
             priv->disconnected = 1;
             priv->read_buffer_pos = 0;
             notify = !priv->has_data;
@@ -310,6 +319,10 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
             continue;
         }
         g_mutex_lock(&priv->lock);
+        if (bytes_read) {
+            priv->link = POCKET_RECEIVING;
+            priv->last_read = GetTickCount();
+        }
         while (priv->is_running && priv->read_buffer_pos + bytes_read > buffer_size) {
             notify = !priv->has_data;
             priv->has_data = 1;
@@ -751,6 +764,7 @@ static void vehicle_wince_enable_watch(struct vehicle_priv *priv) {
     vehicle_wince_disable_watch(priv);
     priv->is_running = 1;
 
+    priv->link = POCKET_OPENING;
     InitializeCriticalSection(&priv->lock);
     priv->m_hGPSThread = CreateThread(NULL, 0, wince_reader_thread, priv, 0, &priv->m_dwGPSThread);
 
@@ -818,6 +832,15 @@ static void vehicle_wince_destroy(struct vehicle_priv *priv) {
  */
 static int vehicle_wince_position_attr_get(struct vehicle_priv *priv, enum attr_type type, struct attr *attr) {
     switch (type) {
+    case attr_position_serial_link:
+        if (priv->file_type != file_type_device || !priv->m_hGPSThread)
+            return 0;
+        g_mutex_lock(&priv->lock);
+        attr->u.num = priv->link;
+        if (priv->link == POCKET_RECEIVING && GetTickCount() - priv->last_read >= 10000)
+            attr->u.num = POCKET_WAITING;
+        g_mutex_unlock(&priv->lock);
+        break;
     case attr_position_fix_type:
         attr->u.num = priv->status;
         break;

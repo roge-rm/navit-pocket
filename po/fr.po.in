@@ -3354,3 +3354,27 @@ msgstr "Langue"
 
 msgid "Could not save language"
 msgstr "Langue non enregistrée"
+
+msgid "GPS settings"
+msgstr "Réglages GPS"
+
+msgid "Opening port"
+msgstr "Ouverture"
+
+msgid "Retrying port"
+msgstr "Nouvel essai"
+
+msgid "No data"
+msgstr "Sans données"
+
+msgid "Receiving data"
+msgstr "Réception"
+
+msgid "Satellites in view"
+msgstr "Satellites visibles"
+
+msgid "Details"
+msgstr "Détails"
+
+msgid "Unavailable"
+msgstr "Indisponible"
