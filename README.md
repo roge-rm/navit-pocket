@@ -84,7 +84,7 @@ Navit opens `COM7` by default. If your built-in receiver uses that port, you’r
 2. In Navit, tap **Menu**, **Settings**, then **GPS port**.
 3. Use the arrows to choose the port and tap **Save**. Quit Navit and reopen it to use the new port. Navit retries the saved port if the connection drops. If the Bluetooth browser opens, choose the receiver.
 
-On the map, **GPS 8** means eight satellites are in use. **GPS !** means there’s no fix. Open **Settings**, then **GPS status** to check the active port and fix. If the receiver reports them, you’ll also see the satellite count and horizontal dilution of precision (HDOP).
+The **GPS !** warning disappears when the receiver gets a fix. Open **Settings**, then **GPS status** to check the active port and fix. If the receiver reports them, you’ll also see the satellite count and horizontal dilution of precision (HDOP).
 
 ## Travel modes
 

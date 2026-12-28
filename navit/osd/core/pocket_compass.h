@@ -12,7 +12,7 @@ struct pocket_compass {
     struct event_timeout *timer;
     struct graphics_gc *accent;
     struct pcoord target;
-    int waypoint, previous, badge, state, satellites;
+    int waypoint, previous, badge, state, fix;
 };
 
 static int pocket_fix(struct vehicle *v) {
@@ -64,15 +64,21 @@ static void pocket_compass_draw(struct osd_priv_common *opc, struct navit *nav, 
     struct pocket_reception gps = pocket_reception_read(v);
     badge = pocket_badge(gps.track);
     if (c->badge) {
-        char reception[16];
+        c->state = gps.track;
+        c->fix = gps.fix;
         if (gps.track == POCKET_RECORDING && !gps.fix)
             badge = "REC !";
+        if (!badge && !gps.fix)
+            badge = "GPS !";
         if (!badge) {
-            if (gps.used)
-                g_snprintf(reception, sizeof(reception), "GPS %d", gps.used);
-            else
-                g_strlcpy(reception, gps.fix ? "GPS" : "GPS !", sizeof(reception));
-            badge = reception;
+            int visible = !graphics_is_disabled(i->gr);
+            graphics_overlay_disable(i->gr, 1);
+            if (visible) {
+                /* Windows Mobile needs a repaint to clear the last warning at rest. */
+                graphics_draw_mode(i->gr, draw_mode_begin);
+                graphics_draw_mode(i->gr, draw_mode_end);
+            }
+            return;
         }
         graphics_overlay_disable(i->gr, 0);
         osd_fill_with_bgcolor(i);
@@ -190,11 +196,9 @@ static void pocket_tick(struct osd_priv_common *opc) {
     if (c->badge) {
         struct pocket_reception gps = pocket_reception_read(navit_get_attr(nav, attr_vehicle, &a, NULL)
                                                                ? a.u.vehicle : NULL);
-        int satellites = gps.fix ? gps.used : -1;
-        if (gps.track == c->state && satellites == c->satellites && !graphics_is_disabled(opc->osd_item.gr))
+        int hidden = gps.fix && !pocket_badge(gps.track);
+        if (gps.track == c->state && gps.fix == c->fix && graphics_is_disabled(opc->osd_item.gr) == hidden)
             return;
-        c->state = gps.track;
-        c->satellites = satellites;
     }
     pocket_compass_draw(opc, nav, NULL);
 }
