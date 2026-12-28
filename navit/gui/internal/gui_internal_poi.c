@@ -270,6 +270,49 @@ static struct poi_param *gui_internal_poi_param_clone(struct poi_param *p) {
     return r;
 };
 
+/* A phone keyboard may omit the apostrophe in a business name. */
+static char *nearby_fold(const char *text, int *non_ascii) {
+    char *name = linguistics_casefold(text);
+    char *src = name, *out = name;
+    int extended = 0;
+    while (*src) {
+        if (*src == '\'') {
+            src++;
+        } else if ((unsigned char)*src == 0xe2 && (!strncmp(src, "’", 3) || !strncmp(src, "‘", 3))) {
+            src += 3;
+        } else {
+            extended |= (unsigned char)*src & 128;
+            *out++ = *src++;
+        }
+    }
+    *out = 0;
+    if (non_ascii)
+        *non_ascii = extended;
+    return name;
+}
+
+static int nearby_matches(const char *text, GList *words) {
+    int extended, i;
+    char *name = nearby_fold(text, &extended);
+    for (i = 0; i <= (extended ? 2 : 0); i++) {
+        char *candidate = i ? linguistics_expand_special(name, i) : name;
+        GList *word;
+        if (!candidate)
+            continue;
+        for (word = words; word; word = word->next)
+            if (!strstr(candidate, word->data))
+                break;
+        if (i)
+            g_free(candidate);
+        if (!word) {
+            g_free(name);
+            return 1;
+        }
+    }
+    g_free(name);
+    return 0;
+}
+
 /**
  * @brief Set POIs filter data in poi_param structure.
  * @param param poi_param structure with unset filter data.
@@ -279,7 +322,11 @@ static struct poi_param *gui_internal_poi_param_clone(struct poi_param *p) {
 void gui_internal_poi_param_set_filter(struct poi_param *param, char *text) {
     char *s1, *s2;
 
-    param->filterstr = removecase(text);
+    param->filterstr = param->nearby ? nearby_fold(text, NULL) : removecase(text);
+    if (param->nearby && !*g_strstrip(param->filterstr)) {
+        g_free(param->filterstr);
+        param->filterstr = removecase(text);
+    }
     s1 = param->filterstr;
     do {
         s2 = g_utf8_strchr(s1, -1, ' ');
@@ -501,7 +548,7 @@ static int gui_internal_cmd_pois_item_selected(struct poi_param *param, struct i
         if (param->nearby) {
             if (!item_attr_get(item, attr_label, &attr))
                 return 0;
-            s = g_strdup(map_convert_string_tmp(item->map, attr.u.str));
+            return nearby_matches(map_convert_string_tmp(item->map, attr.u.str), param->filter);
         } else if (param->AddressFilterType > 0) {
             s = gui_internal_compose_item_address_string(item, param->AddressFilterType == 2 ? 1 : 0);
         } else if (item_attr_get(item, attr_label, &attr)) {
@@ -520,10 +567,7 @@ static int gui_internal_cmd_pois_item_selected(struct poi_param *param, struct i
                 if (!s) {
                     break;
                 }
-                if (!param->nearby)
-                    s = g_utf8_strchr(s, -1, ' ');
-                else
-                    s = long_name_exp;
+                s = g_utf8_strchr(s, -1, ' ');
             }
             g_free(long_name_exp);
             if (!f)

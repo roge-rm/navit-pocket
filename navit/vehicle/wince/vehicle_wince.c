@@ -53,21 +53,8 @@
  * @{
  */
 
-#define SwitchToThread() Sleep(0)
-
 typedef int(WINAPI *PFN_BthSetMode)(DWORD pBthMode);
 typedef int(WINAPI *PFN_BthGetMode)(DWORD *pBthMode);
-
-char *_convert = NULL;
-wchar_t *_wconvert = NULL;
-#define W2A(lpw)                                                                                                       \
-    (((LPCSTR)lpw == NULL) ? NULL                                                                                      \
-                           : (_convert = alloca(wcslen(lpw) + 1), wcstombs(_convert, lpw, wcslen(lpw) + 1), _convert))
-
-#define A2W(lpa)                                                                                                       \
-    (((LPCSTR)lpa == NULL)                                                                                             \
-         ? NULL                                                                                                        \
-         : (_wconvert = alloca(strlen(lpa) * 2 + 1), mbstowcs(_wconvert, lpa, strlen(lpa) * 2 + 1), _wconvert))
 
 static void vehicle_wince_disable_watch(struct vehicle_priv *priv);
 static void vehicle_wince_enable_watch(struct vehicle_priv *priv);
@@ -95,10 +82,11 @@ struct vehicle_priv {
     char *source;
     struct callback_list *cbl;
     struct callback_list *priv_cbl;
+    struct callback *cb_io;
     struct callback *cb_fix_timeout;
     struct event_timeout *ev_fix_timeout;
-    int is_running;
-    int thread_up;
+    volatile int is_running;
+    int disconnected;
     int fd;
     HANDLE m_hGPSDevice;  // Handle to the device
     HANDLE m_hGPSThread;  // Handle to the thread
@@ -175,35 +163,37 @@ static void initBth(struct vehicle_priv *priv) {
     }
 }
 
-static int initDevice(struct vehicle_priv *priv) {
-    COMMTIMEOUTS commTiming;
-    HANDLE hGPS;
-    if (priv->m_hGPSDevice)
+static void release_device(struct vehicle_priv *priv) {
+    if (priv->m_hGPSDevice && priv->m_hGPSDevice != INVALID_HANDLE_VALUE)
         CloseHandle(priv->m_hGPSDevice);
+    priv->m_hGPSDevice = NULL;
+}
 
-    if (priv->file_type == file_type_device) {
-        dbg(lvl_debug, "Init Device");
-        /* GPD0 is the control port for the GPS driver */
-        hGPS = CreateFile(L"GPD0:", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING,
-                          FILE_ATTRIBUTE_NORMAL, 0);
-        if (hGPS != INVALID_HANDLE_VALUE) {
+static void start_gps_service(void) {
+    HANDLE hGPS;
+    /* GPD0 is the control port for the GPS driver */
+    hGPS = CreateFile(L"GPD0:", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING,
+                      FILE_ATTRIBUTE_NORMAL, 0);
+    if (hGPS != INVALID_HANDLE_VALUE) {
 #ifndef IOCTL_SERVICE_REFRESH
 #    define IOCTL_SERVICE_REFRESH 0x4100000C
 #endif
-            DeviceIoControl(hGPS, IOCTL_SERVICE_REFRESH, 0, 0, 0, 0, 0, 0);
+        DeviceIoControl(hGPS, IOCTL_SERVICE_REFRESH, 0, 0, 0, 0, 0, 0);
 #ifndef IOCTL_SERVICE_START
 #    define IOCTL_SERVICE_START 0x41000004
 #endif
-            DeviceIoControl(hGPS, IOCTL_SERVICE_START, 0, 0, 0, 0, 0, 0);
-            CloseHandle(hGPS);
-        }
+        DeviceIoControl(hGPS, IOCTL_SERVICE_START, 0, 0, 0, 0, 0, 0);
+        CloseHandle(hGPS);
+    }
+}
 
-        while (priv->is_running
-               && (priv->m_hGPSDevice = CreateFile(A2W(priv->source), GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, 0))
-                      == INVALID_HANDLE_VALUE) {
-            Sleep(1000);
-            dbg(lvl_debug, "Waiting to connect to %s", priv->source);
-        }
+static int initDevice(struct vehicle_priv *priv, const wchar_t *source) {
+    COMMTIMEOUTS commTiming;
+
+    if (priv->file_type == file_type_device) {
+        priv->m_hGPSDevice = CreateFileW(source, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, 0);
+        if (priv->m_hGPSDevice == INVALID_HANDLE_VALUE)
+            return 0;
         GetCommTimeouts(priv->m_hGPSDevice, &commTiming);
         commTiming.ReadIntervalTimeout = 20;
         commTiming.ReadTotalTimeoutMultiplier = 0;
@@ -216,21 +206,19 @@ static int initDevice(struct vehicle_priv *priv) {
         if (priv->baudrate) {
             DCB portState;
             if (!GetCommState(priv->m_hGPSDevice, &portState)) {
-                MessageBox(NULL, TEXT("GetCommState Error"), TEXT(""), MB_APPLMODAL | MB_OK);
-                priv->thread_up = 0;
+                dbg(lvl_error, "GetCommState failed");
                 return 0;
             }
             portState.BaudRate = priv->baudrate;
             if (!SetCommState(priv->m_hGPSDevice, &portState)) {
-                MessageBox(NULL, TEXT("SetCommState Error"), TEXT(""), MB_APPLMODAL | MB_OK);
-                priv->thread_up = 0;
+                dbg(lvl_error, "SetCommState failed");
                 return 0;
             }
         }
 
     } else {
         dbg(lvl_debug, "Open File");
-        priv->m_hGPSDevice = CreateFileW(A2W(priv->source), GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, 0);
+        priv->m_hGPSDevice = CreateFileW(source, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, 0);
         if (priv->m_hGPSDevice == INVALID_HANDLE_VALUE) {
             dbg(lvl_error, "Could not open %s", priv->source);
             return 0;
@@ -239,77 +227,113 @@ static int initDevice(struct vehicle_priv *priv) {
     return 1;
 }
 
-static int read_win32(struct vehicle_priv *priv, char *buffer, size_t size) {
-    int ret_size;
+static void vehicle_wince_fix_timeout_cb(struct vehicle_priv *priv);
 
+static int read_win32(struct vehicle_priv *priv) {
+    int size, reset, again;
     g_mutex_lock(&priv->lock);
-    ret_size = MIN(size, priv->read_buffer_pos);
-    priv->has_data = 0;
-    memcpy(buffer, priv->read_buffer, ret_size);
-
-    memmove(priv->read_buffer, priv->read_buffer + ret_size, buffer_size - ret_size);
-    priv->read_buffer_pos -= ret_size;
+    reset = priv->disconnected;
+    priv->disconnected = 0;
+    if (reset)
+        priv->buffer_pos = 0;
+    size = MIN(buffer_size - priv->buffer_pos - 1, priv->read_buffer_pos);
+    memcpy(priv->buffer + priv->buffer_pos, priv->read_buffer, size);
+    priv->read_buffer_pos -= size;
+    if (priv->read_buffer_pos)
+        memmove(priv->read_buffer, priv->read_buffer + size, priv->read_buffer_pos);
+    again = priv->has_data = priv->read_buffer_pos != 0;
     g_mutex_unlock(&priv->lock);
-    return ret_size;
+    if (again && !event_try_call_callback(priv->priv_cbl)) {
+        g_mutex_lock(&priv->lock);
+        priv->has_data = 0;
+        g_mutex_unlock(&priv->lock);
+    }
+    if (reset) {
+        /* Never join partial sentences or satellite reports across connections. */
+        g_free(priv->nmea_data_buf);
+        priv->nmea_data_buf = NULL;
+        priv->next_count = priv->current_count = 0;
+        priv->fixtime[0] = 0;
+        if (priv->ev_fix_timeout)
+            event_remove_timeout(priv->ev_fix_timeout);
+        vehicle_wince_fix_timeout_cb(priv);
+    }
+    return size;
+}
+
+static void notify_reader_data(struct vehicle_priv *priv) {
+    while (priv->is_running && !event_try_call_callback(priv->priv_cbl))
+        Sleep(50);
 }
 
 static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
     struct vehicle_priv *priv = lParam;
     char chunk_buffer[3 * 82];
-    BOOL status;
     DWORD bytes_read;
-    int waitcounter;
-
-    dbg(lvl_debug, "GPS Port:[%s]", priv->source);
-    priv->thread_up = 1;
-
-    if (!initDevice(priv)) {
-        return -1;
+    size_t capacity = strlen(priv->source) + 1;
+    wchar_t *source = g_new(wchar_t, capacity);
+    if (mbstowcs(source, priv->source, capacity) == (size_t)-1) {
+        g_free(source);
+        return FALSE;
     }
-    while (priv->is_running) {
-        dbg(lvl_debug, "readfile");
-        waitcounter = 0;
-        status = ReadFile(priv->m_hGPSDevice, chunk_buffer, sizeof(chunk_buffer), &bytes_read, NULL);
 
-        if (!status) {
-            dbg(lvl_error, "Error reading file/device. Try again.");
-            initDevice(priv);
+    if (priv->file_type == file_type_device)
+        start_gps_service();
+    while (priv->is_running) {
+        int notify;
+        if (!priv->m_hGPSDevice && !initDevice(priv, source)) {
+            release_device(priv);
+            if (priv->file_type != file_type_device)
+                break;
+            Sleep(1000);
             continue;
         }
-
-        while (priv->read_buffer_pos + bytes_read > buffer_size) {
-            /* TODO (rikky#1#): should use blocking */
-            if (priv->file_type != file_type_file) {
-                dbg(lvl_debug, "GPS data comes too fast. Have to wait here");
-            }
-
-            Sleep(50);
-            waitcounter++;
-            if (waitcounter % 8 == 0) {
-                dbg(lvl_debug, "Remind them of the data");
-                event_call_callback(priv->priv_cbl);
-            }
-            if (waitcounter % 200 == 0) {
-                dbg(lvl_error, "Will main thread ever be ready for the GPS data? Already %d intervals gone.",
-                    waitcounter);
-            }
-        }
-
-        if (waitcounter > 2)
-            dbg(lvl_debug, "Sent GPS data to the main thread after %d intervals delay.", waitcounter);
-
-        g_mutex_lock(&priv->lock);
-        memcpy(priv->read_buffer + priv->read_buffer_pos, chunk_buffer, bytes_read);
-
-        priv->read_buffer_pos += bytes_read;
-
-        if (!priv->has_data) {
-            event_call_callback(priv->priv_cbl);
+        if (!priv->is_running)
+            break;
+        if (!ReadFile(priv->m_hGPSDevice, chunk_buffer, sizeof(chunk_buffer), &bytes_read, NULL)) {
+            release_device(priv);
+            g_mutex_lock(&priv->lock);
+            priv->disconnected = 1;
+            priv->read_buffer_pos = 0;
+            notify = !priv->has_data;
             priv->has_data = 1;
+            g_mutex_unlock(&priv->lock);
+            if (notify)
+                notify_reader_data(priv);
+            Sleep(1000);
+            continue;
         }
-
+        /* Serial timeouts are normal between fixes. Keep file EOF handling. */
+        if (!bytes_read && priv->file_type == file_type_device) {
+            Sleep(20);
+            continue;
+        }
+        g_mutex_lock(&priv->lock);
+        while (priv->is_running && priv->read_buffer_pos + bytes_read > buffer_size) {
+            notify = !priv->has_data;
+            priv->has_data = 1;
+            g_mutex_unlock(&priv->lock);
+            if (notify)
+                notify_reader_data(priv);
+            Sleep(50);
+            g_mutex_lock(&priv->lock);
+        }
+        if (!priv->is_running) {
+            g_mutex_unlock(&priv->lock);
+            break;
+        }
+        memcpy(priv->read_buffer + priv->read_buffer_pos, chunk_buffer, bytes_read);
+        priv->read_buffer_pos += bytes_read;
+        notify = !priv->has_data;
+        priv->has_data = 1;
         g_mutex_unlock(&priv->lock);
+        if (notify)
+            notify_reader_data(priv);
+        if (!bytes_read)
+            Sleep(50);
     }
+    release_device(priv);
+    g_free(source);
     return TRUE;
 }
 
@@ -319,6 +343,7 @@ static int vehicle_wince_available_ports(void) {
     wchar_t keyname[20];
     wchar_t devicename[100];
     wchar_t devicetype[100];
+    char name[100] = {0}, type[100] = {0};
     int index = 0;
     DWORD regkey_length = sizeof(keyname);
     DWORD regdevtype_length = sizeof(devicetype);
@@ -329,12 +354,16 @@ static int vehicle_wince_available_ports(void) {
             regkey_length = sizeof(keyname);
             if (RegQueryValueEx(hkSubResult, L"Name", NULL, NULL, (LPBYTE)devicename, &regkey_length)
                 == ERROR_SUCCESS) {
+                wcstombs(name, devicename, sizeof(name) - 1);
+                name[sizeof(name) - 1] = 0;
                 regdevtype_length = sizeof(devicetype);
                 if (RegQueryValueEx(hkSubResult, L"Key", NULL, NULL, (LPBYTE)devicetype, &regdevtype_length)
                     == ERROR_SUCCESS) {
-                    dbg(lvl_debug, "Found device '%s' (%s)", W2A(devicename), W2A(devicetype));
+                    wcstombs(type, devicetype, sizeof(type) - 1);
+                    type[sizeof(type) - 1] = 0;
+                    dbg(lvl_debug, "Found device '%s' (%s)", name, type);
                 } else {
-                    dbg(lvl_debug, "Found device '%s'", W2A(devicename));
+                    dbg(lvl_debug, "Found device '%s'", name);
                 }
             }
             RegCloseKey(hkSubResult);
@@ -665,9 +694,11 @@ static void vehicle_wince_io(struct vehicle_priv *priv) {
 
     dbg(lvl_debug, "vehicle_file_io : enter");
 
-    size = read_win32(priv, priv->buffer + priv->buffer_pos, buffer_size - priv->buffer_pos - 1);
+    size = read_win32(priv);
 
     if (size <= 0) {
+        if (priv->file_type == file_type_device)
+            return;
         switch (priv->on_eof) {
         case 0:
             vehicle_wince_close(priv);
@@ -718,23 +749,21 @@ static void vehicle_wince_enable_watch(struct vehicle_priv *priv) {
 
     if (!priv->m_hGPSThread) {
         priv->is_running = 0;
-        // error creating thread
+        DeleteCriticalSection(&priv->lock);
         MessageBox(NULL, TEXT("Can not create GPS reader thread"), TEXT(""), MB_APPLMODAL | MB_OK);
     }
 }
 
 static void vehicle_wince_disable_watch(struct vehicle_priv *priv) {
-    int wait = 5000;
-
-    dbg(lvl_debug, "enter");
-
     priv->is_running = 0;
-    while (wait-- > 0 && priv->thread_up) {
-        SwitchToThread();
-    }
     if (priv->m_hGPSThread) {
-        // Terminate reader, sorry
-        TerminateThread(priv->m_hGPSThread, -1);
+        /* Some Bluetooth drivers block inside CreateFile until the picker closes. */
+        if (WaitForSingleObject(priv->m_hGPSThread, 1500) != WAIT_OBJECT_0)
+            TerminateThread(priv->m_hGPSThread, -1);
+        CloseHandle(priv->m_hGPSThread);
+        priv->m_hGPSThread = NULL;
+        release_device(priv);
+        DeleteCriticalSection(&priv->lock);
     }
 }
 
@@ -746,6 +775,17 @@ static void vehicle_wince_disable_watch(struct vehicle_priv *priv) {
 static void vehicle_wince_destroy(struct vehicle_priv *priv) {
     vehicle_wince_disable_watch(priv);
     vehicle_wince_close(priv);
+    if (priv->ev_fix_timeout)
+        event_remove_timeout(priv->ev_fix_timeout);
+    callback_destroy(priv->cb_fix_timeout);
+    if (priv->has_data) {
+        /* A queued window message still owns the callback list. */
+        callback_list_remove_destroy(priv->priv_cbl, priv->cb_io);
+        callback_list_add(priv->priv_cbl, callback_new_1(callback_cast(callback_list_destroy), priv->priv_cbl));
+    } else
+        callback_list_destroy(priv->priv_cbl);
+    g_free(priv->nmea_data_buf);
+    g_free(priv->nmea_data);
     if (priv->BthSetMode) {
         (void)priv->BthSetMode(0);
         FreeLibrary(priv->hBthDll);
@@ -940,7 +980,8 @@ static struct vehicle_priv *vehicle_wince_new(struct vehicle_methods *meth, stru
     dbg(lvl_debug, "on_eof=%d", ret->on_eof);
     *meth = vehicle_wince_methods;
     ret->priv_cbl = callback_list_new();
-    callback_list_add(ret->priv_cbl, callback_new_1(callback_cast(vehicle_wince_io), ret));
+    ret->cb_io = callback_new_1(callback_cast(vehicle_wince_io), ret);
+    callback_list_add(ret->priv_cbl, ret->cb_io);
     ret->cb_fix_timeout = callback_new_1(callback_cast(vehicle_wince_fix_timeout_cb), ret);
     ret->sat_item.type = type_position_sat;
     ret->sat_item.id_hi = ret->sat_item.id_lo = 0;

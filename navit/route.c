@@ -737,13 +737,12 @@ static void route_path_update_done(struct route *this, int new_graph) {
         if (this->path2)
             this->path2->next = oldpath;
         else
-            route_path_destroy(oldpath, 0);
+            route_path_destroy(oldpath, 1);
     } else {
         this->path2 = route_path_new(this->graph, oldpath, prev_dst, this->current_dst, this->vehicleprofile);
-        if (oldpath && this->path2) {
+        if (oldpath && this->path2)
             this->path2->next = oldpath->next;
-            route_path_destroy(oldpath, 0);
-        }
+        route_path_destroy(oldpath, !this->path2);
     }
     if (this->path2) {
         route_path_totals(this);
@@ -805,9 +804,11 @@ static void route_path_update_flags(struct route *this, enum route_path_flags fl
             dbg(lvl_debug, "busy building graph");
             return;
         }
-        // we can try to update
-        dbg(lvl_debug, "try update");
-        route_path_update_done(this, 0);
+        /* Without a saved path, an incremental update would lose every leg after the first stop. */
+        if (this->path2 || !this->destinations->next) {
+            dbg(lvl_debug, "try update");
+            route_path_update_done(this, 0);
+        }
     } else {
         route_path_destroy(this->path2, 1);
         this->path2 = NULL;
@@ -817,6 +818,8 @@ static void route_path_update_flags(struct route *this, enum route_path_flags fl
         if (!this->route_graph_flood_done_cb)
             this->route_graph_flood_done_cb = callback_new_2(callback_cast(route_path_update_done), this, (long)1);
         dbg(lvl_debug, "route_graph_update");
+        /* A fresh graph must rebuild every remaining leg, starting at the final destination. */
+        this->current_dst = route_get_dst(this);
         route_graph_update(this, this->route_graph_flood_done_cb, !!(flags & route_path_flag_async));
     }
 }
@@ -1295,6 +1298,11 @@ void route_remove_nth_waypoint(struct route *this, int n) {
 }
 
 void route_remove_waypoint(struct route *this) {
+    if (!this->path2 && this->destinations) {
+        /* A stop can be dropped while the graph is still being built. */
+        route_remove_nth_waypoint(this, 0);
+        return;
+    }
     if (this->path2) {
         struct route_path *path = this->path2;
         struct route_info *ri = this->destinations->data;
@@ -1424,6 +1432,7 @@ static struct route_graph_point *route_graph_point_new(struct route_graph *this,
     p = g_slice_new0(struct route_graph_point);
     p->hash_next = this->hash[hashval];
     this->hash[hashval] = p;
+    this->point_count++;
     p->value = INT_MAX;
     p->c = *f;
     return p;
@@ -1469,6 +1478,7 @@ void route_graph_free_points(struct route_graph *this) {
         }
         this->hash[i] = NULL;
     }
+    this->point_count = 0;
 }
 
 /**
@@ -2809,15 +2819,6 @@ void route_recalculate_partial(struct route *this_) {
     route_path_update_done(this_, 0);
 }
 
-static int route_graph_count_points(struct route_graph *this) {
-    int i, count = 0;
-    struct route_graph_point *p;
-    for (i = 0; i < HASH_SIZE; i++)
-        for (p = this->hash[i]; p; p = p->hash_next)
-            count++;
-    return count;
-}
-
 /**
  * @brief Starts an "offroad" path
  *
@@ -3001,7 +3002,7 @@ static struct route_path *route_path_new(struct route_graph *this, struct route_
     ret->path_hash = item_hash_new();
     dstinfo = NULL;
     posinfo = pos;
-    max_segs = route_graph_count_points(this);
+    max_segs = this->point_count;
     while (s && !dstinfo) { /* following start->seg, which indicates the least costly way to reach our destination */
         segs++;
         if (segs > max_segs) {
@@ -3609,6 +3610,7 @@ struct map_rect_priv {
     struct item item;       /**< The current item, i.e. the last item returned by the `map_rect_get_item` method */
     unsigned int last_coord;
     struct route_path *path;
+    struct route_path *head; /**< Keep the first leg in use while reading the later legs. */
     struct route_path_segment *seg, *seg_next;
     struct route_graph_point *point;
     struct route_graph_segment *rseg;
@@ -4021,12 +4023,17 @@ static void rm_rect_destroy(struct map_rect_priv *mr) {
         g_free(mr->coord_sel);
     }
     if (mr->path) {
-        mr->path->in_use--;
-        if (mr->path->update_required && (mr->path->in_use == 1)
-            && (mr->mpriv->route->route_status & ~route_status_destination_set))
-            route_path_update_done(mr->mpriv->route, mr->path->update_required - 1);
-        else if (!mr->path->in_use)
+        struct route *route = mr->mpriv->route;
+        struct route_path *head = route->path2;
+        int reading_head = head == mr->path || (mr->head && head == mr->head);
+
+        if (!--mr->path->in_use)
             g_free(mr->path);
+        if (mr->head && !--mr->head->in_use)
+            g_free(mr->head);
+        if (reading_head && head->update_required && head->in_use == 1
+            && (route->route_status & ~route_status_destination_set))
+            route_path_update_done(route, head->update_required - 1);
     }
 
     g_free(mr);
@@ -4129,15 +4136,15 @@ static struct item *rm_get_item(struct map_rect_priv *mr) {
         mr->item.type = type_street_route;
         mr->seg = mr->seg_next;
         if (!mr->seg && mr->path && mr->path->next) {
-            struct route_path *p = NULL;
-            mr->path->in_use--;
-            if (!mr->path->in_use)
-                p = mr->path;
-            mr->path = mr->path->next;
+            struct route_path *previous = mr->path;
+            mr->path = previous->next;
             mr->path->in_use++;
             mr->seg = mr->path->path;
-            if (p)
-                g_free(p);
+            /* GPS fixes defer updates on the first leg until the reader has finished. */
+            if (!mr->head)
+                mr->head = previous;
+            else if (!--previous->in_use)
+                g_free(previous);
             if (mr->dest) {
                 id = mr->dest;
                 mr->item.type = type_waypoint;

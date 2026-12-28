@@ -240,8 +240,17 @@ void event_remove_idle(struct event_idle *ev) {
  * so calls on those backends have no effect.
  */
 void event_call_callback(struct callback_list *cb) {
-    require_method(call_callback);
+    event_try_call_callback(cb);
+}
+
+/* A worker can retry if the window or its message queue is not ready yet. */
+int event_try_call_callback(struct callback_list *cb) {
+    if (event_methods.try_call_callback)
+        return event_methods.try_call_callback(cb);
+    if (!event_methods.call_callback)
+        return 0;
     event_methods.call_callback(cb);
+    return 1;
 }
 
 /**

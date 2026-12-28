@@ -2,6 +2,7 @@
 #include "debug.h"
 #include "glib_slice.h"
 #include <string.h>
+#include <limits.h>
 #ifdef DEBUG_CACHE
 #    include <stdio.h>
 #endif
@@ -167,9 +168,13 @@ static struct cache_entry *cache_remove_lru(struct cache *cache, struct cache_en
 
 void *cache_entry_new(struct cache *cache, void *id, int size) {
     struct cache_entry *ret;
+    if (size < 0 || size > INT_MAX - cache->entry_size)
+        return NULL;
     size += cache->entry_size;
     cache->misses += size;
     ret = (struct cache_entry *)g_slice_alloc0(size);
+    if (!ret)
+        return NULL;
     ret->size = size;
     ret->usage = 1;
     memcpy(ret->id, id, cache->id_size * sizeof(int));
@@ -192,6 +197,10 @@ static struct cache_entry *cache_trim(struct cache *cache, struct cache_entry *e
         g_hash_table_remove(cache->hash, (gpointer)(entry->id));
 
         new_entry = g_slice_alloc0(cache->entry_size);
+        if (!new_entry) {
+            g_slice_free1(entry->size, entry);
+            return NULL;
+        }
         memcpy(new_entry, entry, cache->entry_size);
         g_slice_free1(entry->size, entry);
         new_entry->size = cache->entry_size;
@@ -204,33 +213,28 @@ static struct cache_entry *cache_trim(struct cache *cache, struct cache_entry *e
     return new_entry;
 }
 
-static struct cache_entry *cache_move(struct cache *cache, struct cache_entry_list *old, struct cache_entry_list *new) {
-    struct cache_entry *entry;
-    entry = cache_remove_lru(NULL, old);
+static int cache_move(struct cache *cache, struct cache_entry_list *old, struct cache_entry_list *new) {
+    struct cache_entry *entry = cache_remove_lru(NULL, old);
     if (!entry)
-        return NULL;
+        return 0;
     entry = cache_trim(cache, entry);
-    cache_insert_mru(NULL, new, entry);
-    return entry;
+    if (entry)
+        cache_insert_mru(NULL, new, entry);
+    return 1;
 }
 
-static int cache_replace(struct cache *cache) {
-    if (cache->t1.size >= MAX(1, cache->t1_target)) {
-        dbg(lvl_debug, "replace 12");
-        if (!cache_move(cache, &cache->t1, &cache->b1))
-            cache_move(cache, &cache->t2, &cache->b2);
-    } else {
-        dbg(lvl_debug, "replace t2");
-        if (!cache_move(cache, &cache->t2, &cache->b2))
-            cache_move(cache, &cache->t1, &cache->b1);
+/* Directory entries and decompressed tiles vary widely in size. Keep live readers pinned. */
+static void cache_make_room(struct cache *cache, int bytes) {
+    while ((long long)cache->t1.size + cache->t2.size + bytes > cache->size) {
+        if (cache->t1.size >= MAX(1, cache->t1_target)) {
+            if (!cache_move(cache, &cache->t1, &cache->b1) && !cache_move(cache, &cache->t2, &cache->b2))
+                break;
+        } else if (!cache_move(cache, &cache->t2, &cache->b2) && !cache_move(cache, &cache->t1, &cache->b1))
+            break;
     }
-#if 0
-    if (! entry) {
-        cache_dump(cache);
-        exit(0);
-    }
-#endif
-    return 1;
+    /* Limit the history of evicted keys independently of the tile data. */
+    while ((long long)cache->b1.size + cache->b2.size > MAX(0, cache->size / 8))
+        cache_remove_lru(cache, cache->b1.size > cache->b2.size ? &cache->b1 : &cache->b2);
 }
 
 void cache_flush(struct cache *cache, void *id) {
@@ -295,7 +299,6 @@ void *cache_lookup(struct cache *cache, void *id) {
         } else {
             dbg(lvl_error, "**ERROR** invalid where");
         }
-        cache_replace(cache);
         cache_remove(cache, entry);
         cache->insert = &cache->t2;
         return NULL;
@@ -306,27 +309,28 @@ void cache_insert(struct cache *cache, void *data) {
     struct cache_entry *entry = (struct cache_entry *)((char *)data - cache->entry_size);
     dbg(lvl_debug, "insert 0x%x 0x%x 0x%x 0x%x 0x%x", entry->id[0], entry->id[1], entry->id[2], entry->id[3],
         entry->id[4]);
-    if (cache->insert == &cache->t1) {
-        if (cache->t1.size + cache->b1.size >= cache->size) {
-            if (cache->t1.size < cache->size) {
-                cache_remove_lru(cache, &cache->b1);
-                cache_replace(cache);
-            } else {
-                cache_remove_lru(cache, &cache->t1);
-            }
-        } else {
-            if (cache->t1.size + cache->t2.size + cache->b1.size + cache->b2.size >= cache->size) {
-                if (cache->t1.size + cache->t2.size + cache->b1.size + cache->b2.size >= 2 * cache->size)
-                    cache_remove_lru(cache, &cache->b2);
-                cache_replace(cache);
-            }
-        }
-    }
     cache_insert_mru(cache, cache->insert, entry);
 }
 
 void *cache_insert_new(struct cache *cache, void *id, int size) {
-    void *data = cache_entry_new(cache, id, size);
+    void *data;
+    if (size < 0 || size > INT_MAX - cache->entry_size)
+        return NULL;
+    cache_make_room(cache, size + cache->entry_size);
+    data = cache_entry_new(cache, id, size);
+    if (!data) {
+        /* Release unused entries without allocating history records, then retry once. */
+        struct cache_entry_list *lists[] = {&cache->b1, &cache->b2, &cache->t1, &cache->t2};
+        unsigned int i;
+        for (i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
+            struct cache_entry *entry;
+            while ((entry = cache_remove_lru(NULL, lists[i])))
+                cache_remove(cache, entry);
+        }
+        data = cache_entry_new(cache, id, size);
+        if (!data)
+            return NULL;
+    }
     cache_insert(cache, data);
     return data;
 }

@@ -101,6 +101,10 @@ struct map_priv {
     struct zip_eoc *eoc;
     struct zip64_eoc *eoc64;
     int zip_members;
+#ifdef WINCE
+    int last_tile;
+    int scattered_reads;
+#endif
     unsigned char *search_data;
     int search_offset;
     int search_size;
@@ -782,12 +786,9 @@ static int zipfile_to_tile(struct map_priv *m, struct zip_cd *cd, struct tile *t
     return t->start != NULL;
 }
 
-static int push_zipfile_tile_do(struct map_rect_priv *mr, struct zip_cd *cd, int zipfile, int offset, int length)
-
-{
+static int push_zipfile_tile_do(struct map_rect_priv *mr, struct zip_cd *cd, int zipfile, int offset, int length) {
     struct tile t;
     struct map_priv *m = mr->m;
-    struct file *f = m->fi;
 
     dbg(lvl_debug, "enter %p %d", mr, zipfile);
 #ifdef DEBUG_SIZE
@@ -805,7 +806,6 @@ static int push_zipfile_tile_do(struct map_rect_priv *mr, struct zip_cd *cd, int
     t.zipfile_num = zipfile;
     if (loaded)
         push_tile(mr, &t, offset, length);
-    file_data_free(f, (unsigned char *)cd);
     return loaded;
 }
 
@@ -813,16 +813,39 @@ static int push_zipfile_tile(struct map_rect_priv *mr, int zipfile, int offset, 
     struct map_priv *m = mr->m;
     struct file *f = m->fi;
     long long cdoffset = m->eoc64 ? m->eoc64->zip64eofst : m->eoc->zipeofst;
-    struct zip_cd *cd = (struct zip_cd *)(file_data_read(f, cdoffset + zipfile * m->cde_size, m->cde_size));
-    dbg(lvl_debug, "read from " LONGLONG_FMT " %d bytes", cdoffset + zipfile * m->cde_size, m->cde_size);
-    if (!cd)
+    int first = zipfile, count = 1, loaded = 0;
+    unsigned char *page;
+    struct zip_cd *cd;
+
+    if (zipfile < 0 || zipfile >= m->zip_members)
         return 1;
-    cd_to_cpu(cd);
-    if (!cd->zipcunc) {
-        file_data_free(f, (unsigned char *)cd);
-        return 1;
+    if (zipfile == m->zip_members - 1)
+        return !m->index_cd->zipcunc || !push_zipfile_tile_do(mr, m->index_cd, zipfile, offset, length);
+#ifdef WINCE
+    /* Nearby tiles share a directory read on slow cards. The final index has a shorter name. */
+    if (f->cache && !f->begin && m->cde_size <= 128) {
+        /* Avoid reading a page for every lookup when jumping around the map. */
+        if (abs(zipfile - m->last_tile) < 16) {
+            if (m->scattered_reads)
+                m->scattered_reads--;
+        } else if (m->scattered_reads < 3)
+            m->scattered_reads++;
+        m->last_tile = zipfile;
+        if (m->scattered_reads < 2) {
+            first -= zipfile % 16;
+            count = MIN(16, m->zip_members - 1 - first);
+        }
     }
-    return !push_zipfile_tile_do(mr, cd, zipfile, offset, length);
+#endif
+    page = file_data_read(f, cdoffset + (long long)first * m->cde_size, count * m->cde_size);
+    if (!page)
+        return 1;
+    cd = (struct zip_cd *)(page + (zipfile - first) * m->cde_size);
+    cd_to_cpu(cd);
+    if (cd->zipcensig == zip_cd_sig && cd->zipcunc && sizeof(*cd) + binfile_cd_extra(cd) <= m->cde_size)
+        loaded = push_zipfile_tile_do(mr, cd, zipfile, offset, length);
+    file_data_free(f, page);
+    return !loaded;
 }
 
 static struct map_rect_priv *map_rect_new_binfile_int(struct map_priv *map, struct map_selection *sel) {
@@ -1323,18 +1346,37 @@ static struct map_search_priv *binmap_search_new(struct map_priv *map, struct it
 
 struct duplicate {
     struct coord c;
-    char str[0];
+    const char *name;
+    const char *qualifier;
 };
 
 static guint duplicate_hash(gconstpointer key) {
     const struct duplicate *d = key;
-    return d->c.x ^ d->c.y ^ g_str_hash(d->str);
+    return d->c.x ^ d->c.y ^ g_str_hash(d->name) ^ g_str_hash(d->qualifier);
 }
 
 static gboolean duplicate_equal(gconstpointer a, gconstpointer b) {
     const struct duplicate *da = a;
     const struct duplicate *db = b;
-    return (da->c.x == db->c.x && da->c.y == db->c.y && g_str_equal(da->str, db->str));
+    return da->c.x == db->c.x && da->c.y == db->c.y && g_str_equal(da->name, db->name)
+           && g_str_equal(da->qualifier, db->qualifier);
+}
+
+static struct duplicate *duplicate_key(struct map_search_priv *msp, struct duplicate key) {
+    struct duplicate *copy;
+    size_t len;
+    if (!msp->search_results)
+        msp->search_results = g_hash_table_new_full(duplicate_hash, duplicate_equal, g_free, NULL);
+    if (g_hash_table_lookup(msp->search_results, &key))
+        return NULL;
+
+    /* Only retained keys need a copy of the strings from the map tile. */
+    len = strlen(key.name) + 1;
+    copy = g_malloc(sizeof(*copy) + len + strlen(key.qualifier) + 1);
+    copy->c = key.c;
+    copy->name = strcpy((char *)(copy + 1), key.name);
+    copy->qualifier = strcpy((char *)(copy + 1) + len, key.qualifier);
+    return copy;
 }
 
 /**
@@ -1350,39 +1392,19 @@ static gboolean duplicate_equal(gconstpointer a, gconstpointer b) {
 static struct duplicate *duplicate_test(struct map_search_priv *msp, struct item *item, enum attr_type attr_type,
                                         enum attr_type attr_type2) {
     struct attr attr;
-    struct attr attr2;
-    int len;
-    char *buffer;
-    struct duplicate *d;
+    struct duplicate key = {{0, 0}, NULL, ""};
 
-    if (!msp->search_results)
-        msp->search_results = g_hash_table_new_full(duplicate_hash, duplicate_equal, g_free, NULL);
     binfile_attr_rewind(item->priv_data);
     if (!item_attr_get(item, attr_type, &attr))
         return NULL;
-    len = sizeof(struct coord) + strlen(attr.u.str) + 1;
+    key.name = attr.u.str;
     binfile_attr_rewind(item->priv_data);
-    if (attr_type2 && item_attr_get(item, attr_type2, &attr2) && attr2.u.str) {
-        len = len + strlen(attr2.u.str);
-    }
-    buffer = g_alloca(sizeof(char) * len);
-    d = (struct duplicate *)buffer;
-    if (!item_coord_get(item, &d->c, 1)) {
-        d->c.x = 0;
-        d->c.y = 0;
-    }
-    strcpy(d->str, attr.u.str);
-    if (attr_type2 && attr2.u.str) {
-        strcat(d->str, attr2.u.str);
-    }
+    if (attr_type2 && item_attr_get(item, attr_type2, &attr) && attr.u.str)
+        key.qualifier = attr.u.str;
+    item_coord_get(item, &key.c, 1);
     binfile_coord_rewind(item->priv_data);
     binfile_attr_rewind(item->priv_data);
-    if (!g_hash_table_lookup(msp->search_results, d)) {
-        struct duplicate *dr = g_malloc(len);
-        memcpy(dr, d, len);
-        return dr;
-    }
-    return NULL;
+    return duplicate_key(msp, key);
 }
 
 /**
@@ -1506,14 +1528,16 @@ static struct item *binmap_search_get_item(struct map_search_priv *map_search) {
                         break;
 
                     if (binfile_attr_get(it->priv_data, attr_label, &at)) {
-                        struct coord c[128];
+                        struct duplicate key = {{0, 0}, at.u.str, ""};
                         struct duplicate *d;
+                        struct attr district;
 
-                        /* Extracting all coords here makes duplicate_new() not consider them (we don't want all
-                         * street segments to be reported as separate streets). */
-                        while (item_coord_get(it, c, 128) > 0)
-                            ;
-                        d = duplicate_test(map_search, it, attr_label, 0);
+                        /* Group street segments by name and district, independent of their geometry. */
+                        if (binfile_attr_get(it->priv_data, attr_district_name, &district))
+                            key.qualifier = district.u.str;
+                        item_coord_rewind(it);
+                        binfile_attr_rewind(it->priv_data);
+                        d = duplicate_key(map_search, key);
                         if (!d)
                             break;
 

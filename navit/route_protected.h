@@ -138,6 +138,7 @@ struct route_graph_segment {
  * each segment.
  */
 struct route_graph {
+    int point_count; /**< Upper bound for cycle detection when following a path. */
     struct route_candidate *candidates;
     struct item_hash *usual_roads; /**< Roads to discourage until the next stop or graph rebuild. */
     int store_segment_scores; /**< Store a match score after each segment's optional data. */

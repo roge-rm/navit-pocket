@@ -25,7 +25,7 @@ def replace_once(source: bytes, original: bytes, replacement: bytes) -> bytes:
 def configure(source: bytes, port: int, language: str) -> bytes:
     source = replace_once(source, b'<config xmlns:xi="http://www.w3.org/2001/XInclude">',
                           f'<config xmlns:xi="http://www.w3.org/2001/XInclude" language="{language}" '
-                          f'cache_size="2097152">'.encode())
+                          f'cache_size="4194304">'.encode())
     source = replace_once(source, b'zoom="256"', b'zoom="128"')
     source = replace_once(source, b'center="11.5666 48.1333"',
                           f'center="{location.LON} {location.LAT}"'.encode())

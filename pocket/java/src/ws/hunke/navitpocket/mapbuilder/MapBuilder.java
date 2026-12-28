@@ -45,6 +45,7 @@ import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.WindowConstants;
 import javax.swing.event.DocumentEvent;
@@ -104,7 +105,7 @@ public final class MapBuilder {
 
         JPanel footer = new JPanel(new BorderLayout(12, 0));
         footer.setBorder(BorderFactory.createEmptyBorder(7, 12, 9, 12));
-        progressBar.setPreferredSize(new Dimension(110, 15));
+        progressBar.setPreferredSize(new Dimension(110, progressBar.getPreferredSize().height));
         progressBar.setVisible(false);
         footer.add(status, BorderLayout.CENTER);
         footer.add(progressBar, BorderLayout.EAST);
@@ -497,19 +498,20 @@ public final class MapBuilder {
         }
         setBusy(true);
         status.setText(label + "…");
-        new SwingWorker<T, String>() {
+        var progress = new DownloadProgress();
+        Timer timer = new Timer(500, event -> progress.display(status, progressBar, System.nanoTime()));
+        timer.start();
+        new SwingWorker<T, Void>() {
             @Override
             protected T doInBackground() throws Exception {
-                return action.run(message -> publish(message));
-            }
-
-            @Override
-            protected void process(List<String> messages) {
-                status.setText(messages.getLast());
+                return action.run(progress);
             }
 
             @Override
             protected void done() {
+                timer.stop();
+                progressBar.setStringPainted(false);
+                progressBar.setValue(0);
                 setBusy(false);
                 try {
                     completed.accept(get());
@@ -542,7 +544,7 @@ public final class MapBuilder {
 
     @FunctionalInterface
     private interface Job<T> {
-        T run(Consumer<String> progress) throws Exception;
+        T run(MapBuild.Progress progress) throws Exception;
     }
 
     @FunctionalInterface

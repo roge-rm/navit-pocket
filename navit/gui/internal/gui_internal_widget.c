@@ -4,6 +4,7 @@
 #include "debug.h"
 #include "graphics.h"
 #include "gui_internal.h"
+#include "pocket_display.h"
 #include "gui_internal_menu.h"
 #include "gui_internal_priv.h"
 #include "navit_nls.h"
@@ -477,7 +478,9 @@ void gui_internal_box_pack(struct gui_priv *this, struct widget *w) {
     if (!cols)
         cols = this->cols;
     if (!cols) {
-        if (this->root.w > this->root.h)
+        if (w->flags & flags_tiles)
+            cols = pocket_tile_columns(this->root.w, this->root.h);
+        else if (this->root.w > this->root.h)
             cols = 3;
         else
             cols = 2;

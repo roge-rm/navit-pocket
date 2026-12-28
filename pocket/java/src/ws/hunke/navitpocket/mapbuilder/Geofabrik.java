@@ -20,7 +20,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 final class Geofabrik {
@@ -117,7 +116,7 @@ final class Geofabrik {
         return new MapBuild.SourceInfo(size, date, match.group(1).toLowerCase(Locale.ROOT), uri);
     }
 
-    Path fetch(MapBuild.SourceInfo info, Consumer<String> progress) throws IOException, InterruptedException {
+    Path fetch(MapBuild.SourceInfo info, MapBuild.Progress progress) throws IOException, InterruptedException {
         URI uri = checked(info.url());
         String name = uri.getPath().substring(uri.getPath().lastIndexOf('/') + 1);
         if (!name.matches("[A-Za-z0-9._-]+\\.osm\\.pbf") || !info.checksum().matches("[0-9a-f]{32}")) {
@@ -144,7 +143,7 @@ final class Geofabrik {
         return target;
     }
 
-    private static void download(MapBuild.SourceInfo info, URI uri, Path pending, Consumer<String> progress)
+    private static void download(MapBuild.SourceInfo info, URI uri, Path pending, MapBuild.Progress progress)
             throws IOException, InterruptedException {
         HttpURLConnection response = open(uri, "GET");
         try {
@@ -158,7 +157,7 @@ final class Geofabrik {
             }
             var digest = FilesSupport.digest("MD5");
             long received = 0;
-            long reported = -1;
+            progress.transfer(0, expected);
             try (InputStream input = response.getInputStream(); var output = Files.newOutputStream(pending)) {
                 byte[] block = new byte[1024 * 1024];
                 for (int count; (count = input.read(block)) != -1; ) {
@@ -169,13 +168,7 @@ final class Geofabrik {
                     }
                     output.write(block, 0, count);
                     digest.update(block, 0, count);
-                    long megabytes = received / (1024 * 1024);
-                    if (megabytes != reported) {
-                        progress.accept(expected > 0
-                                ? "Downloading " + Math.round(100.0 * received / expected) + "%"
-                                : "Downloaded " + megabytes + " MiB");
-                        reported = megabytes;
-                    }
+                    progress.transfer(received, expected);
                 }
             }
             if (!validSize(received, expected)) throw new IOException("The download is incomplete");

@@ -109,6 +109,9 @@ struct navit_vehicle {
     struct coord coord;
     int dir;
     int speed;
+#ifdef HAVE_API_WIN32_CE
+    int previous_speed;
+#endif
     struct coord last; /*< Position of the last update of this vehicle */
     struct vehicle *vehicle;
     struct attr callback;
@@ -820,26 +823,18 @@ static void navit_autozoom(struct navit *this_, struct coord *center, int speed,
         return;
     }
 
-    distance = speed * this_->autozoom_secs;
-
-    transform_get_size(this_->trans, &w, &h);
-    transform_point(this_->trans, transform_get_projection(this_->trans), center, &pc);
     scale = transform_get_scale(this_->trans);
-
-    /* We make sure that the point we want to see is within a certain range
-     * around the vehicle. The radius of this circle is the size of the
-     * screen. This doesn't necessarily mean the point is visible because of
-     * perspective etc. Quite rough, but should be enough. */
-
 #ifdef HAVE_API_WIN32_CE
     if (this_->vehicleprofile && this_->vehicleprofile->name)
-        new_scale = pocket_zoom_scale(this_->vehicleprofile->name, speed, scale);
+        new_scale = pocket_zoom_target(this_->vehicleprofile->name, speed, this_->vehicle->previous_speed, scale);
     else
 #endif
-    if (w > h) {
-        new_scale = (double)distance / h * 16;
-    } else {
-        new_scale = (double)distance / w * 16;
+    {
+        distance = speed * this_->autozoom_secs;
+        transform_get_size(this_->trans, &w, &h);
+        if (w <= 0 || h <= 0)
+            return;
+        new_scale = (double)distance / (w > h ? h : w) * 16;
     }
 
     if (abs((int)new_scale - (int)scale) < 2) {
@@ -849,8 +844,10 @@ static void navit_autozoom(struct navit *this_, struct coord *center, int speed,
         new_scale = this_->autozoom_max;
     if (new_scale < this_->autozoom_min)
         new_scale = this_->autozoom_min;
-    if (new_scale != scale)
+    if (new_scale != scale) {
+        transform_point(this_->trans, transform_get_projection(this_->trans), center, &pc);
         navit_scale(this_, (long)new_scale, &pc, 0);
+    }
 }
 
 /**
@@ -1799,11 +1796,29 @@ char *navit_get_destination_description(struct navit *this_, int n) {
     return route_get_destination_description(this_->route, n);
 }
 
+static void navit_save_remaining_stops(struct navit *this_) {
+    int count = route_get_destination_count(this_->route);
+    struct pcoord *stops;
+    char *file;
+    if (!count)
+        return;
+    stops = g_new(struct pcoord, count);
+    route_get_destinations(this_->route, stops, count);
+    this_->destination = stops[count - 1];
+    file = bookmarks_get_destination_file(TRUE);
+    bookmarks_append_destinations(this_->former_destination, file, stops, count, type_former_itinerary_part, NULL,
+                                  this_->recentdest_count);
+    g_free(file);
+    g_free(stops);
+    callback_list_call_attr_0(this_->attr_cbl, attr_destination);
+}
+
 void navit_remove_nth_waypoint(struct navit *this_, int n) {
     if (!this_->route)
         return;
     if (route_get_destination_count(this_->route) > 1) {
         route_remove_nth_waypoint(this_->route, n);
+        navit_save_remaining_stops(this_);
     } else {
         navit_set_destination(this_, NULL, NULL, 0);
     }
@@ -1814,6 +1829,7 @@ void navit_remove_waypoint(struct navit *this_) {
         return;
     if (route_get_destination_count(this_->route) > 1) {
         route_remove_waypoint(this_->route);
+        navit_save_remaining_stops(this_);
     } else {
         navit_set_destination(this_, NULL, NULL, 0);
     }
@@ -2518,6 +2534,9 @@ static int navit_get_cursor_pnt(struct navit *this_, struct point *p, int keep_o
             *dir = this_->orientation;
     }
 
+#ifdef HAVE_API_WIN32_CE
+    pocket_cursor_bounds(width, height, &p->x, &p->y);
+#endif
     if (padding) {
         p->x += padding->left;
         p->y += padding->top;
@@ -3399,6 +3418,9 @@ static void navit_vehicle_update_position(struct navit *this_, struct navit_vehi
         return;
     }
     nv->dir = *attr_dir.u.numd;
+#ifdef HAVE_API_WIN32_CE
+    nv->previous_speed = nv->speed;
+#endif
     nv->speed = *attr_speed.u.numd;
     transform_from_geo(pro, attr_pos.u.coord_geo, &nv->coord);
     if (nv != this_->vehicle) {

@@ -379,6 +379,8 @@ unsigned char *file_data_read(struct file *file, long long offset, int size) {
         ret = cache_insert_new(file_cache, &id, size);
     } else
         ret = g_malloc(size);
+    if (!ret)
+        return NULL;
     if (!file_read_at(file, offset, ret, size)) {
         file_data_remove(file, ret);
         ret = NULL;
@@ -555,6 +557,11 @@ unsigned char *file_data_read_method(struct file *file, long long offset, int si
     char *buffer = 0;
     uLongf destLen = size_uncomp;
 
+    if (size < 0 || size_uncomp < 0)
+        return NULL;
+    if (method == ZIP_COMPRESSION_STORED && size != size_uncomp)
+        return NULL;
+
     if (file->cache) {
         struct file_cache_id id = {offset, size, file->name_id, 1};
         ret = cache_lookup(file_cache, &id);
@@ -563,15 +570,20 @@ unsigned char *file_data_read_method(struct file *file, long long offset, int si
         ret = cache_insert_new(file_cache, &id, size_uncomp);
     } else
         ret = g_malloc(size_uncomp);
+    if (!ret)
+        return NULL;
+    if (method == ZIP_COMPRESSION_STORED) {
+        if (file_read_at(file, offset, ret, size))
+            return ret;
+        file_data_remove(file, ret);
+        return NULL;
+    }
     buffer = (char *)g_malloc(size);
-    if (!file_read_at(file, offset, buffer, size)) {
+    if (!buffer || !file_read_at(file, offset, buffer, size)) {
         file_data_remove(file, ret);
         ret = NULL;
     } else {
         switch (method) {
-        case ZIP_COMPRESSION_STORED:
-            memcpy(ret, buffer, size);
-            break;
         case ZIP_COMPRESSION_DEFLATE:
             if (uncompress_int(ret, &destLen, (Bytef *)buffer, size) != Z_OK) {
                 dbg(lvl_error, "uncompress failed");

@@ -61,7 +61,6 @@ void gui_internal_search_idle_end(struct gui_priv *this) {
 
 static int gui_internal_search_cmp(gconstpointer _a, gconstpointer _b) {
     struct widget *a = (struct widget *)_a, *b = (struct widget *)_b;
-    char *sa, *sb;
     int r;
     if (!b)
         if ((!a || a->type != widget_table_row || !a->text) && (!b || b->type != widget_table_row || !b->text))
@@ -75,13 +74,7 @@ static int gui_internal_search_cmp(gconstpointer _a, gconstpointer _b) {
         return -1;
     if (r > 0)
         return 1;
-    sa = removecase(a->text);
-    sb = removecase(b->text);
-    r = strcmp(sa, sb);
-    dbg(lvl_debug, "%s %s %d", sa, sb, r);
-    g_free(sa);
-    g_free(sb);
-    return r;
+    return strcmp(a->text, b->text);
 }
 
 static char *postal_str(struct search_list_result *res, int level) {
@@ -142,6 +135,8 @@ static char *town_display_label(struct search_list_result *res, int level, int f
 
     if (!postal)
         postal_sep = postal = "";
+    if (level == 2 && district && *district && strcmp(district, town))
+        return g_strdup_printf("%s, %s%s%s", district, postal, postal_sep, town);
     if (!district || (flags & 1))
         district_begin = district_end = district = "";
     if (!county || !strcmp(county, town))
@@ -400,10 +395,14 @@ static void gui_internal_search_idle(struct gui_priv *this, char *wm_name, struc
     search_text = search_input->text;
 
     resultlist_row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill);
+    /* The row holds the sort key. Its children display the original labels. */
     if (!result_sublabel)
-        resultlist_row->text = g_strdup(result_main_label);
-    else
-        resultlist_row->text = g_strdup_printf("%s %s", item_name, result_sublabel);
+        resultlist_row->text = removecase(result_main_label);
+    else {
+        char *key = g_strdup_printf("%s %s", item_name, result_sublabel);
+        resultlist_row->text = removecase(key);
+        g_free(key);
+    }
     int is_house_number_without_street = !strcmp(wm_name, "House number") && !res->street->name;
     resultlist_row->datai = gui_internal_get_match_quality(item_name, search_text, is_house_number_without_street);
     gui_internal_widget_insert_sorted(search_list, resultlist_row, gui_internal_search_cmp);

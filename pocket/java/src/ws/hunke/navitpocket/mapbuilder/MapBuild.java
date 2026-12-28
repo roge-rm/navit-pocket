@@ -25,6 +25,13 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 
 final class MapBuild {
+    @FunctionalInterface
+    interface Progress extends Consumer<String> {
+        default void transfer(long received, long total) {
+            if (received == 0) accept("Downloading extract");
+        }
+    }
+
     static final long MAX_MAP_BYTES = Integer.MAX_VALUE;
     private static final Set<String> CAR_DETAILS = Set.of("pois");
     private static final Set<String> MINOR_SERVICE_ROADS = Set.of(
@@ -67,7 +74,7 @@ final class MapBuild {
     }
 
     Path buildRegion(Region region, Path output, String profile, Set<String> details, String country,
-                     Consumer<String> progress) throws IOException, InterruptedException {
+                     Progress progress) throws IOException, InterruptedException {
         checkNewOutput(output);
         progress.accept("Checking download");
         SourceInfo info = inspect(region);
@@ -80,7 +87,7 @@ final class MapBuild {
         return convert(pbf, date, null, null, output, profile, details, country, progress);
     }
 
-    Path refresh(Path previous, Path output, Consumer<String> progress) throws IOException, InterruptedException {
+    Path refresh(Path previous, Path output, Progress progress) throws IOException, InterruptedException {
         checkNewOutput(output);
         var saved = Json.read(previous.resolve("manifest.json"));
         var source = Json.object(saved.get("source"));

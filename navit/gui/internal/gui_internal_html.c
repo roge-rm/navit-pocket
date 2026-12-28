@@ -8,6 +8,7 @@
 #include "graphics.h"
 #include "gui.h"
 #include "gui_internal.h"
+#include "pocket_display.h"
 #include "gui_internal_keyboard.h"
 #include "gui_internal_menu.h"
 #include "gui_internal_priv.h"
@@ -171,7 +172,7 @@ static struct widget *html_image(struct gui_priv *this, const char **names, cons
         if (class && !strcasecmp(class, "centry"))
             size = "xs";
         else if (this->html_container && (this->html_container->flags & flags_tiles)
-                 && this->root.h <= 260 && this->root.w <= this->root.h)
+                 && pocket_compact_tiles(this->root.w, this->root.h))
             size = "s";
         else
             size = "l";
@@ -378,7 +379,7 @@ static void gui_internal_set_refresh_callback(struct gui_priv *this, char *cond)
 }
 
 static struct widget *tile_caption(struct gui_priv *this, const char *text) {
-    int cols = this->root.w > this->root.h ? 3 : 2;
+    int cols = pocket_tile_columns(this->root.w, this->root.h);
     int available = this->root.w / cols - 6;
     int flags = gravity_top_center | orientation_vertical;
     struct widget *caption = gui_internal_text_new(this, text, flags);
@@ -391,7 +392,7 @@ static struct widget *tile_caption(struct gui_priv *this, const char *text) {
         gui_internal_widget_destroy(this, caption);
         caption = gui_internal_text_new(this, wrapped, flags);
     }
-    if (caption->w > available || (this->root.h <= 260 && this->root.w <= this->root.h && caption->h > 20)) {
+    if (caption->w > available || (pocket_compact_tiles(this->root.w, this->root.h) && caption->h > 20)) {
         gui_internal_widget_destroy(this, caption);
         caption = gui_internal_text_font_new(this, wrapped ? wrapped : text, 1, flags);
     }
@@ -456,7 +457,7 @@ static void gui_internal_html_text(xml_context *dummy, const char *text, gsize l
             if (this->html_container && (this->html_container->flags & flags_tiles)) {
                 struct widget *caption = tile_caption(this, _(text_stripped));
                 w->flags |= flags_fill;
-                w->spy = 6;
+                w->spy = pocket_compact_tiles(this->root.w, this->root.h) ? 2 : 6;
                 gui_internal_widget_append(w, caption);
             } else {
 #ifdef WINCE

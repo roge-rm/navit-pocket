@@ -1839,8 +1839,8 @@ static void event_win32_remove_idle(struct event_idle *ev) {
     event_win32_remove_timeout((struct event_timeout *)ev);
 }
 
-static void event_win32_call_callback(struct callback_list *cb) {
-    PostMessage(g_hwnd, WM_USER + 2, (WPARAM)cb, (LPARAM)0);
+static int event_win32_call_callback(struct callback_list *cb) {
+    return g_hwnd && PostMessage(g_hwnd, WM_USER + 2, (WPARAM)cb, (LPARAM)0);
 }
 
 static struct event_methods event_win32_methods = {
@@ -1852,7 +1852,7 @@ static struct event_methods event_win32_methods = {
     .remove_timeout = event_win32_remove_timeout,
     .add_idle = event_win32_add_idle,
     .remove_idle = event_win32_remove_idle,
-    .call_callback = event_win32_call_callback,
+    .try_call_callback = event_win32_call_callback,
 };
 
 static struct event_priv *event_win32_new(struct event_methods *meth) {

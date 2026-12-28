@@ -3131,7 +3131,7 @@ static char *show_maneuver(struct navigation *nav, struct navigation_itm *itm, s
     }
 
 #ifdef WINCE
-    if (level != level_connect)
+    if (level != level_connect && !(level == level_now && cmd->itm->told))
 #endif
         street_destination = select_announced_destinations(cmd);
     if (street_destination)
@@ -3234,7 +3234,7 @@ static char *show_maneuver(struct navigation *nav, struct navigation_itm *itm, s
                     cmd->itm->streetname_told = 1; /* remember to be checked when we turn */
                     tellstreetname = 1;            /* Ok, so we tell the name of the street */
                 } else if (level == level_now) {
-                    if (cmd->itm->streetname_told == 0) /* we are right at the intersection */
+                    if (!cmd->itm->streetname_told && !cmd->itm->told)
                         tellstreetname = 1;
                     else
                         cmd->itm->streetname_told = 0; /* reset just in case we come to the same street again */
@@ -3575,10 +3575,10 @@ static char *show_next_maneuvers(struct navigation *nav, struct navigation_itm *
             /* a few meters away is defined by two times the distance of the 'now'-distance. */
             return g_strdup("");
         }
-    } else if ((level == level_soon) && (itm->told == 1)) {
+    } else if ((level == level_soon) && (cmd->itm->told == 1)) {
         /* suppress the 'soon' announcement, if the last announcement already concatenated this, so just quit */
         return g_strdup("");
-    } else if ((level == level_meters) && (itm->told == 1)) {
+    } else if ((level == level_meters) && (cmd->itm->told == 1)) {
         /* suppress the 'in xx meters..' announcement, if the 'soon' announcement is just a few meters away, so just
          * quit */
         if ((distance - cmd->length) < (nav->announce[itm->way.item.type - route_item_first][1]
@@ -3594,7 +3594,8 @@ static char *show_next_maneuvers(struct navigation *nav, struct navigation_itm *
         return ret; /* We only concatenate maneuvers that are close each other, so quit here */
     }
 
-    if (cmd->next && cmd->itm) {
+    /* Keep the final cue for each turn, but join a follow-up only once. */
+    if (cmd->next && !cmd->next->itm->told && *ret) {
         /* determine the level of the command that comes immediately after that. */
         enum announcement_level nextlevel = navigation_get_announce_level(
             nav, cmd->itm->way.item.type, cmd->itm->dest_length - cmd->next->itm->dest_length);
@@ -3608,7 +3609,7 @@ static char *show_next_maneuvers(struct navigation *nav, struct navigation_itm *
         if (nextlevel >= level_now && nextlevel <= level_soon) {
             next = show_maneuver(nav, cmd->itm, cmd->next, type, level_connect);
             if (*next != '\0') { /* is the second announcement not an empty string? */
-                cmd->itm->told = 1;
+                cmd->next->itm->told = 1;
                 buf = ret;
                 ret = g_strdup_printf("%s, %s", g_strchomp(buf), g_strchomp(next)); /* concatenate both announcements */
                 g_free(buf);
@@ -3706,6 +3707,10 @@ static void navigation_update_done(struct navigation *this_, int cancel) {
     this_->idle_ev = NULL;
     this_->idle_cb = NULL;
 
+    if (cancel && !this_->cmd_first) {
+        /* A partial pass has no maneuvers and cannot be reused on the next fix. */
+        navigation_flush(this_);
+    }
     if (!cancel) {
         nav_status.type = attr_nav_status;
         nav_status.u.num = status_routing;

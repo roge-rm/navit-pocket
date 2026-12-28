@@ -46,6 +46,8 @@ On Windows, save card images on an NTFS drive. The Linux package is built on Ubu
 2. Choose a **Map profile**. If you need a **Default country**, use a two-letter code such as `CA` or `NO`.
 3. Pick a **New map folder** and click **Build map**. Keep this folder for [updates](#update-a-map).
 
+During a download, the bottom of the window shows how much has arrived and the transfer speed. If the server gives a file size, you also see the percentage and estimated time left. After three seconds without data, a counter shows how long you’ve been waiting.
+
 | Profile | What goes on the map |
 |---|---|
 | **Car** | Roads, address search and places for **Nearby** |
@@ -76,7 +78,7 @@ Navit opens `COM7` by default. If your built-in receiver uses that port, you’r
 
 1. For a built-in receiver, look up the GPS port for your device. For a Bluetooth receiver, pair it with the handheld and set up an outgoing connection using the Serial Port Profile (SPP). Note the outgoing COM port.
 2. In Navit, tap **Menu**, **Settings**, then **GPS port**.
-3. Use the arrows to choose the port and tap **Save**. Quit Navit and reopen it to use the new port. If the Bluetooth browser opens, choose the receiver.
+3. Use the arrows to choose the port and tap **Save**. Quit Navit and reopen it to use the new port. Navit retries the saved port if the connection drops. If the Bluetooth browser opens, choose the receiver.
 
 On the map, **GPS 8** means eight satellites are in use. **GPS !** means there’s no fix. Open **Settings**, then **GPS status** to check the active port and fix. If the receiver reports them, you’ll also see the satellite count and horizontal dilution of precision (HDOP).
 
@@ -94,9 +96,9 @@ On the walking and cycling maps, dashed brown lines are trails, short red bars a
 
 ### Plan a trip
 
-Tap **Menu**, then **Search**. Choose the country if asked, enter a town and pick a street or house number. Tap **»** to complete the first town or street name in the list. For a business, tap **Nearby**, pick a category and tap **Search by name**.
+Tap **Menu**, then **Search**. Choose the country if asked, enter a town and pick a street or house number. Tap **»** to complete the first town or street name in the list. Street results include the district when the map has it. For a business, tap **Nearby**, pick a category and tap **Search by name**. You can leave out apostrophes.
 
-Tap **Set as destination**. To visit another place on the way, find it and tap **Add stop**. If you already have several stops, choose which one to visit immediately afterwards.
+Tap **Set as destination**. To visit another place on the way, find it and tap **Add stop**. If you already have several stops, choose which one to visit immediately afterwards. Navit saves the remaining stops when you change the route or close the app.
 
 Open **Travel**, then **Route**. **Preview** shows the distance and time. Tap **Other route** to try different roads to the next stop, **Usual route** to switch back or **Show map** to see the trip. A new route calculation can reset the choice. **Directions** lists the turns.
 
@@ -185,7 +187,7 @@ Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`.
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.8.0
+bash pocket/java/package.sh build/java-kit build/java-app v0.9.0
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
