@@ -15,7 +15,7 @@ Navit Pocket is an offline GPS navigator for Windows Mobile and Pocket PC. You c
 
 The standard runtime starts near Calgary Airport. If your map opens outside its coverage, tap **Search**, tap the country flag, choose the country, find a town and tap **View on map**.
 
-The December 2026 maps include the app. You can use the whole `navit` folder from those ZIPs or copy just `navit/maps` into another installation. For other regions, use [Map Builder](https://github.com/roge-rm/navit-pocket/releases/latest) to [make a map](#make-a-map).
+The original 2026.12 maps include the app. Starting with 2026.12.1, map downloads contain the map, licence and manifest. With the original ZIPs you can use the whole `navit` folder or copy just `navit/maps` into another installation. For other regions, use [Map Builder](https://github.com/roge-rm/navit-pocket/releases/latest) to [make a map](#make-a-map).
 
 ## Supported devices
 
@@ -165,6 +165,14 @@ To update that folder, choose **Export update card**. Copy the exported files to
 | Daytime guidance | The same drive in landscape |
 |:---:|:---:|
 | <img src="docs/navit-pocket-day.png" alt="Route leaving Calgary Airport in portrait" width="200"> | <img src="docs/navit-pocket-landscape.png" alt="Keep right in 1.2 km with 13 km remaining" width="200"> |
+
+| Driving to Edmonton | Route options | Map selection |
+|:---:|:---:|:---:|
+| <img src="docs/navit-pocket-drive.png" alt="GPS reception and the next turn leaving Calgary Airport" width="160"> | <img src="docs/navit-pocket-route-menu.png" alt="Route preview, directions and stops" width="160"> | <img src="docs/navit-pocket-maps.png" alt="Main map and a second map of Luxembourg" width="160"> |
+
+### Windows Mobile 6 · 480 × 640
+
+<img src="docs/navit-pocket-fr-search.png" alt="Completing Calgary in the French town search" width="200">
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
