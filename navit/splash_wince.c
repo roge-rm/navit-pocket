@@ -3,6 +3,15 @@
 #include "gui/win32/resources/resource.h"
 
 static HWND splash;
+static LONG waiting_for_frame;
+
+void wince_first_frame(void) {
+    InterlockedExchange(&waiting_for_frame, 0);
+}
+
+int wince_waiting_for_frame(void) {
+    return InterlockedCompareExchange(&waiting_for_frame, 0, 0);
+}
 
 /* Keep at least 240 logical pixels on the short side in either orientation. */
 int wince_screen_scale(void) {
@@ -74,6 +83,7 @@ void splash_wince_show(void) {
     static const WCHAR name[] = L"NavitPocketSplash";
     WNDCLASSW wc = {0};
 
+    waiting_for_frame = 1;
     wc.lpfnWndProc = splash_proc;
     wc.hInstance = GetModuleHandle(NULL);
     wc.lpszClassName = name;

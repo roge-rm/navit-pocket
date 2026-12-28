@@ -469,6 +469,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
             }
 #endif
             EndPaint(hwnd, &ps);
+#ifdef HAVE_API_WIN32_CE
+            if (gra_priv->mode == draw_mode_end)
+                wince_first_frame();
+#endif
             profile(0, "WM_PAINT\n");
         }
         break;
@@ -507,6 +511,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
         break;
 #ifdef HAVE_API_WIN32_CE
     case WM_SETFOCUS:
+        /* Refresh the map or GPS status when the system picker gives focus back. */
+        InvalidateRect(hwnd, NULL, FALSE);
         if (fullscr) {
             HWND hwndSip = FindWindow(L"MS_SIPBUTTON", NULL);
             // deactivate the SIP button

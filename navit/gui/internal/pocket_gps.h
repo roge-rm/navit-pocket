@@ -88,7 +88,7 @@ static void pocket_gps_rows(struct gui_priv *gui, struct widget *menu, int compa
     d->gui = gui;
     d->page = g_list_last(gui->root.children)->data;
     d->rows = gui_internal_box_new(gui, gravity_center | orientation_vertical | flags);
-    d->rows->spy = compact ? 2 : 5;
+    d->rows->spy = compact ? 2 : 3;
     if (compact) {
         d->rows->on_resize = NULL;
         d->rows->w = 228;
@@ -102,8 +102,27 @@ static void pocket_gps_rows(struct gui_priv *gui, struct widget *menu, int compa
     d->timer = event_add_timeout(1000, 1, d->tick);
 }
 
+static void pocket_gps_reconnect(struct gui_priv *gui, struct widget *button, void *data) {
+    struct attr a, request = {.type = attr_serial_reconnect, .u.num = 1};
+    if (navit_get_attr(gui->nav, attr_vehicle, &a, NULL))
+        vehicle_set_attr(a.u.vehicle, &request);
+}
+
 static void pocket_gps_diagnostics(struct gui_priv *gui) {
     struct widget *menu = gui_internal_menu(gui, _("GPS status"));
-    pocket_gps_rows(gui, menu, 0);
+    struct attr a, link;
+    struct widget *box = gui_internal_box_new(gui, gravity_center | orientation_vertical | flags_expand | flags_fill);
+    gui_internal_widget_append(menu, box);
+    pocket_gps_rows(gui, box, 0);
+    if (navit_get_attr(gui->nav, attr_vehicle, &a, NULL)
+        && vehicle_get_attr(a.u.vehicle, attr_position_serial_link, &link, NULL)) {
+        struct widget *button = gui_internal_button_new_with_callback(
+            gui, _("Reconnect"), NULL, gravity_center | orientation_horizontal, pocket_gps_reconnect, NULL);
+        button->background = gui->background2;
+        button->on_resize = NULL;
+        button->w = 180;
+        button->h = 44;
+        gui_internal_widget_append(box, button);
+    }
     gui_internal_menu_render(gui);
 }

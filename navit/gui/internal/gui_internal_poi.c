@@ -195,7 +195,7 @@ static struct graphics_image *gui_internal_poi_icon(struct gui_priv *this, struc
     navit_get_attr(this->nav, attr_layout, &layout, NULL);
     layer = layout.u.layout->layers;
     while (layer) {
-        GList *itemgra = ((struct layer *)layer->data)->itemgras;
+        GList *itemgra = layer_itemgras(layer->data);
         while (itemgra) {
             GList *types = ((struct itemgra *)itemgra->data)->type;
             while (types) {

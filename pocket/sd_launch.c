@@ -1,4 +1,4 @@
-/* Start Navit from the device's temporary storage while keeping its data on SD. */
+/* Start Navit from the device's temporary storage while keeping its data in the install folder. */
 #include <windows.h>
 #include <wchar.h>
 
@@ -14,10 +14,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR arguments, int
 
     len = GetModuleFileNameW(NULL, root, MAX_PATH);
     if (!len || len >= MAX_PATH || !(end = wcsrchr(root, L'\\')))
-        return launch_error(L"Could not find the Navit folder on the card.");
+        return launch_error(L"Could not find the Navit folder.");
     *end = 0;
     if (wcslen(root) + wcslen(L"\\navit-core.exe") >= MAX_PATH)
-        return launch_error(L"The Navit path on the card is too long.");
+        return launch_error(L"The Navit path is too long.");
     wsprintfW(source, L"%s\\navit-core.exe", root);
 
     len = GetTempPathW(MAX_PATH, target);
@@ -27,7 +27,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR arguments, int
         target[len++] = L'\\';
     wsprintfW(target + len, L"NavitPocket-%08lx-%08lx.exe", GetCurrentProcessId(), GetTickCount());
     if (!CopyFileW(source, target, TRUE))
-        return launch_error(L"Could not copy Navit to temporary storage. Check the card and free space.");
+        return launch_error(L"Could not copy Navit to temporary storage. Check navit-core.exe and free space.");
 
     wsprintfW(command, L"--sd-root \"%s\"", root);
     if (!CreateProcessW(target, command, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &process)) {

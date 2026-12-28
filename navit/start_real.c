@@ -254,8 +254,10 @@ int main_real(int argc, char *const *argv) {
     {
         struct graphics *graphics = navit_get_graphics(navit.u.navit);
         struct attr type;
-        if (!graphics || !graphics_get_attr(graphics, attr_type, &type, NULL) || strcmp(type.u.str, "win32"))
+        if (!graphics || !graphics_get_attr(graphics, attr_type, &type, NULL) || strcmp(type.u.str, "win32")) {
             splash_wince_close();
+            wince_first_frame();
+        }
     }
 #endif
     event_main_loop_run();

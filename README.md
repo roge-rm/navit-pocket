@@ -4,18 +4,14 @@ Navit Pocket is an offline GPS navigator for Windows Mobile and Pocket PC. You c
 
 <img src="docs/navit-pocket-route.png" alt="Night driving near Calgary Airport on a VGA screen, keeping right in 1.5 km" width="200">
 
-[Quick start](#quick-start) · [Supported devices](#supported-devices) · [Make a map](#make-a-map) · [Install Navit](#install-navit) · [Set up GPS](#set-up-gps) · [Travel modes](#travel-modes) · [GPX tracks](#gpx-tracks) · [Several regions](#keep-several-regions-on-one-card) · [Update a map](#update-a-map) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+[Quick start](#quick-start) · [Supported devices](#supported-devices) · [Install Navit](#install-navit) · [Update Navit](#update-navit) · [Make a map](#make-a-map) · [Set up GPS](#set-up-gps) · [Travel modes](#travel-modes) · [GPX tracks](#gpx-tracks) · [Several regions](#keep-several-regions-on-one-card) · [Update a map](#update-a-map) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 ## Quick start
 
-1. Download the ZIP ending in `-runtime.zip` for your version from [Navit Pocket releases](https://github.com/roge-rm/navit-pocket/releases/latest) and a region from [Navit Pocket Maps](https://github.com/roge-rm/navit-pocket-maps/releases/latest). If you already have the app, [update just the map](https://github.com/roge-rm/navit-pocket-maps#install-or-update-a-map).
-2. Extract the runtime ZIP and rename the `runtime` folder to `navit`. For SD use, rename `navit.exe` to `navit-core.exe`, then `navit-sd.exe` to `navit.exe`. For internal storage leave the file names alone.
-3. Extract the map ZIP. Copy its `maps` folder into `navit` so the map is at `navit/maps/map.bin`. Copy the whole `navit` folder to the card or device.
-4. Open `navit/navit.exe` in File Explorer and [set up GPS](#set-up-gps). Tap **Menu**, then **Travel** to choose a mode. Use **Search** to [plan a trip](#plan-a-trip).
-
-The standard runtime starts near Calgary Airport. If your map opens outside its coverage, tap **Search**, tap the country flag, choose the country, find a town and tap **View on map**.
-
-The original 2026.12 maps include the app. Starting with 2026.12.1, map downloads contain the map, licence and manifest. With the original ZIPs you can use the whole `navit` folder or copy just `navit/maps` into another installation. For other regions, use [Map Builder](https://github.com/roge-rm/navit-pocket/releases/latest) to [make a map](#make-a-map).
+1. Download [Map Builder for Windows or Linux](https://github.com/roge-rm/navit-pocket/releases/latest). Extract it and [open Map Builder](#open-map-builder).
+2. Under **Install or update**, choose a region. The list shows the map date, download size and space needed on the handheld.
+3. Choose your card or a folder on your computer and click **Install**. If you chose a folder, drag the new `navit` folder to the card or internal storage.
+4. On the handheld, open `navit/navit.exe` and [set up GPS](#set-up-gps). Tap **Menu** → **Quit** to exit.
 
 ## Supported devices
 
@@ -40,9 +36,27 @@ The desktop packages include Java, the map converter, Navit for Windows Mobile a
 
 On Windows, save card images on an NTFS drive. The Linux package is built on Ubuntu 24.04 and tested on Debian 13.
 
+## Install Navit
+
+[Quick start](#quick-start) installs the app and a ready-made map together. Leave about 2 MiB free on the handheld for temporary files. The map opens in the region you chose.
+
+If you prefer to copy the files yourself, extract the [app ZIP ending in `-runtime.zip`](https://github.com/roge-rm/navit-pocket/releases/latest) and a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest). Drag `maps` into `navit`, then drag `navit` onto your card or device. Open `navit.exe` in either location. This copy starts near Calgary Airport. To move to your region, tap **Search**, choose the country, find a town and tap **View on map**.
+
+## Update Navit
+
+1. Quit Navit and open the latest Map Builder.
+2. Under **Install or update**, select your card in **Cards**. If you just inserted it, click **Rescan**. You can also choose **Update Navit** and browse to the existing `navit` folder.
+3. Choose **Update Navit** and confirm the update.
+
+This installs the version bundled with Map Builder and keeps your maps, bookmarks, History, tracks and settings. It replaces `navit.xml`. Keep custom settings in `navit.xml.local`.
+
+If the computer can’t open your device’s storage, copy the whole `navit` folder to your computer, update that copy and copy it back. Keep a backup until you’ve opened the updated app. This also works for map changes.
+
 ## Make a map
 
-1. Under **Build map**, search for a **Geofabrik region**. Select it and click **Check download** for the date and download size. If you already have an OpenStreetMap extract, choose **Local PBF file** and enter its source date.
+For other regions or newer data, build a map from OpenStreetMap.
+
+1. Under **Advanced** → **Build map**, search for a **Geofabrik region**. Select it and click **Check download** for the date and download size. If you already have an OpenStreetMap extract, choose **Local PBF file** and enter its source date.
 2. Choose a **Map profile**. If you need a **Default country**, use a two-letter code such as `CA` or `NO`.
 3. Pick a **New map folder** and click **Build map**. Keep this folder for [updates](#update-a-map).
 
@@ -57,9 +71,9 @@ During a download, the bottom of the window shows how much has arrived and the t
 | **All-purpose** | All the details above for switching between travel modes |
 | **Custom** | Choose each of those details separately and whether to keep points of interest |
 
-## Install Navit
+### Export a custom map
 
-In **Export install**, select the map folder and choose where Navit will run.
+If you made your map with Map Builder, open **Advanced** → **Custom install**, select the map folder and choose where Navit will run.
 
 | Install mode | What to do on the handheld |
 |---|---|
@@ -84,7 +98,7 @@ Navit opens `COM7` by default. If your built-in receiver uses that port, you’r
 2. In Navit, tap **Menu**, **Settings**, then **GPS settings**.
 3. Use the arrows to choose the port and tap **Save**. Quit Navit and reopen it to use the new port. Navit retries the saved port if the connection drops. If the Bluetooth browser opens, choose the receiver.
 
-The **GPS !** warning disappears when the receiver gets a fix. **GPS settings** shows the active port and whether it’s receiving data. Tap **Details** or open **Settings** → **GPS status** for the fix, satellite counts, horizontal dilution of precision (HDOP), coordinates and UTC time when available.
+The **GPS !** warning disappears when the receiver gets a fix. **GPS settings** shows the active port and whether it’s receiving data. Tap **Details** or open **Settings** → **GPS status** for the fix, satellite counts, horizontal dilution of precision (HDOP), coordinates and UTC time when available. Tap **Reconnect** to reopen the active port. If the Bluetooth browser stays on screen after you select the receiver on Pocket PC 2003, tap **«** in the top bar.
 
 ## Travel modes
 
@@ -120,7 +134,7 @@ Under **Settings**, **Display**, **Day/night**, choose **Automatic** to use sunr
 
 Choose **Direct waypoint** on a place or bookmark to point straight to it, even off the road network. For a point on the map, tap the point and choose **Direct waypoint**. The compass uses GPS course while moving and faces north when stopped. **Map** keeps the waypoint, **Clear** removes it. A direct waypoint takes priority over a route on the compass and leaves the road route in place.
 
-To quit, tap **Menu**, **Settings**, **Tools**, then **Quit**. Do this before removing a card Navit is running from or changing the map.
+To quit, tap **Menu** → **Quit** in the top right. Do this before removing a card Navit is running from or changing the map.
 
 ## GPX tracks
 
@@ -130,9 +144,9 @@ To play a recording, select its name in **Tracks**. You can also copy a GPX file
 
 ## Keep several regions on one card
 
-1. Keep your main map in `navit/maps`. Create a `regions` folder alongside `maps`.
-2. Copy the second download’s entire `maps` folder into `regions` and rename the copy, for example `navit/regions/Oregon/map.bin`. Use up to 48 English letters, digits, spaces, underscores or hyphens for the folder name.
-3. Tap **Settings**, **Maps**, select a region and restart Navit. Pick **Main map** to switch back. Change the search country if needed.
+Quit Navit. In Map Builder, choose **Install or update** → **Add or update a region**. Select a region and your existing `navit` folder, then click **Add or update a region**.
+
+On the handheld, tap **Settings**, **Maps**, select the region and restart Navit. Pick **Main map** to switch back.
 
 The map keeps the last position. If it opens outside the new region, use **Search** to find a town there and tap **View on map**.
 
@@ -140,15 +154,21 @@ Only one map is open at a time. For a route across a border, build one map cover
 
 ## Update a map
 
-Quit Navit before updating. For an extra region, replace only its folder under `navit/regions`. The following methods update the main map and keep bookmarks, History and settings. Leave room for the previous map while the files are switched.
+Choose your card or `navit` folder to see **Installed maps**. Map Builder compares the dates in the map manifests with the ready-made downloads. A missing date or region ID shows as **Unknown**.
 
-In **Map updates**, choose **Refresh saved map** and select the map folder you kept. Map Builder reads the region, profile and detail options from `manifest.json`. For a local extract, use **Build map** with the new PBF file.
+Quit Navit. In Map Builder, choose **Install or update** → **Replace main map**. Choose the region, check its date, select your `navit` folder and click **Replace main map**. Leave room for the previous map while the files are switched.
 
-### Run from SD
+For an extra region, use [**Add or update a region**](#keep-several-regions-on-one-card) again.
+
+### Update a custom map
+
+In **Advanced** → **Custom map updates**, choose **Refresh saved map** and select the map folder you kept. Map Builder reads the region, profile and detail options from `manifest.json`. For a local extract, use **Build map** with the new PBF file.
+
+#### Run from SD
 
 Put the card in your computer. Choose **Update Run from SD**, then select the new map folder and the existing `navit` folder on the card. Use one Map Builder window at a time for that card.
 
-### Internal storage
+#### Internal storage
 
 The updater on the handheld only works with `\iPAQ File Store\navit`. If your device uses a different path, use **Run from SD** for updates through Map Builder.
 
@@ -186,12 +206,12 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 ### Java Map Builder
 
-Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`. Add a `tools` folder containing the native `maptool`, `mformat` and `mcopy` for your computer, with any libraries they need. Use the `.exe` tools on Windows. The kit already has `runtime/` and `navit-update.exe`.
+Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`. Add a `tools` folder containing the native `maptool`, `mformat` and `mcopy` for your computer, with any libraries they need. Use the `.exe` tools on Windows. Keep `navit-update.exe` beside the extracted `navit` folder. The packaging script converts this folder to Map Builder’s runtime layout.
 
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.10.0
+bash pocket/java/package.sh build/java-kit build/java-app v0.11.0
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
@@ -207,6 +227,12 @@ python3 pocket/stage_runtime.py build/ce build/pocket-runtime
 ```
 
 In the Python Map Builder, choose `build/pocket-runtime` as **Pocket runtime** when exporting an install. The updater is at `build/ce/navit-update.exe`. Pass `--language fr` to `stage_runtime.py` to start in French or `--gps-port` followed by a port number for a different GPS COM port.
+
+To make the download for both SD and internal storage, run this after staging the runtime.
+
+```sh
+python3 pocket/package_runtime.py build/pocket-runtime build/ce/navit-update.exe build/navit-pocket-0.11.0-runtime.zip
+```
 
 ### Python Map Builder
 

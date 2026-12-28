@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
 import java.util.zip.ZipFile;
@@ -38,6 +39,8 @@ final class InstallExport {
     private static final int PARTITION_START = 128;
     private static final String MAP = "map.bin";
     private static final String MANIFEST = "manifest.json";
+    private static final String LICENCE = "LICENCE.txt";
+    private static final Pattern CENTRE = Pattern.compile("center=\"(-?[0-9.]+ -?[0-9.]+)\"");
     private static final String UPDATER = "navit-update.exe";
 
     private final Path kit;
@@ -133,11 +136,191 @@ final class InstallExport {
         }
     }
 
-    Path updateSd(Path mapFolder, Path install) throws IOException {
-        install = install.toRealPath();
-        if (!Files.isRegularFile(install.resolve("navit.exe"))) {
+    Path quickInstall(Path parent, Path mapFolder, double longitude, double latitude) throws IOException {
+        if (!Double.isFinite(longitude) || !Double.isFinite(latitude)
+                || Math.abs(longitude) > 180 || Math.abs(latitude) > 90) {
+            throw new IOException("Invalid starting position");
+        }
+        Path runtime = kit.resolve("runtime").toRealPath();
+        parent = localFolder(parent);
+        if (parent.startsWith(runtime)) {
+            throw new IOException("Keep the installation outside Map Builder");
+        }
+        Path output = newOutput(parent.resolve("navit"));
+        Path work = Files.createTempDirectory(parent, ".navit-install-");
+        try {
+            Path stage = Files.createDirectory(work.resolve("navit"));
+            copyRuntime(runtime, stage, true);
+            setCentre(stage.resolve("navit.xml"), String.format(Locale.ROOT, "%.7f %.7f", longitude, latitude));
+            verifyConfiguration(stage.resolve("navit.xml"), false);
+            copyMap(mapFolder, Files.createDirectory(stage.resolve("maps")));
+            return Files.move(stage, output);
+        } finally {
+            FilesSupport.deleteTree(work);
+        }
+    }
+
+    private static void setCentre(Path xml, String centre) throws IOException {
+        String text = Files.readString(xml);
+        var position = CENTRE.matcher(text);
+        if (!position.find()) {
+            throw new IOException("Missing starting position in the bundled configuration");
+        }
+        Files.writeString(xml, position.replaceFirst("center=\"" + centre + "\""));
+    }
+
+    Path addRegion(Path install, Path mapFolder, String name) throws IOException {
+        if (!name.matches("[A-Za-z0-9 _-]{1,48}") || !name.equals(name.trim())
+                || name.matches("(?i)CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]")) {
+            throw new IOException("Choose a region name with up to 48 letters, numbers, spaces, _ or -");
+        }
+        Path regions = installation(install).resolve("regions");
+        if (Files.notExists(regions, LinkOption.NOFOLLOW_LINKS)) {
+            Files.createDirectory(regions);
+        }
+        regions = localFolder(regions);
+        try (var entries = Files.list(regions)) {
+            if (entries.anyMatch(entry -> !entry.getFileName().toString().equals(name)
+                    && entry.getFileName().toString().equalsIgnoreCase(name))) {
+                throw new IOException("A folder named " + name + " already exists in regions");
+            }
+        }
+        Path destination = regions.resolve(name);
+        if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
+            destination = localFolder(destination);
+            Path current = destination.resolve(MANIFEST);
+            if (!Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS)
+                    || !(Json.object(Json.read(current).get("source")).get("region_id") instanceof String id)
+                    || id.isBlank() || !id.equals(Json.object(Json.read(mapFolder.resolve(MANIFEST)).get("source")).get("region_id"))) {
+                throw new IOException("A different map already uses " + name);
+            }
+            replaceMap(mapFolder, destination, destination.resolve(MAP));
+            return destination;
+        }
+        Path work = Files.createTempDirectory(regions, ".navit-region-");
+        try {
+            Path stage = Files.createDirectory(work.resolve("maps"));
+            copyMap(mapFolder, stage);
+            return Files.move(stage, regions.resolve(name));
+        } finally {
+            FilesSupport.deleteTree(work);
+        }
+    }
+
+    private static Path localFolder(Path folder) throws IOException {
+        if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Choose a local folder without shortcuts");
+        }
+        return folder.toRealPath();
+    }
+
+    private static Path installation(Path folder) throws IOException {
+        Path install = localFolder(folder);
+        if (!Files.isRegularFile(install.resolve("navit.exe"), LinkOption.NOFOLLOW_LINKS)
+                || !Files.isDirectory(install.resolve("maps"), LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Choose the existing navit installation folder");
         }
+        return install;
+    }
+
+    Path updateApp(Path install) throws IOException {
+        install = installation(install);
+        Path runtime = kit.resolve("runtime").toRealPath();
+        if (install.startsWith(runtime) || runtime.startsWith(install)) {
+            throw new IOException("Keep the installation outside Map Builder");
+        }
+        try (FileChannel channel = FileChannel.open(install.resolve("maps/.navit-update.lock"),
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+             FileLock lock = updateLock(channel)) {
+            Path xml = install.resolve("navit.xml");
+            if (!Files.isRegularFile(xml, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("The installation has no local navit.xml");
+            }
+            verifyConfiguration(xml, false);
+            Path stage = Files.createTempDirectory(install, ".navit-app-");
+            try {
+                copyRuntime(runtime, stage, true);
+                var centre = CENTRE.matcher(Files.readString(xml));
+                if (centre.find()) {
+                    setCentre(stage.resolve("navit.xml"), centre.group(1));
+                }
+                verifyConfiguration(stage.resolve("navit.xml"), false);
+                replaceRuntime(stage, install);
+            } finally {
+                FilesSupport.deleteTree(stage);
+            }
+        }
+        return install;
+    }
+
+    private static void replaceRuntime(Path stage, Path install) throws IOException {
+        // Walk parents before children so a link in the installation cannot redirect a write.
+        List<Path> changes = new ArrayList<>();
+        try (var paths = Files.walk(stage)) {
+            for (Path source : paths.skip(1).toList()) {
+                Path relative = stage.relativize(source);
+                Path target = install.resolve(relative);
+                if (Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) {
+                    changes.add(relative);
+                } else if (Files.isDirectory(source)) {
+                    localFolder(target);
+                } else if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("Unexpected installation entry " + relative);
+                } else if (Files.mismatch(source, target) != -1) {
+                    changes.add(relative);
+                }
+            }
+        }
+        Path backup = Files.createDirectory(install.resolve(".navit-app-backup"));
+        List<Path> applied = new ArrayList<>();
+        Set<Path> saved = new HashSet<>();
+        try {
+            for (Path relative : changes) {
+                Path source = stage.resolve(relative);
+                Path target = install.resolve(relative);
+                if (Files.isDirectory(source)) {
+                    Files.createDirectory(target);
+                    applied.add(relative);
+                } else {
+                    if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                        Files.createDirectories(backup.resolve(relative).getParent());
+                        Files.move(target, backup.resolve(relative));
+                        saved.add(relative);
+                        applied.add(relative);
+                        Files.move(source, target);
+                    } else {
+                        Files.move(source, target);
+                        applied.add(relative);
+                    }
+                }
+            }
+            syncDirectory(install);
+        } catch (IOException failure) {
+            for (int i = applied.size() - 1; i >= 0; i--) {
+                Path relative = applied.get(i);
+                Path original = backup.resolve(relative);
+                Path target = install.resolve(relative);
+                try {
+                    if (saved.contains(relative)) {
+                        Files.move(original, target, StandardCopyOption.REPLACE_EXISTING);
+                    } else {
+                        Files.delete(target);
+                    }
+                } catch (IOException restoreFailure) {
+                    failure.addSuppressed(restoreFailure);
+                }
+            }
+            if (failure.getSuppressed().length > 0) {
+                throw new IOException("Could not restore all files. Keep the backup in " + backup, failure);
+            }
+            FilesSupport.deleteTree(backup);
+            throw failure;
+        }
+        FilesSupport.deleteTree(backup);
+    }
+
+    Path updateSd(Path mapFolder, Path install) throws IOException {
+        install = installation(install);
         Path config = List.of(install.resolve("data/navit.xml"), install.resolve("navit.xml.local"),
                         install.resolve("navit.xml")).stream()
                 .filter(Files::isRegularFile)
@@ -145,11 +328,16 @@ final class InstallExport {
                 .orElseThrow(() -> new IOException("The installation has no Navit configuration"));
         Path maps = install.resolve("maps");
         Path active = maps.resolve(verifyConfiguration(config, true));
+        return replaceMap(mapFolder, maps, active);
+    }
+
+    private static Path replaceMap(Path mapFolder, Path maps, Path active) throws IOException {
         Path previous = active.resolveSibling(active.getFileName() + ".previous");
         Path manifest = maps.resolve(MANIFEST);
         Path lockPath = maps.resolve(".navit-update.lock");
-        for (Path path : List.of(maps, active, previous, manifest, lockPath)) {
-            if (Files.isSymbolicLink(path)) {
+        for (Path path : List.of(maps, active, previous, manifest, maps.resolve(LICENCE), lockPath)) {
+            if (!path.equals(maps) && Files.exists(path, LinkOption.NOFOLLOW_LINKS)
+                    && !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                 throw new IOException("Map update paths must be local files");
             }
         }
@@ -179,6 +367,9 @@ final class InstallExport {
                 }
                 sync(stagedMap);
                 sync(stagedManifest);
+                if (Files.exists(stage.resolve(LICENCE))) {
+                    sync(stage.resolve(LICENCE));
+                }
                 switchMap(maps, active, previous, stagedMap, stagedManifest, manifest);
             } finally {
                 clearStage(stage);
@@ -196,7 +387,7 @@ final class InstallExport {
         } catch (OverlappingFileLockException ignored) {
             // Another window in this process holds the lock.
         }
-        throw new IOException("Another map update is in progress or the card is unavailable");
+        throw new IOException("Another update is in progress or the card is unavailable");
     }
 
     private static void requireSpace(Path mapFolder, Path maps, Path active, Path previous) throws IOException {
@@ -235,6 +426,10 @@ final class InstallExport {
         }
         try {
             syncDirectory(maps);
+            Path licence = stagedManifest.resolveSibling(LICENCE);
+            if (Files.exists(licence)) {
+                Files.move(licence, maps.resolve(LICENCE), StandardCopyOption.REPLACE_EXISTING);
+            }
             Files.move(stagedManifest, manifest, StandardCopyOption.REPLACE_EXISTING);
             syncDirectory(maps);
         } catch (IOException failure) {
@@ -266,7 +461,7 @@ final class InstallExport {
         try (var paths = Files.list(stage)) {
             List<Path> entries = paths.toList();
             for (Path path : entries) {
-                if (!Set.of(MAP, MANIFEST).contains(path.getFileName().toString())
+                if (!Set.of(MAP, MANIFEST, LICENCE).contains(path.getFileName().toString())
                         || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                     throw new IOException("Unexpected file in the update staging folder");
                 }
@@ -363,9 +558,10 @@ final class InstallExport {
     }
 
     private static void copyRuntime(Path runtime, Path navit, boolean sd) throws IOException {
-        if (!Files.isRegularFile(runtime.resolve("navit.exe"))
+        if (!Files.isRegularFile(runtime.resolve("navit.exe")) || Files.size(runtime.resolve("navit.exe")) == 0
                 || !Files.isRegularFile(runtime.resolve("navit.xml"))
-                || sd && !Files.isRegularFile(runtime.resolve("navit-sd.exe"))) {
+                || sd && (!Files.isRegularFile(runtime.resolve("navit-sd.exe"))
+                          || Files.size(runtime.resolve("navit-sd.exe")) == 0)) {
             throw new IOException("The package is missing the Navit Pocket runtime");
         }
         Set<String> names = new HashSet<>();
@@ -386,7 +582,8 @@ final class InstallExport {
                 String name = relative.getFileName().toString().toLowerCase(Locale.ROOT);
                 boolean program = name.endsWith(".exe") || name.endsWith(".lnk") || name.endsWith(".cab");
                 boolean runtimeProgram = path.equals("navit.exe") || path.equals("navit-sd.exe");
-                if (!names.add(key) || Files.isSymbolicLink(source) || root.equals("maps") || root.equals("data")
+                if (!names.add(key) || Files.isSymbolicLink(source) || Set.of("maps", "data", "regions").contains(root)
+                        || root.startsWith(".navit-")
                         || Set.of("navit.xml.local", "2577", "store.txt").contains(name)
                         || program && !runtimeProgram) {
                     throw new IOException("Unexpected runtime entry " + path);
@@ -430,8 +627,16 @@ final class InstallExport {
     }
 
     private static void copyMap(Path from, Path to) throws IOException {
-        for (String name : List.of(MAP, MANIFEST)) {
-            Files.copy(from.resolve(name), to.resolve(name));
+        from = localFolder(from);
+        for (String name : List.of(MAP, MANIFEST, LICENCE)) {
+            Path file = from.resolve(name);
+            if (name.equals(LICENCE) && Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Missing or invalid map file " + name);
+            }
+            Files.copy(file, to.resolve(name));
         }
         validateMap(to);
     }

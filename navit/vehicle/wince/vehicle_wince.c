@@ -25,6 +25,7 @@
 #include "item.h"
 #include "plugin.h"
 #include "vehicle.h"
+#include "splash_wince.h"
 #include <fcntl.h>
 #include <glib.h>
 #include <io.h>
@@ -86,7 +87,7 @@ struct vehicle_priv {
     struct callback *cb_fix_timeout;
     struct event_timeout *ev_fix_timeout;
     volatile int is_running;
-    int disconnected;
+    int disconnected, reconnect;
     enum pocket_serial_link link;
     DWORD last_read;
     int fd;
@@ -280,8 +281,13 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
         return FALSE;
     }
 
-    if (priv->file_type == file_type_device)
-        start_gps_service();
+    /* Opening a Bluetooth COM port can bring up the system picker. */
+    if (priv->file_type == file_type_device) {
+        while (priv->is_running && wince_waiting_for_frame())
+            Sleep(50);
+        if (priv->is_running)
+            start_gps_service();
+    }
     while (priv->is_running) {
         int notify;
         if (!priv->m_hGPSDevice) {
@@ -299,10 +305,15 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
         }
         if (!priv->is_running)
             break;
-        if (!ReadFile(priv->m_hGPSDevice, chunk_buffer, sizeof(chunk_buffer), &bytes_read, NULL)) {
+        g_mutex_lock(&priv->lock);
+        int reconnect = priv->reconnect;
+        priv->reconnect = 0;
+        g_mutex_unlock(&priv->lock);
+        if (reconnect || !ReadFile(priv->m_hGPSDevice, chunk_buffer, sizeof(chunk_buffer), &bytes_read, NULL)) {
             release_device(priv);
             g_mutex_lock(&priv->lock);
-            priv->link = POCKET_RETRYING;
+            priv->link = reconnect ? POCKET_OPENING : POCKET_RETRYING;
+            priv->reconnect = 0;
             priv->disconnected = 1;
             priv->read_buffer_pos = 0;
             notify = !priv->has_data;
@@ -310,7 +321,8 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
             g_mutex_unlock(&priv->lock);
             if (notify)
                 notify_reader_data(priv);
-            Sleep(1000);
+            if (!reconnect)
+                Sleep(1000);
             continue;
         }
         /* Serial timeouts are normal between fixes. Keep file EOF handling. */
@@ -944,10 +956,23 @@ static struct item_methods vehicle_wince_sat_methods = {
     .item_type_set = NULL,
 };
 
+static int vehicle_wince_set_attr(struct vehicle_priv *priv, struct attr *attr) {
+    if (attr->type != attr_serial_reconnect)
+        return 1;
+    if (priv->file_type != file_type_device || !priv->m_hGPSThread)
+        return 0;
+    /* Only the reader closes the port. Never interrupt a pending device picker. */
+    g_mutex_lock(&priv->lock);
+    if (priv->link == POCKET_RECEIVING || priv->link == POCKET_WAITING)
+        priv->reconnect = 1;
+    g_mutex_unlock(&priv->lock);
+    return 2;
+}
+
 struct vehicle_methods vehicle_wince_methods = {
     vehicle_wince_destroy,
     vehicle_wince_position_attr_get,
-    NULL,
+    vehicle_wince_set_attr,
 };
 
 /**

@@ -5,6 +5,7 @@
 #include "debug.h"
 #include "graphics.h"
 #include "gui_internal.h"
+#include "gui_internal_command.h"
 #include "gui_internal_html.h"
 #include "gui_internal_priv.h"
 #include "gui_internal_search.h"
@@ -14,6 +15,7 @@
 #include "xmlconfig.h"
 #include <glib.h>
 #include <stddef.h>
+#include <string.h>
 
 /**
  * @brief Utility function to check if a menu widget is adapted to the display size or needs resizing (if so, the widget
@@ -367,6 +369,12 @@ static void gui_internal_top_bar_resize(struct gui_priv *this, struct widget *w,
  *
  * @return The newly created top bar widget
  */
+#ifdef WINCE
+static void pocket_quit(struct gui_priv *this, struct widget *button, void *data) {
+    gui_internal_cmd2_quit(this, NULL, NULL, NULL);
+}
+#endif
+
 struct widget *gui_internal_top_bar(struct gui_priv *this) {
     struct widget *w, *wm, *wh, *wc, *wcn;
     int dots_len, sep_len;
@@ -425,6 +433,23 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
         gui_internal_widget_append(w, wm);
         width -= wm->w;
     }
+#ifdef WINCE
+    l = g_list_last(this->root.children);
+    if (l && !l->prev && (wc = l->data) && wc->text && !strcmp(wc->text, _("Main menu"))) {
+        wcn = gui_internal_label_new(this, wc->text);
+        wcn->flags = gravity_left_center | flags_expand;
+        wcn->foreground = foreground;
+        gui_internal_widget_append(w, wcn);
+        wh = gui_internal_button_new_with_callback(this, _("Quit"), NULL, gravity_center | orientation_horizontal,
+                                                   pocket_quit, NULL);
+        wh->on_resize = NULL;
+        wh->background = this->background;
+        wh->w = 64;
+        wh->h = 32;
+        gui_internal_widget_append(w, wh);
+        return w;
+    }
+#endif
     if (!(this->flags & 4)) {
         wh = gui_internal_button_new_with_callback(this, NULL, image_new_s(this, "gui_home"),
                                                    gravity_center | orientation_vertical, gui_internal_cmd_main_menu,

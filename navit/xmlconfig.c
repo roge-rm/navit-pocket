@@ -582,10 +582,8 @@ static void start_element(xml_context *context, const gchar *element_name, const
     struct element_func *e = elements, *func = NULL;
     struct attr_fixme *attr_fixme = attr_fixmes;
     char **element_fixme = element_fixmes;
-    int found = 0;
     static int fixme_count;
     const char *parent_name = NULL;
-    char *s, *sep = "", *possible_parents;
     struct attr *parent_attr;
     dbg(lvl_info, "name='%s' parent='%s'", element_name, *parent ? (*parent)->element : NULL);
 
@@ -611,28 +609,31 @@ static void start_element(xml_context *context, const gchar *element_name, const
     }
     /* validate that this element is valid
      * and that the element has a valid parent */
-    possible_parents = g_strdup("");
     if (*parent)
         parent_name = (*parent)->element;
-    while (e->name) {
-        if (!g_ascii_strcasecmp(element_name, e->name)) {
-            found = 1;
-            s = g_strconcat(possible_parents, sep, e->parent, NULL);
-            g_free(possible_parents);
-            possible_parents = s;
-            sep = ",";
-            if ((parent_name && e->parent && !g_ascii_strcasecmp(parent_name, e->parent))
-                || (!parent_name && !e->parent))
-                func = e;
+    for (; e->name; e++) {
+        if (g_ascii_strcasecmp(element_name, e->name))
+            continue;
+        if ((parent_name && e->parent && !g_ascii_strcasecmp(parent_name, e->parent))
+            || (!parent_name && !e->parent)) {
+            func = e;
+            break;
         }
-        e++;
-    }
-    if (!found) {
-        g_set_error(error, G_MARKUP_ERROR, G_MARKUP_ERROR_UNKNOWN_ELEMENT, "Unknown element '%s'", element_name);
-        g_free(possible_parents);
-        return;
     }
     if (!func) {
+        char *possible_parents = NULL;
+        for (e = elements; e->name; e++) {
+            if (!g_ascii_strcasecmp(element_name, e->name)) {
+                char *list = g_strconcat(possible_parents ? possible_parents : "", possible_parents ? "," : "",
+                                         e->parent, NULL);
+                g_free(possible_parents);
+                possible_parents = list;
+            }
+        }
+        if (!possible_parents) {
+            g_set_error(error, G_MARKUP_ERROR, G_MARKUP_ERROR_UNKNOWN_ELEMENT, "Unknown element '%s'", element_name);
+            return;
+        }
         g_set_error(error, G_MARKUP_ERROR, G_MARKUP_ERROR_INVALID_CONTENT,
                     "Element '%s' within unexpected context '%s'. Expected '%s'%s", element_name, parent_name,
                     possible_parents,
@@ -642,7 +643,6 @@ static void start_element(xml_context *context, const gchar *element_name, const
         g_free(possible_parents);
         return;
     }
-    g_free(possible_parents);
 
     new = g_new(struct xmlstate, 1);
     new->attribute_names = attribute_names;
@@ -933,12 +933,18 @@ static void xi_start_element(xml_context *context, const gchar *element_name, co
         ;
     xistate = g_new0(struct xistate, 1);
     xistate->element = element_name;
-    xistate->attribute_names = g_new0(const char *, count);
-    xistate->attribute_values = g_new0(const char *, count);
+    xistate->attribute_names = g_new0(const char *, (gsize)count * 2);
+    xistate->attribute_values = xistate->attribute_names + count;
     for (i = 0; i < count; i++) {
         if (attribute_names[i * XML_ATTR_DISTANCE] && attribute_values[i * XML_ATTR_DISTANCE]) {
-            xistate->attribute_names[i] = g_strdup(attribute_names[i * XML_ATTR_DISTANCE]);
-            xistate->attribute_values[i] = g_strdup(attribute_values[i * XML_ATTR_DISTANCE]);
+#if USE_EZXML
+            /* The parsed tree owns these strings throughout the walk. */
+            xistate->attribute_names[i] = attribute_names[i * XML_ATTR_DISTANCE];
+            xistate->attribute_values[i] = attribute_values[i * XML_ATTR_DISTANCE];
+#else
+            xistate->attribute_names[i] = g_strdup(attribute_names[i]);
+            xistate->attribute_values[i] = g_strdup(attribute_values[i]);
+#endif
         }
     }
     xistate->parent = doc->last;
@@ -971,34 +977,25 @@ static void xi_start_element(xml_context *context, const gchar *element_name, co
 static void xi_end_element(xml_context *context, const gchar *element_name, gpointer user_data, xmlerror **error) {
     struct xmldocument *doc = user_data;
     struct xistate *xistate = doc->last;
-    int i = 0;
+#if !USE_EZXML
+    int i;
+#endif
     doc->last = doc->last->parent;
     if (!doc->last)
         doc->first = NULL;
     else
         doc->last->child = NULL;
-    if (doc->active > 0) {
-        if (!g_ascii_strcasecmp("xi:include", element_name)) {
-            while (xistate->attribute_names[i]) {
-                g_free((char *)(xistate->attribute_names[i]));
-                g_free((char *)(xistate->attribute_values[i]));
-                i++;
-            }
-            g_free(xistate->attribute_names);
-            g_free(xistate->attribute_values);
-            g_free(xistate);
-            return;
-        }
+    if (doc->active > 0 && g_ascii_strcasecmp("xi:include", element_name)) {
         end_element(context, element_name, doc->user_data, error);
         doc->active--;
     }
-    while (xistate->attribute_names[i]) {
+#if !USE_EZXML
+    for (i = 0; xistate->attribute_names[i]; i++) {
         g_free((char *)(xistate->attribute_names[i]));
         g_free((char *)(xistate->attribute_values[i]));
-        i++;
     }
+#endif
     g_free(xistate->attribute_names);
-    g_free(xistate->attribute_values);
     g_free(xistate);
 }
 
@@ -1207,11 +1204,29 @@ static gboolean parse_file(struct xmldocument *document, xmlerror **error) {
     return result;
 }
 #else
+#ifdef HAVE_API_WIN32_CE
+static int layer_has_include(ezxml_t node) {
+    for (; node; node = node->ordered)
+        if (!strcmp(node->name, "xi:include") || (node->child && layer_has_include(node->child)))
+            return 1;
+    return 0;
+}
+#endif
+
 static void parse_node(struct xmldocument *document, ezxml_t node) {
     while (node) {
         xi_start_element(NULL, node->name, node->attr, node->attr + 1, document, NULL);
         if (node->txt)
             xi_text(NULL, node->txt, strlen(node->txt), document, NULL);
+#ifdef HAVE_API_WIN32_CE
+        /* Keep the parsed rules on the layer until a map uses it. */
+        struct xmlstate *state = *(struct xmlstate **)document->user_data;
+        if (node->child && !document->xpointer && !strcmp(node->name, "layer")
+            && state && state->element_attr.u.layer && state->element_attr.type == attr_layer
+            && !layer_has_include(node->child)) {
+            state->element_attr.u.layer->pending_rules = node->child;
+        } else
+#endif
         if (node->child)
             parse_node(document, node->child);
         xi_end_element(NULL, node->name, document, NULL);
@@ -1240,6 +1255,22 @@ static gboolean parse_file(struct xmldocument *document, xmlerror **error) {
 }
 #endif
 
+GList *layer_itemgras(struct layer *layer) {
+#if defined(HAVE_API_WIN32_CE) && USE_EZXML
+    if (layer->pending_rules) {
+        /* The WinCE config tree outlives its layers. No SD access on a mode change. */
+        struct xmlstate parent = {.element = "layer", .object_func = &layer_func,
+                                  .element_attr = {.type = attr_layer, .u.layer = layer}};
+        struct xmlstate *state = &parent;
+        struct xmldocument document = {.active = 1, .user_data = &state};
+        ezxml_t rules = layer->pending_rules;
+        layer->pending_rules = NULL;
+        parse_node(&document, rules);
+    }
+#endif
+    return layer->itemgras;
+}
+
 /**
  * * Load and parse the master config file
  * *
@@ -1266,8 +1297,11 @@ gboolean config_load(const char *filename, xmlerror **error) {
         g_set_error(error, G_MARKUP_ERROR, G_MARKUP_ERROR_PARSE, "element '%s' not closed", curr->element);
         result = FALSE;
     }
+    /* WinCE uses these lookups again when a new layout is drawn. */
+#if !defined(HAVE_API_WIN32_CE) || !USE_EZXML
     attr_destroy_hash();
     item_destroy_hash();
+#endif
     dbg(lvl_debug, "return %d", result);
     return result;
 }

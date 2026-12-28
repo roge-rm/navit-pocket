@@ -27,6 +27,10 @@ final class Json {
     }
 
     static Map<String, Object> read(byte[] bytes) throws IOException {
+        return object(parse(bytes));
+    }
+
+    static Object parse(byte[] bytes) throws IOException {
         if (bytes.length > MAX_BYTES) {
             throw new IOException("JSON file is too large");
         }
@@ -36,7 +40,7 @@ final class Json {
         if (parser.offset != parser.text.length()) {
             throw parser.invalid();
         }
-        return object(result);
+        return result;
     }
 
     // Map keys are checked before casting.

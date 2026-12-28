@@ -219,4 +219,10 @@ def transform(source: bytes, mode: str = "Car") -> bytes:
     elif mode != "Car":
         raise ValueError("Unknown travel mode")
     roads.extend(routes + names)
+    # Keep the XML small on cards with slow reads.
+    for element in root.iter():
+        if element.text and not element.text.strip():
+            element.text = None
+        if element.tail and not element.tail.strip():
+            element.tail = None
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)

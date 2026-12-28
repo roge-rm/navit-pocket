@@ -2,8 +2,7 @@
 set -euo pipefail
 
 kit=build/windows-kit
-bash pocket/check_runtime.sh "$kit/runtime"
-test -f "$kit/navit-update.exe"
+bash pocket/builder_runtime.sh "$kit"
 bash pocket/stage_windows_tools.sh "$kit" build/windows-maptool
 mkdir -p "$kit/pocket"
 cp pocket/{build_map,install_export,map_builder,map_profiles,map_sources,map_update,sd_image}.py "$kit/pocket/"

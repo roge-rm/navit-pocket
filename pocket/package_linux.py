@@ -53,12 +53,11 @@ def stage_runtime(archive: Path, install: Path) -> None:
             relative = Path(name)
             if relative.is_absolute() or ".." in relative.parts:
                 raise ValueError("Unsafe path in the Pocket runtime archive")
-            if relative.parts[0] == "runtime" or name == "navit-update.exe":
+            if relative.parts[0] in ("runtime", "navit") or name == "navit-update.exe":
                 runtime.extract(name, install)
+    subprocess.run(["bash", ROOT / "pocket/builder_runtime.sh", install], check=True)
     runtime_files(install / "runtime", "sd")
     check_config(install / "runtime")
-    if not (install / "navit-update.exe").is_file():
-        raise ValueError("The runtime archive is missing navit-update.exe")
 
 
 def package(maptool: Path, runtime: Path, output: Path, version: str) -> None:

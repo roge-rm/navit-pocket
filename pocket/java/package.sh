@@ -15,8 +15,7 @@ if [[ $(uname -s) == Darwin ]]; then
 fi
 classes="$output/classes"
 
-bash pocket/check_runtime.sh "$kit/runtime"
-test -f "$kit/navit-update.exe"
+bash pocket/builder_runtime.sh "$kit"
 test -d "$kit/tools"
 mkdir -p "$classes" "$kit/licenses"
 cp pocket/map-rules-car.txt "$kit/"

@@ -3396,7 +3396,7 @@ static void xdisplay_draw_layer(struct displaylist *display_list, struct graphic
     GList *itms;
     struct itemgra *itm;
 
-    itms = lay->itemgras;
+    itms = layer_itemgras(lay);
     while (itms) {
         itm = itms->data;
         if (order >= itm->order.min && order <= itm->order.max)
@@ -3442,7 +3442,7 @@ static void displaylist_update_layers(struct displaylist *displaylist, GList *la
         GList *itemgras;
         if (layer->ref)
             layer = layer->ref;
-        itemgras = layer->itemgras;
+        itemgras = layer_itemgras(layer);
         while (itemgras) {
             struct itemgra *itemgra = itemgras->data;
             GList *types = itemgra->type;

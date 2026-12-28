@@ -110,6 +110,9 @@ struct layer {
     char *name;
     int details;
     GList *itemgras;
+#ifdef HAVE_API_WIN32_CE
+    struct ezxml *pending_rules;
+#endif
     int active;
     struct layer *ref;
 };
@@ -152,6 +155,7 @@ void cursor_destroy(struct cursor *this_);
 int cursor_add_attr(struct cursor *this_, struct attr *attr);
 struct layer *layer_new(struct attr *parent, struct attr **attrs);
 int layer_get_attr(struct layer *layer, enum attr_type type, struct attr *attr, struct attr_iter *iter);
+GList *layer_itemgras(struct layer *layer);
 int layer_add_attr(struct layer *layer, struct attr *attr);
 int layer_set_attr(struct layer *layer, struct attr *attr);
 struct itemgra *itemgra_new(struct attr *parent, struct attr **attrs);

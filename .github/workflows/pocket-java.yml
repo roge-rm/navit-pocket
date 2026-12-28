@@ -7,7 +7,7 @@ on:
         description: Existing release tag containing the matching Windows Mobile runtime ZIP
         required: true
         type: string
-        default: v0.10.0
+        default: v0.11.0
       platform:
         description: Platforms to build and test
         type: choice
@@ -138,7 +138,15 @@ jobs:
         id: package
         if: steps.unix_tools.outcome == 'success' || steps.windows_tools.outcome == 'success'
         continue-on-error: ${{ inputs.diagnostic }}
-        run: bash pocket/java/package.sh build/java-download/kit 'build/Java package' "$RUNTIME_TAG"
+        run: |
+          bash pocket/java/package.sh build/java-download/kit 'build/Java package' "$RUNTIME_TAG"
+          classes='build/Java package/classes'
+          mkdir -p build/install-tests
+          javac -encoding UTF-8 --release 21 -cp "$classes" -d "$classes" pocket/java/test/*.java
+          pkg=ws.hunke.navitpocket.mapbuilder
+          java -ea -cp "$classes" "$pkg.MapDownloadsTest" build/install-tests
+          java -ea -cp "$classes" "$pkg.InstalledMapsTest" build/install-tests
+          java -ea -cp "$classes" "$pkg.QuickInstallTest" build/java-download/kit build/install-tests
       - name: Smoke test and archive Unix app
         id: unix_smoke
         if: runner.os != 'Windows' && steps.package.outcome == 'success'
