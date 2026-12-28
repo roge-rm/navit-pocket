@@ -122,7 +122,7 @@ struct widget *gui_internal_label_new(struct gui_priv *this, const char *text) {
     return gui_internal_label_font_new(this, text, 0);
 }
 
-struct widget *gui_internal_label_new_abbrev(struct gui_priv *this, const char *text, int maxwidth) {
+struct widget *gui_internal_label_font_abbrev(struct gui_priv *this, const char *text, int font, int maxwidth) {
     struct widget *ret = NULL;
     char *tmp = g_malloc(strlen(text) + 3);
     const char *p;
@@ -131,16 +131,20 @@ struct widget *gui_internal_label_new_abbrev(struct gui_priv *this, const char *
         int i = p - text;
         strcpy(tmp, text);
         strcpy(tmp + i, "..");
-        ret = gui_internal_label_new(this, tmp);
+        ret = gui_internal_label_font_new(this, tmp, font);
         if (ret->w < maxwidth)
             break;
         gui_internal_widget_destroy(this, ret);
         ret = NULL;
     }
     if (!ret)
-        ret = gui_internal_label_new(this, "");
+        ret = gui_internal_label_font_new(this, "", font);
     g_free(tmp);
     return ret;
+}
+
+struct widget *gui_internal_label_new_abbrev(struct gui_priv *this, const char *text, int maxwidth) {
+    return gui_internal_label_font_abbrev(this, text, 0, maxwidth);
 }
 
 struct widget *gui_internal_image_new(struct gui_priv *this, struct graphics_image *image) {

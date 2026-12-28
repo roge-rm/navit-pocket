@@ -283,11 +283,30 @@ static int gui_internal_get_match_quality(char *item_name, char *search_text, in
     return is_house_number_without_street ? housenum_but_no_street_match : match_quality;
 }
 
+static struct widget *gui_internal_result_label(struct gui_priv *this, const char *text, int font) {
+    struct widget *label = gui_internal_label_font_new(this, text, font);
+#ifdef WINCE
+    int width = this->root.w - this->icon_xs - 24;
+    if (label->w > width) {
+        gui_internal_widget_destroy(this, label);
+        label = gui_internal_label_font_abbrev(this, text, font, width);
+    }
+#endif
+    return label;
+}
+
 static struct widget *gui_internal_create_resultlist_entry(struct gui_priv *this, struct search_list_result *res,
                                                            char *result_main_label, char *result_sublabel, void *param,
                                                            char *widget_name, struct item *item) {
     struct widget *resultlist_entry;
-    if (result_sublabel && *result_sublabel) {
+#ifndef WINCE
+    if (!result_sublabel || !*result_sublabel) {
+        resultlist_entry = gui_internal_button_new_with_callback(
+            this, result_main_label, image_new_xs(this, res->country->flag),
+            gravity_left_center | orientation_horizontal | flags_fill, gui_internal_cmd_position, param);
+    } else
+#endif
+    {
         struct widget *entry_sublabel;
         resultlist_entry = gui_internal_box_new(this, gravity_left_center | orientation_horizontal | flags_fill);
         gui_internal_widget_append(resultlist_entry,
@@ -299,16 +318,13 @@ static struct widget *gui_internal_create_resultlist_entry(struct gui_priv *this
         entry_sublabel->spy = 4;
 #endif
         gui_internal_widget_append(resultlist_entry, entry_sublabel);
-        gui_internal_widget_append(entry_sublabel, gui_internal_label_new(this, result_main_label));
-        gui_internal_widget_append(entry_sublabel, gui_internal_label_font_new(this, result_sublabel, 1));
+        gui_internal_widget_append(entry_sublabel, gui_internal_result_label(this, result_main_label, 0));
+        if (result_sublabel && *result_sublabel)
+            gui_internal_widget_append(entry_sublabel, gui_internal_result_label(this, result_sublabel, 1));
         resultlist_entry->func = gui_internal_cmd_position;
         resultlist_entry->data = param;
         resultlist_entry->state |= STATE_SENSITIVE;
         resultlist_entry->speech = g_strdup(result_main_label);
-    } else {
-        resultlist_entry = gui_internal_button_new_with_callback(
-            this, result_main_label, image_new_xs(this, res->country->flag),
-            gravity_left_center | orientation_horizontal | flags_fill, gui_internal_cmd_position, param);
     }
     resultlist_entry->name = widget_name;
     if (res->c)

@@ -62,6 +62,9 @@ static void pocket_maps(struct gui_priv *this) {
     ((struct table_data *)table->data)->min_row_height = 40;
     gui_internal_widget_append(menu, table);
     pocket_map_row(this, table, "", active);
+    /* WinCE can deny a second open of the map in use. */
+    if (pocket_region_name(active))
+        names = g_list_prepend(names, g_strdup(active));
     if (find != INVALID_HANDLE_VALUE) {
         do {
             char name[REGION_LIMIT + 1];
@@ -69,7 +72,7 @@ static void pocket_maps(struct gui_priv *this) {
             char *file;
             if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 || !WideCharToMultiByte(CP_UTF8, 0, info.cFileName, -1, name, sizeof(name), NULL, NULL)
-                || !pocket_region_name(name))
+                || !pocket_region_name(name) || !g_ascii_strcasecmp(active, name))
                 continue;
             file = g_strconcat(root, "\\regions\\", name, "\\map.bin", NULL);
             if (mbstowcs(wide, file, MAX_PATH) < MAX_PATH && wince_map_has_zip_ends(wide))
