@@ -3166,3 +3166,42 @@ msgstr "Guyane Française"
 
 #~ msgid "Distance from screen center (km)"
 #~ msgstr "Distance du centre de l'écran (km)"
+
+msgid "Direct waypoint"
+msgstr "Point en ligne droite"
+
+msgid "GPS course"
+msgstr "Cap GPS"
+
+msgid "Course"
+msgstr "Cap"
+
+msgid "Waiting for GPS"
+msgstr "En attente du GPS"
+
+msgid "North up"
+msgstr "Nord en haut"
+
+msgid "Clear"
+msgstr "Effacer"
+
+msgid "Replay"
+msgstr "Relecture"
+
+msgid "Tracks"
+msgstr "Traces"
+
+msgid "Record track"
+msgstr "Enregistrer la trace"
+
+msgid "Stop recording"
+msgstr "Arrêter la capture"
+
+msgid "Stop playback"
+msgstr "Arrêter la lecture"
+
+msgid "Cannot read GPX"
+msgstr "GPX illisible"
+
+msgid "Cannot save GPX"
+msgstr "Échec d’écriture GPX"

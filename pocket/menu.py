@@ -7,8 +7,16 @@ MAIN = b"""<a name='Main Menu' class='tiles'><text>Main menu</text>
                 <img src='gui_bookmark' onclick='bookmarks()'><text>Bookmarks</text></img>
                 <img src='gui_formerdests' onclick='formerdests()'><text>History</text></img>
                 <a href='#Nearby'><img src='gui_nearby'><text>Nearby</text></img></a>
-                <a href='#Route'><img src='gui_zoom_route'><text>Route</text></img></a>
+                <a href='#Travel'><img src='gui_travel'><text>Travel</text></img></a>
                 <a href='#Settings'><img src='gui_settings'><text>Settings</text></img></a>
+            </a>
+            <a name='Travel' class='tiles'><text>Travel</text>
+                <img src='gui_driving' onclick='navit.pocket_mode("car");back_to_map()'><text>Driving</text></img>
+                <img src='gui_cycling' onclick='navit.pocket_mode("bike");back_to_map()'><text>Cycling</text></img>
+                <img src='gui_walking' onclick='navit.pocket_mode("pedestrian");back_to_map()'><text>Walking</text></img>
+                <a href='#Route'><img src='gui_zoom_route'><text>Route</text></img></a>
+                <img src='gui_compass' onclick='navit.pocket_compass();back_to_map()'><text>Compass</text></img>
+                <img src='gui_tracks' onclick='tracks()'><text>Tracks</text></img>
             </a>
             <a name='Nearby' class='tiles'><text>Nearby</text>
                 <img src='gui_fuel' onclick='nearby("fuel")'><text>Fuel</text></img>
@@ -21,7 +29,7 @@ MAIN = b"""<a name='Main Menu' class='tiles'><text>Main menu</text>
             """
 
 ACTIONS = b"""
-                <img src='gui_position' onclick='position(click_coord_geo?click_coord_geo:navit.center,_("Map Point"),8|16|32|64|256)'><text>Position</text></img>"""
+                <img src='gui_position' onclick='position(navit.center,_("Map Point"),8|16|32|64|256)'><text>Position</text></img>"""
 
 SETTINGS = b"""
                 <a href='#Actions'><img src='gui_actions'><text>Actions</text></img></a>
@@ -57,8 +65,12 @@ def transform(source: bytes) -> bytes:
     prefix = prefix.replace(sizes, b'icon_l="40" spacing="1" background_color="#101d25" '
                                    b'background_color2="#24465b" text_color="#effdfd" '
                                    b'text_background="#101d25" flags_town="169" '
+                                   b'on_map_click="menu(&quot;#Map Point&quot;)" '
                                    b'flags_street="170" flags_house_number="168"')
     secondary = source[end:close]
+    secondary = secondary.replace(
+        b"""<a href='#Settings Layouts'><img src='gui_display'><text>Layout</text></img></a>""",
+        b"""<img src='gui_display' onclick='navit.switch_layout_day_night("manual_toggle");back_to_map()'><text>Day/night</text></img>""")
     vehicle = b"<img src='gui_vehicle' onclick='setting_vehicle()'><text>Vehicle</text></img>"
     secondary = secondary.replace(vehicle, b"<img src='gui_position' onclick='gps_port()'><text>GPS port</text></img>")
     tools = TOOLS + vehicle if b"gps_port()" in secondary else TOOLS

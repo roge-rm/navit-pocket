@@ -32,7 +32,8 @@ final class MapBuild {
             "highway=service,service=drive-through");
     private static final Pattern PHASE = Pattern.compile("PROGRESS: Phase [0-9]+: (.+?) [0-9]+:[0-9]+(?: [0-9]+ MB)?");
     static final Map<String, String> PROFILES = labels(
-            "car", "Car", "car-with-more-detail", "Car with more detail", "custom", "Custom");
+            "car", "Car", "car-with-more-detail", "Car with more detail",
+            "walking", "Walking", "cycling", "Cycling", "all-purpose", "All-purpose", "custom", "Custom");
     static final Map<String, String> DETAILS = labels(
             "buildings", "Buildings", "land-cover", "Extra land cover and small waterways",
             "paths", "Extra walking and cycling paths", "service-roads", "Minor service roads",
@@ -133,17 +134,22 @@ final class MapBuild {
         return regions.stream().filter(region -> region.id().equals(id)).findFirst().orElse(null);
     }
 
+    static final Map<String, Set<String>> PRESETS = Map.of(
+            "car", CAR_DETAILS,
+            "car-with-more-detail", DETAILS.keySet(),
+            "walking", DETAILS.keySet(),
+            "cycling", Set.of("paths", "service-roads", "pois", "land-cover"),
+            "all-purpose", DETAILS.keySet());
+
     private static Set<String> selectedDetails(String profile, Set<String> details) throws IOException {
-        return switch (profile) {
-            case "car" -> CAR_DETAILS;
-            case "car-with-more-detail" -> DETAILS.keySet();
-            case "custom" -> {
-                if (details == null) yield CAR_DETAILS;
-                if (!DETAILS.keySet().containsAll(details)) throw new IOException("Unknown map detail option");
-                yield Set.copyOf(details);
-            }
-            default -> throw new IOException("Unknown map profile");
-        };
+        if ("custom".equals(profile)) {
+            if (details == null) return CAR_DETAILS;
+            if (!DETAILS.keySet().containsAll(details)) throw new IOException("Unknown map detail option");
+            return Set.copyOf(details);
+        }
+        var preset = PRESETS.get(profile);
+        if (preset == null) throw new IOException("Unknown map profile");
+        return preset;
     }
 
     private Path convert(Path input, LocalDate date, Region region, URI snapshot, Path output, String profile,
@@ -309,7 +315,11 @@ final class MapBuild {
                 "v\thighway=path\tpath",
                 "v\thighway=path,foot=designated\tfootway",
                 "v\thighway=path,foot=official\tfootway",
-                "v\thighway=steps\tsteps"));
+                "v\thighway=steps\tsteps",
+                "n\thighway=crossing\tpoi_crossing",
+                "?\tbridge=1,highway=*\tpoi_bridge",
+                "?\tbridge=boardwalk,highway=*\tpoi_bridge",
+                "?\tbridge=viaduct,highway=*\tpoi_bridge"));
         EXTRA_RULES = Collections.unmodifiableMap(rules);
     }
 }

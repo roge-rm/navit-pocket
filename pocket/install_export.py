@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 
 from build_map import MAX_MAP_BYTES, sha256
+from map_profiles import PROFILES
 from sd_image import MAX_CARD_MIB, MIB, MIN_CARD_MIB, build_image, create_card
 
 MODES = {"sd": "Run from SD", "internal": "Copy to internal storage"}
@@ -17,7 +18,7 @@ FORMATS = {"folder": "Copyable folder", "image": "SD card image"}
 CLUSTER_BYTES = 32 * 1024
 INTERNAL_RESERVE_BYTES = MIB
 # Ratios from the Alberta Car and detailed builds, rounded up.
-MAP_RATIO = {"car": 0.20, "car-with-more-detail": 0.70, "custom": 0.70}
+MAP_RATIO = {name: 0.20 if name == "car" else 0.70 for name in PROFILES}
 WORK_RATIO = 10
 
 

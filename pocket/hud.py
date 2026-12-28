@@ -1,4 +1,4 @@
-"""Driving controls for Windows Mobile screens in logical pixels."""
+"""Travel controls for Windows Mobile screens in logical pixels."""
 import re
 from xml.etree import ElementTree as ET
 
@@ -21,9 +21,11 @@ def transform(source: bytes) -> bytes:
         item = ET.Element("osd", type=kind, x=str(x), y=str(y), w=str(w), h=str(h),
                           background_color=colour, **attrs)
         if when:
-            item.set("enable_expression", when)
+            item.set("enable_expression", when + " && osd_configuration!=8")
             if when.startswith("navigation.guidance_status"):
                 item.set("redraw_on_enable", "yes")
+        elif kind != "pocket_compass":
+            item.set("osd_configuration", "7")
         controls.append(b"\t\t" + ET.tostring(item, encoding="utf-8") + b"\n")
 
     arrow = dict(icon_w="40", icon_h="40", icon_src="%s_wh")
@@ -45,13 +47,18 @@ def transform(source: bytes) -> bytes:
     add("text", 2, 58, 190, 17, colour="#152637b0", align="4", font_size="175",
         label="© OpenStreetMap contributors", timeout="5")
 
-    for x, title, value in ((0, "Remaining", "${navigation.item.destination_length[spaced]}"),
-                            ("40%", "Arrival", "${navigation.item.destination_time[arrival]}")):
-        add("text", x, -44, "40%", 18, ROUTING, font_size="200",
+    for x, title, value, when in (
+        (0, "Remaining", "${navigation.item.destination_length[spaced]}", ROUTING),
+        ("40%", "Arrival", "${navigation.item.destination_time[arrival]}", ROUTING + " && osd_configuration==1"),
+        ("40%", "Speed", "${vehicle.position_speed[named]}", "osd_configuration==2"),
+        ("40%", "Course", "${vehicle.position_direction[course]}", "osd_configuration==4"),
+    ):
+        add("text", x, -44, "40%", 18, when, font_size="200",
             text_color="#9dd3d8", label=title)
-        add("text", x, -26, "40%", 26, ROUTING, font_size="285", label=value)
-    add("text", 0, -44, "80%", 44, BROWSING, font_size="230", align="4",
-        label="${tracking.item.street_name} ${tracking.item.street_name_systematic}")
+        add("text", x, -26, "40%", 26, when, font_size="285", label=value)
+    for width, mode in (("80%", "==1"), ("40%", "!=1")):
+        add("text", 0, -44, width, 44, BROWSING + " && osd_configuration" + mode,
+            font_size="230", align="4", label="${tracking.item.street_name} ${tracking.item.street_name_systematic}")
 
     def button(name, command, x, y, when=None):
         add("button", x, y, 44, 44, when, colour="#00000000", use_overlay="1",
@@ -63,5 +70,7 @@ def transform(source: bytes) -> bytes:
     button("zoom_in", "zoom_in()", -44, -134)
     button("zoom_out", "zoom_out()", -44, -89)
     button("follow", "follow=0;set_center_cursor()", 0, -89, "follow>1")
+    add("pocket_compass", 2, 77, 56, 20, osd_configuration="0", font_size="195")
+    add("pocket_compass", 0, 0, "100%", "100%", osd_configuration="8", font_size="275")
     match = matches[0]
     return source[:match.start()] + b"".join(controls) + source[match.end():]

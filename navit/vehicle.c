@@ -29,11 +29,11 @@
  * @date 2005-2014
  */
 
+#include "config.h"
 #include "vehicle.h"
 #include "attr.h"
 #include "callback.h"
 #include "color.h"
-#include "config.h"
 #include "coord.h"
 #include "debug.h"
 #include "event.h"
@@ -86,6 +86,18 @@ struct vehicle {
     int sequence;
     GHashTable *log_to_cb;
     char *synthesized_nmea;
+#ifdef HAVE_API_WIN32_CE
+    struct pocket_track {
+        enum pocket_track_state state;
+        FILE *file;
+        struct event_timeout *timer;
+        struct coord_geo pos;
+        double direction, speed;
+        char *time;
+        int segment;
+    } track;
+    struct callback *track_tick;
+#endif
 };
 
 struct object_func vehicle_func;
@@ -100,6 +112,8 @@ static int vehicle_add_log(struct vehicle *this_, struct log *log);
 static char *vehicle_synthesize_nmea(struct vehicle *this_);
 
 #ifdef HAVE_API_WIN32_CE
+#include "pocket_track_vehicle.h"
+
 /* Only serial GPS sources accept the per-installation override. */
 int vehicle_gps_port(const char *source) {
     if (!source || strncmp(source, "wince:COM", 9))
@@ -213,6 +227,9 @@ struct vehicle *vehicle_new(struct attr *parent, struct attr **attrs) {
     center.y = 0;
     this_->trans = transform_new(&center, 16, 0);
     vehicle_set_default_name(this_);
+#ifdef HAVE_API_WIN32_CE
+    callback_list_add(this_->cbl, callback_new_attr_1(callback_cast(pocket_track_fix), attr_position_coord_geo, this_));
+#endif
 
     dbg(lvl_debug, "leave");
     this_->log_to_cb = g_hash_table_new(NULL, NULL);
@@ -225,6 +242,11 @@ struct vehicle *vehicle_new(struct attr *parent, struct attr **attrs) {
  * @param this_ The vehicle to destroy
  */
 void vehicle_destroy(struct vehicle *this_) {
+#ifdef HAVE_API_WIN32_CE
+    pocket_track_close(this_, 0);
+    if (this_->track_tick)
+        callback_destroy(this_->track_tick);
+#endif
     dbg(lvl_debug, "enter");
     if (this_->animate_callback) {
         callback_destroy(this_->animate_callback);
@@ -271,6 +293,13 @@ void vehicle_attr_iter_destroy(struct attr_iter *iter) {
  */
 int vehicle_get_attr(struct vehicle *this_, enum attr_type type, struct attr *attr, struct attr_iter *iter) {
     int ret;
+#ifdef HAVE_API_WIN32_CE
+    if (this_->track.state == POCKET_PLAYING) {
+        int track_result = pocket_track_attr(&this_->track, type, attr);
+        if (track_result >= 0)
+            return track_result;
+    }
+#endif
     if (type == attr_log_gpx_desc) {
         attr->u.str = this_->gpx_desc;
         return 1;

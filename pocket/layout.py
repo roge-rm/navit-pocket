@@ -1,4 +1,4 @@
-"""Generate the Pocket driving maps from Navit's 0.5.9 car layouts."""
+"""Generate the day and night travel layouts from the car layouts."""
 import xml.etree.ElementTree as ET
 
 
@@ -45,7 +45,61 @@ def style_road(rule, dark):
         arrows.set("color", "#384958" if not dark else "#192635")
 
 
-def transform(source: bytes) -> bytes:
+def outdoor_map(root, roads, mode, dark):
+    cycling = mode == "Cycling"
+    root.set("name", mode + ("-dark" if dark else ""))
+    root.set("daylayout" if dark else "nightlayout", mode if dark else mode + "-dark")
+    # Keep town labels at overview scales and leave the finish flag unobstructed.
+    for rule in root.findall("./layer[@name='labels']/itemgra"):
+        if rule.get("item_types", "").startswith("town_label") and rule.get("order").endswith("-"):
+            rule.set("order", rule.get("order") + "11")
+    for rule in root.findall("./layer/itemgra[@item_types='waypoint,route_end']"):
+        rule.set("item_types", "waypoint")
+        circle = rule.find("circle")
+        if circle is not None:
+            circle.set("radius", str(min(24, int(circle.get("radius")))))
+            circle.set("text_size", "12")
+            circle.set("width", "2")
+    for rule in root.findall("./layer/itemgra[@item_types='poly_building']"):
+        rule.set("order", "14-" if cycling else "13-")
+
+    for rule in list(roads):
+        kind = rule.get("item_types").split(",")[0]
+        if kind.startswith(("track_", "footway")) or kind in ("cycleway", "steps"):
+            roads.remove(rule)
+        elif kind in ("street_3_city", "street_4_city", "highway_city"):
+            for i, line in enumerate(rule.findall("polyline")):
+                if i > 1:
+                    rule.remove(line)
+                else:
+                    line.set("color", (("#aea69c", "#f1dec6"), ("#374553", "#927d68"))[dark][i])
+                    line.set("width", str(max(1, int(line.get("width")) * 2 // 3)))
+
+    # Solid cycleways and footways, dashed trails and short bars for stairs.
+    trails = "path,track_unpaved,track_grass,track_ground,track_gravelled,hiking,hiking_mountain"
+    primary = "#60ecc0" if dark else "#00805f"
+    secondary = "#c2adb0" if dark else "#916975"
+    for kinds, colour, dash, main in (
+        (trails, "#e4bf83" if dark else "#8b6226", "6,3", False),
+        ("track_paved,cycleway", primary if cycling else secondary, "", cycling),
+        ("footway,footway_and_piste_nordic", secondary if cycling else primary, "", not cycling),
+        ("steps", "#ff997c" if dark else "#b43519", "2,2", True),
+    ):
+        for order, width in (("11-12" if main else "12", 2), ("13-14", 4), ("15-", 6)):
+            rule = ET.SubElement(roads, "itemgra", item_types=kinds, order=order)
+            size = width if main else max(1, width - 1)
+            if main and width >= 4:
+                ET.SubElement(rule, "polyline", width=str(size + 2), color="#152632" if dark else "#ffffff")
+            line = ET.SubElement(rule, "polyline", width=str(size), color=colour)
+            if dash:
+                line.set("dash", dash)
+    for kind, colour, radius in (("poi_bridge", "#865adc", 12), ("poi_crossing", "#d86516", 9)):
+        marker = ET.SubElement(roads, "itemgra", item_types=kind, order="14-")
+        ET.SubElement(marker, "circle", color="#ffffff", radius=str(radius), width="5")
+        ET.SubElement(marker, "circle", color=colour, radius=str(radius), width="3")
+
+
+def transform(source: bytes, mode: str = "Car") -> bytes:
     root = ET.fromstring(source)
     if root.get("name") not in ("Car", "Car-dark"):
         raise ValueError("Expected a Navit car layout")
@@ -144,5 +198,9 @@ def transform(source: bytes) -> bytes:
                 lines[-1].set("color", "#475665" if dark else "#b2b8b2")
             else:
                 style_road(rule, dark)
+    if mode in ("Walking", "Cycling"):
+        outdoor_map(root, roads, mode, dark)
+    elif mode != "Car":
+        raise ValueError("Unknown travel mode")
     roads.extend(routes + names)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)

@@ -464,14 +464,14 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
         *p++ = '\0';
     }
 
-    if (!strncmp(&buffer[3], "GGA", 3)) {
+    if (i >= 10 && !strncmp(&buffer[3], "GGA", 3)) {
         /*                                                           1 1111
            0      1          2         3 4          5 6 7  8   9     0 1234
            $GPGGA,184424.505,4924.2811,N,01107.8846,E,1,05,2.5,408.6,M,,,,0000*0C
            UTC of Fix[1],Latitude[2],N/S[3],Longitude[4],E/W[5],Quality(0=inv,1=gps,2=dgps)[6],Satelites used[7],
            HDOP[8],Altitude[9],"M"[10],height of geoid[11], "M"[12], time since dgps update[13], dgps ref station [14]
          */
-        if (*item[2] && *item[3] && *item[4] && *item[5] && *item[6] > 0) {
+        if (*item[2] && *item[3] && *item[4] && *item[5] && *item[6] >= '1' && *item[6] <= '8' && !item[6][1]) {
             lat = g_ascii_strtod(item[2], NULL);
             priv->geo.lat = floor(lat / 100);
             lat -= priv->geo.lat * 100;
@@ -542,11 +542,8 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
            Time[1],Active/Void[2],lat[3],N/S[4],long[5],W/E[6],speed in knots[7],track angle[8],date[9],
            magnetic variation[10],magnetic variation direction[11]
          */
-        if (*item[2] == 'A')
-            valid = 1;
-        if (i >= 13 && (*item[12] == 'A' || *item[12] == 'D'))
-            valid = 1;
-        if (valid) {
+        /* Some receivers retain coordinates and mode during a void epoch. */
+        if (i >= 10 && *item[2] == 'A' && *item[3] && *item[4] && *item[5] && *item[6]) {
             priv->direction = g_ascii_strtod(item[8], NULL);
             priv->speed = g_ascii_strtod(item[7], NULL);
             priv->speed *= 1.852;

@@ -45,16 +45,34 @@ def configure(source: bytes, port: int, language: str) -> bytes:
     source = replace_once(source, b'\t\t<!-- Traffic -->',
                           b'\t\t<osd type="text"/>\n'
                           b'\t\t<speech type="espeak" cps="15"/>\n\t\t<!-- Traffic -->')
+    source = replace_once(source, b'default_layout="Car"', b'default_layout="Car" osd_configuration="1"')
+    for profile, speed, distance, depth in (("bike", 3, 8, 3500), ("pedestrian", 2, 5, 1500)):
+        start = source.index(f'<vehicleprofile name="{profile}"'.encode())
+        end = source.index(b"</vehicleprofile>", start)
+        block = source[start:end]
+        # Only load street-level detail along the trip and around the endpoints.
+        block = re.sub(rb'route_depth="[^"]+"', f'route_depth="18:25%,18:{depth}"'.encode(), block)
+        block = re.sub(rb'static_speed="\d+" static_distance="\d+"',
+                       f'static_speed="{speed}" static_distance="{distance}"'.encode(), block)
+        if profile == "bike":
+            block = block.replace(b'path,track_ground', b'path,track_ground,track_unpaved,track_grass')
+            for road, cost_speed in (("street_2_city", 18), ("street_3_city", 16),
+                                     ("street_4_land", 14), ("street_n_lanes", 13)):
+                block = re.sub(rb'(<roadprofile item_types="' + road.encode() + rb'[^"]*" speed=")20',
+                               lambda m: m[1] + str(cost_speed).encode(), block)
+        source = source[:start] + block + source[end:]
     source = menu.transform(hud.transform(source))
     # These labels are generated after the gettext catalogue is built.
     if language == "fr":
         for label, translation in (
-            ("Remaining", "Reste"), ("Arrival", "Arrivée"),
+            ("Speed", "Vitesse"), ("Course", "Cap"), ("Remaining", "Reste"), ("Arrival", "Arrivée"),
             ("No route found", "Aucun itinéraire"), ("Waiting for GPS", "En attente du GPS"),
             ("Calculating route", "Calcul en cours"), ("Recalculating route", "Nouveau calcul"),
         ):
             source = replace_once(source, f'label="{label}"'.encode(), f'label="{translation}"'.encode())
         for label, translation in (
+            ("Travel", "Trajet"), ("Driving", "Voiture"), ("Walking", "À pied"), ("Cycling", "Vélo"),
+            ("Compass", "Boussole"), ("Tracks", "Traces"), ("Day/night", "Jour/nuit"),
             ("Nearby", "À proximité"), ("Fuel", "Carburant"), ("Charging", "Recharge"),
             ("Food", "Restaurants"), ("Shops", "Commerces"), ("Lodging", "Hébergement"),
             ("Data licences", "Licences"),
@@ -88,7 +106,9 @@ def stage_runtime(build: Path, locales: Path, output: Path, *, port: int = 7,
         copy2(ROOT / "navit/navit.dtd", stage / "navit.dtd")
         (stage / "navit.xml").write_bytes(configure((binary / "navit.xml").read_bytes(), port, language))
         for name in LAYOUTS:
-            (stage / name).write_bytes(layout.transform((binary / name).read_bytes()))
+            for mode in ("Car", "Cycling", "Walking"):
+                target = name.replace("_car", "_" + mode.lower())
+                (stage / target).write_bytes(layout.transform((binary / name).read_bytes(), mode))
 
         image_dir = stage / "icons"
         image_dir.mkdir()

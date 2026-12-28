@@ -2453,16 +2453,17 @@ int relation_member_parse(char *relation_member_string, struct relation_member *
     return 1;
 }
 
-static int search_relation_member(struct item_bin *ib, char *role, struct relation_member *memb, int *min_count) {
-    char *str = NULL;
-    int count = 0;
-    while ((str = item_bin_get_attr(ib, attr_osm_member, str))) {
-        count++;
-        if (!relation_member_parse(str, memb))
-            continue;
-        if (!g_strcmp0(memb->role, role) && (!min_count || *min_count < count)) {
-            if (min_count)
-                *min_count = count;
+/* The offset is in 32-bit words. Reset it to zero for each new role. */
+static int search_relation_member(struct item_bin *ib, const char *role, struct relation_member *memb, int *offset) {
+    int pos = *offset ? *offset : 3 + ib->clen;
+    while (pos < ib->len) {
+        struct attr_bin *ab = (struct attr_bin *)((unsigned char *)ib + (size_t)pos * 4);
+        if (ab->len < 1 || ab->len > ib->len - pos)
+            return 0;
+        pos += ab->len + 1;
+        if (ab->type == attr_osm_member && ab->len > 1 && relation_member_parse((char *)(ab + 1), memb)
+            && !g_strcmp0(memb->role, role)) {
+            *offset = pos;
             return 1;
         }
     }
@@ -2686,7 +2687,7 @@ static void process_associated_streets_setup(FILE *in, struct relations *relatio
     long long relid;
     struct item_bin *ib;
     struct relations_func *relations_func;
-    int min_count;
+    int member_offset;
 
     fseek(in, 0, SEEK_SET);
     relations_func = relations_func_new(process_associated_street_member, fp);
@@ -2702,21 +2703,21 @@ static void process_associated_streets_setup(FILE *in, struct relations *relatio
             rel->name = (char *)(rel + 1);
             g_strlcpy(rel->name, name, namelen);
         }
-        min_count = 0;
-        while (search_relation_member(ib, "street", &relm, &min_count)) {
+        member_offset = 0;
+        while (search_relation_member(ib, "street", &relm, &member_offset)) {
             if (relm.type == rel_member_way)
                 relations_add_relation_member_entry(relations, relations_func, rel, NULL, relm.type, relm.id);
         }
-        min_count = 0;
-        while (search_relation_member(ib, "house", &relm, &min_count)) {
+        member_offset = 0;
+        while (search_relation_member(ib, "house", &relm, &member_offset)) {
             relations_add_relation_member_entry(relations, relations_func, rel, NULL, relm.type, relm.id);
         }
-        min_count = 0;
-        while (search_relation_member(ib, "addr:houselink", &relm, &min_count)) {
+        member_offset = 0;
+        while (search_relation_member(ib, "addr:houselink", &relm, &member_offset)) {
             relations_add_relation_member_entry(relations, relations_func, rel, NULL, relm.type, relm.id);
         }
-        min_count = 0;
-        while (search_relation_member(ib, "address", &relm, &min_count)) {
+        member_offset = 0;
+        while (search_relation_member(ib, "address", &relm, &member_offset)) {
             relations_add_relation_member_entry(relations, relations_func, rel, NULL, relm.type, relm.id);
         }
     }
@@ -3214,14 +3215,14 @@ static void process_multipolygons_setup_one(struct item_bin *ib, struct relation
         int inner_count = 0;
         long long relid;
         int a;
-        int min_count;
+        int member_offset;
         struct multipolygon *p_multipolygon;
         relid = item_bin_get_relationid(ib);
-        min_count = 0;
+        member_offset = 0;
         /* allocate a slot for inner and outer */
         outer = g_malloc0(sizeof(struct relation_member));
         inner = g_malloc0(sizeof(struct relation_member));
-        while (search_relation_member(ib, "outer", &(outer[outer_count]), &min_count)) {
+        while (search_relation_member(ib, "outer", &(outer[outer_count]), &member_offset)) {
             if (outer[outer_count].type != rel_member_way)
                 osm_warning("relation", relid, 0, "multipolygon: wrong type for outer member\n");
             outer_count++;
@@ -3232,8 +3233,8 @@ static void process_multipolygons_setup_one(struct item_bin *ib, struct relation
          * There are still such multipolygons. Rescue most of them, by treating the role less members
          * as outer. These multiolygons are treated a mistake nowadays, but even now some editing tools
          * seem to create such.*/
-        min_count = 0;
-        while (search_relation_member(ib, "", &(outer[outer_count]), &min_count)) {
+        member_offset = 0;
+        while (search_relation_member(ib, "", &(outer[outer_count]), &member_offset)) {
             // osm_warning("relation",relid,0,"multipolygon: using empty role type as outer\n");
             if (outer[outer_count].type != rel_member_way)
                 osm_warning("relation", relid, 0, "multipolygon: wrong type for outer member\n");
@@ -3241,8 +3242,8 @@ static void process_multipolygons_setup_one(struct item_bin *ib, struct relation
             /*realloc outer to make space for next */
             outer = g_realloc(outer, sizeof(struct relation_member) * (outer_count + 1));
         }
-        min_count = 0;
-        while (search_relation_member(ib, "inner", &(inner[inner_count]), &min_count)) {
+        member_offset = 0;
+        while (search_relation_member(ib, "inner", &(inner[inner_count]), &member_offset)) {
             if (inner[inner_count].type != rel_member_way)
                 osm_warning("relation", relid, 0, "multipolygon: wrong type for inner member\n");
             inner_count++;
@@ -3262,7 +3263,7 @@ static void process_multipolygons_setup_one(struct item_bin *ib, struct relation
             for (a = 0; a < inner_count; a++)
                 relations_add_relation_member_entry(relations, relations_func, p_multipolygon, (gpointer)1,
                                                     inner[a].type, inner[a].id);
-            *multipolygons = g_list_append(*multipolygons, p_multipolygon);
+            *multipolygons = g_list_prepend(*multipolygons, p_multipolygon);
         }
         /* clean up*/
         g_free(inner);
@@ -3372,10 +3373,10 @@ static GList **process_multipolygons_setup(FILE *in, int thread_count, struct re
     for (i = 0; i < thread_count; i++)
         g_thread_join(sthread[i].thread);
 
-    /* rescue the resulting glist */
+    /* Restore input order once per worker. */
     multipolygons = g_malloc0(sizeof(GList *) * thread_count);
     for (i = 0; i < thread_count; i++)
-        multipolygons[i] = sthread[i].multipolygons;
+        multipolygons[i] = g_list_reverse(sthread[i].multipolygons);
 
     /* free the thread storage */
     g_free(sthread);
@@ -3569,35 +3570,35 @@ static void process_turn_restrictions_setup_one(struct item_bin *ib, struct rela
                                                 struct relations_func *relations_func, GList **turn_restrictions) {
     struct relation_member fromm, tom, viam, tmpm;
     long long relid;
-    int min_count;
+    int member_offset;
 
     if (ib != NULL) {
         struct turn_restriction *turn_restriction;
         relid = item_bin_get_relationid(ib);
-        min_count = 0;
-        if (!search_relation_member(ib, "from", &fromm, &min_count)) {
+        member_offset = 0;
+        if (!search_relation_member(ib, "from", &fromm, &member_offset)) {
             osm_warning("relation", relid, 0, "turn restriction: from member missing\n");
             return;
         }
-        if (search_relation_member(ib, "from", &tmpm, &min_count)) {
+        if (search_relation_member(ib, "from", &tmpm, &member_offset)) {
             osm_warning("relation", relid, 0, "turn restriction: multiple from members\n");
             return;
         }
-        min_count = 0;
-        if (!search_relation_member(ib, "to", &tom, &min_count)) {
+        member_offset = 0;
+        if (!search_relation_member(ib, "to", &tom, &member_offset)) {
             osm_warning("relation", relid, 0, "turn restriction: to member missing\n");
             return;
         }
-        if (search_relation_member(ib, "to", &tmpm, &min_count)) {
+        if (search_relation_member(ib, "to", &tmpm, &member_offset)) {
             osm_warning("relation", relid, 0, "turn restriction: multiple to members\n");
             return;
         }
-        min_count = 0;
-        if (!search_relation_member(ib, "via", &viam, &min_count)) {
+        member_offset = 0;
+        if (!search_relation_member(ib, "via", &viam, &member_offset)) {
             osm_warning("relation", relid, 0, "turn restriction: via member missing\n");
             return;
         }
-        if (search_relation_member(ib, "via", &tmpm, &min_count)) {
+        if (search_relation_member(ib, "via", &tmpm, &member_offset)) {
             osm_warning("relation", relid, 0, "turn restriction: multiple via member\n");
             return;
         }
@@ -3626,7 +3627,7 @@ static void process_turn_restrictions_setup_one(struct item_bin *ib, struct rela
         relations_add_relation_member_entry(relations, relations_func, turn_restriction, (gpointer)1, viam.type,
                                             viam.id);
         relations_add_relation_member_entry(relations, relations_func, turn_restriction, (gpointer)2, tom.type, tom.id);
-        *turn_restrictions = g_list_append(*turn_restrictions, turn_restriction);
+        *turn_restrictions = g_list_prepend(*turn_restrictions, turn_restriction);
     }
 }
 
@@ -3727,10 +3728,10 @@ static GList **process_turn_restrictions_setup(FILE *in, int thread_count, struc
     for (i = 0; i < thread_count; i++)
         g_thread_join(sthread[i].thread);
 
-    /* rescue the resulting glist */
+    /* Restore input order once per worker. */
     turn_restrictions = g_malloc0(sizeof(GList *) * thread_count);
     for (i = 0; i < thread_count; i++)
-        turn_restrictions[i] = sthread[i].turn_restrictions;
+        turn_restrictions[i] = g_list_reverse(sthread[i].turn_restrictions);
 
     /* free the thread storage */
     g_free(sthread);
@@ -3793,33 +3794,33 @@ void process_turn_restrictions_old(FILE *in, FILE *coords, FILE *ways, FILE *way
     struct item_bin *ib,*from=(struct item_bin *)from_buffer,*to=(struct item_bin *)to_buffer,
                          *via=(struct item_bin *)via_buffer;
     struct coord *fromc,*toc,*viafrom,*viato,*tmp;
-    int min_count;
+    int member_offset;
     while ((ib=read_item(in))) {
         relid=item_bin_get_relationid(ib);
-        min_count=0;
-        if (!search_relation_member(ib, "from",&fromm,&min_count)) {
+        member_offset=0;
+        if (!search_relation_member(ib, "from",&fromm,&member_offset)) {
             osm_warning("relation",relid,0,"turn restriction: from member missing\n");
             continue;
         }
-        if (search_relation_member(ib, "from",&tmpm,&min_count)) {
+        if (search_relation_member(ib, "from",&tmpm,&member_offset)) {
             osm_warning("relation",relid,0,"turn restriction: multiple from members\n");
             continue;
         }
-        min_count=0;
-        if (!search_relation_member(ib, "to",&tom,&min_count)) {
+        member_offset=0;
+        if (!search_relation_member(ib, "to",&tom,&member_offset)) {
             osm_warning("relation",relid,0,"turn restriction: to member missing\n");
             continue;
         }
-        if (search_relation_member(ib, "to",&tmpm,&min_count)) {
+        if (search_relation_member(ib, "to",&tmpm,&member_offset)) {
             osm_warning("relation",relid,0,"turn restriction: multiple to members\n");
             continue;
         }
-        min_count=0;
-        if (!search_relation_member(ib, "via",&viam,&min_count)) {
+        member_offset=0;
+        if (!search_relation_member(ib, "via",&viam,&member_offset)) {
             osm_warning("relation",relid,0,"turn restriction: via member missing\n");
             continue;
         }
-        if (search_relation_member(ib, "via",&tmpm,&min_count)) {
+        if (search_relation_member(ib, "via",&tmpm,&member_offset)) {
             osm_warning("relation",relid,0,"turn restriction: multiple via member\n");
             continue;
         }

@@ -1,17 +1,17 @@
 # Navit Pocket
 
-Navit Pocket is an offline GPS navigator for Windows Mobile and Pocket PC. You can search for addresses and nearby places, get spoken directions and run it straight from an SD card.
+Navit Pocket is an offline GPS navigator for Windows Mobile and Pocket PC. You can search for addresses and nearby places, plan trips on foot, by bike or by car, get spoken directions and run it straight from an SD card.
 
 <img src="docs/navit-pocket-route.png" alt="Night driving near Calgary Airport on a VGA screen, keeping right in 1.5 km" width="200">
 
-[Quick start](#quick-start) · [Supported devices](#supported-devices) · [Make a map](#make-a-map) · [Install Navit](#install-navit) · [Set up GPS](#set-up-gps) · [Plan a drive](#plan-a-drive) · [Update a map](#update-a-map) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+[Quick start](#quick-start) · [Supported devices](#supported-devices) · [Make a map](#make-a-map) · [Install Navit](#install-navit) · [Set up GPS](#set-up-gps) · [Travel modes](#travel-modes) · [GPX tracks](#gpx-tracks) · [Update a map](#update-a-map) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 ## Quick start
 
-1. Get **Navit Pocket Map Builder** for Windows or Linux from [GitHub Releases](https://github.com/roge-rm/navit-pocket/releases). Extract the archive and [open Map Builder](#open-map-builder).
-2. [Make a map](#make-a-map) for your area. Start with **Car**.
-3. [Export the install](#install-navit) to an SD card. [Check the GPS port](#set-up-gps).
-4. On the handheld, open `navit.exe` in File Explorer. Tap **Menu**, then **Search** to [choose a destination](#plan-a-drive).
+1. Download your region from [Navit Pocket Maps](https://github.com/roge-rm/navit-pocket-maps/releases/latest). Each ZIP includes the app. For other regions, get [Map Builder](https://github.com/roge-rm/navit-pocket/releases/latest) and [make a map](#make-a-map).
+2. Extract the ZIP and copy the whole `navit` folder to your SD card. If you already use Navit, [update just the map](https://github.com/roge-rm/navit-pocket-maps#update-a-map).
+3. Open `navit/navit.exe` in File Explorer and [set up GPS](#set-up-gps).
+4. Tap **Menu**, then **Travel** to choose a mode. Use **Search** to [plan a trip](#plan-a-trip).
 
 ## Supported devices
 
@@ -46,6 +46,9 @@ On Windows, save card images on an NTFS drive. The Linux package is built on Ubu
 |---|---|
 | **Car** | Roads, address search and places for **Nearby** |
 | **Car with more detail** | Adds buildings, land cover, small waterways, paths and minor service roads |
+| **Walking** | Paths, steps, crossings, bridge markers, minor service roads, buildings, land cover, small waterways and places |
+| **Cycling** | Paths, cycleways, steps, crossings, bridge markers, minor service roads, land cover, small waterways and places |
+| **All-purpose** | All the details above for switching between travel modes |
 | **Custom** | Choose each of those details separately and whether to keep points of interest |
 
 ## Install Navit
@@ -71,9 +74,21 @@ Navit opens `COM7` by default. If your built-in receiver uses that port, you’r
 2. In Navit, tap **Menu**, **Settings**, then **GPS port**.
 3. Use the arrows to choose the port and tap **Save**. Quit Navit and reopen it to use the new port. If the Bluetooth browser opens, choose the receiver.
 
-## Plan a drive
+## Travel modes
 
-Tap **Menu**, then **Search**. Choose the country if asked, enter a town and pick a street or house number. Tap **Set as destination**. The top of the map shows the next turn and the distance to it. The bottom shows the distance left and your estimated arrival time.
+Tap **Menu**, then **Travel**. Navit remembers the mode you pick. If you use more than one mode, build an **All-purpose** map. Changing modes can't add paths left out of a Car map.
+
+| Mode | Map | During a trip |
+|---|---|---|
+| **Driving** | Wide view, heading up | Distance left and arrival time |
+| **Cycling** | Cycleways in green, heading up | Distance left and speed |
+| **Walking** | Footpaths in green, north up | Distance left and GPS course |
+
+On the walking and cycling maps, dashed brown lines are trails, short red bars are steps, orange rings mark crossings and purple rings mark bridges. Coverage depends on the local OpenStreetMap data.
+
+### Plan a trip
+
+Tap **Menu**, then **Search**. Choose the country if asked, enter a town and pick a street or house number. Tap **Set as destination**. The top of the map shows the next turn and the distance to it. To switch the map between day and night, tap **Settings**, **Display**, then **Day/night**.
 
 | Control | What it does |
 |---|---|
@@ -82,9 +97,18 @@ Tap **Menu**, then **Search**. Choose the country if asked, enter a town and pic
 | **Bookmarks** | Open a saved place |
 | **History** | Reopen a previous destination |
 | **Nearby** | Find fuel, charging, food, shops, lodging or services |
-| **Route** | View or change the current route |
+| **Travel** → **Route** | View or change the current route |
+| **Travel** → **Compass** | Show the bearing and straight-line distance to a waypoint or the route destination |
+
+Choose **Direct waypoint** on a place or bookmark to point straight to it, even off the road network. For a point on the map, tap the point and choose **Direct waypoint**. The compass uses GPS course while moving and faces north when stopped. **Map** keeps the waypoint, **Clear** removes it. A direct waypoint takes priority over a route on the compass and leaves the road route in place.
 
 To quit, tap **Menu**, **Settings**, **Tools**, then **Quit**. Do this before removing a card Navit is running from or changing the map.
+
+## GPX tracks
+
+Tap **Menu**, **Travel**, **Tracks**, then **Record track**. Look for **REC** on the map. Go back to **Tracks** and tap **Stop recording** when you finish. The GPX file is in the installation's `data/tracks` folder and contains your location and time.
+
+To play a recording, select its name in **Tracks**. You can also copy a GPX file with track or route points into that folder. **Replay** replaces the GPS position with one point per second, regardless of the times in the file. Speed is calculated at that rate. **Stop playback** or the end of the file returns you to GPS.
 
 ## Update a map
 
@@ -103,6 +127,12 @@ The updater on the handheld only works with `\iPAQ File Store\navit`. If your de
 To update that folder, choose **Export update card**. Copy the exported files to a spare card or write the update image to it. Open `navit-update.exe` on the card. If the update is interrupted, run the updater again before opening Navit.
 
 ## Screenshots
+
+| Travel modes | Walking across the Bow River | Cycling the same route |
+|:---:|:---:|:---:|
+| <img src="docs/navit-pocket-travel.png" alt="Travel menu with three modes, route, compass and tracks" width="160"> | <img src="docs/navit-pocket-walkzoom.png" alt="Walking route with footpaths in green" width="160"> | <img src="docs/navit-pocket-cycletrip.png" alt="Cycling guidance with distance and speed" width="160"> |
+
+<img src="docs/navit-pocket-compass.png" alt="Compass pointing to a waypoint 37 metres away" width="200">
 
 ### Windows Mobile 5 · 240 × 320
 
@@ -125,7 +155,7 @@ Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`.
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.6.0
+bash pocket/java/package.sh build/java-kit build/java-app v0.7.0
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.

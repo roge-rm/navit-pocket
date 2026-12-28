@@ -1716,6 +1716,10 @@ static struct osd_priv *osd_compass_new(struct navit *nav, struct osd_methods *m
     return (struct osd_priv *)opc;
 }
 
+#ifdef HAVE_API_WIN32_CE
+#include "pocket_compass.h"
+#endif
+
 struct osd_button {
     int use_overlay;
     struct callback *draw_cb;  /*!< Callback for the postdraw event */
@@ -3181,6 +3185,8 @@ struct osd_text {
     int timeout_ms;
 #ifdef HAVE_API_WIN32_CE
     struct graphics_font *compact;
+    struct callback *fix_cb;
+    struct event_timeout *fix_timer;
 #endif
 };
 
@@ -3533,6 +3539,14 @@ static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, stru
                 navit_get_attr(navit, attr_vehicle, &vehicle_attr, NULL);
             }
             if (vehicle_attr.u.vehicle) {
+#ifdef HAVE_API_WIN32_CE
+                if (oti->attr_typ == attr_position_speed && !pocket_fix(vehicle_attr.u.vehicle)) {
+                    value = g_strdup("--");
+                } else if (oti->attr_typ == attr_position_direction && oti->format && !strcmp(oti->format, "course")) {
+                    int course = pocket_course(vehicle_attr.u.vehicle);
+                    value = course < 0 ? g_strdup("--") : g_strdup_printf("%03d°", course);
+                } else
+#endif
                 if (vehicle_get_attr(vehicle_attr.u.vehicle, oti->attr_typ, &attr, NULL)) {
                     value = osd_text_format_attr(&attr, oti->format, imperial);
                 }
@@ -3883,6 +3897,15 @@ static void osd_text_first_draw(struct osd_priv_common *opc) {
     graphics_add_callback(navit_get_graphics(nav), this->dismiss_key_cb);
 }
 
+#ifdef HAVE_API_WIN32_CE
+static void pocket_refresh_fix(struct osd_priv_common *opc) {
+    struct attr v;
+    struct navit *nav = opc->osd_item.navit;
+    if (opc->osd_item.configured && navit_get_attr(nav, attr_vehicle, &v, NULL) && !pocket_fix(v.u.vehicle))
+        osd_text_draw(opc, nav, v.u.vehicle);
+}
+#endif
+
 static void osd_text_init(struct osd_priv_common *opc, struct navit *nav) {
     struct osd_text *this = (struct osd_text *)opc->data;
 
@@ -3900,6 +3923,14 @@ static void osd_text_init(struct osd_priv_common *opc, struct navit *nav) {
         navit_add_callback(nav, this->click_cb);
     }
     osd_text_prepare(opc, nav);
+#ifdef HAVE_API_WIN32_CE
+    if (this->items && this->items->section == attr_vehicle
+        && (this->items->attr_typ == attr_position_direction || this->items->attr_typ == attr_position_speed)
+        && !this->fix_cb) {
+        this->fix_cb = callback_new_1(callback_cast(pocket_refresh_fix), opc);
+        this->fix_timer = event_add_timeout(1000, 1, this->fix_cb);
+    }
+#endif
     osd_text_draw(opc, nav, NULL);
 }
 
@@ -3945,6 +3976,7 @@ static void osd_text_destroy(struct osd_priv *priv) {
     osd_remove_callback(nav, &this->click_cb);
     osd_remove_callback(nav, &this->graphics_ready_cb);
 #ifdef HAVE_API_WIN32_CE
+    osd_remove_timeout(&this->fix_timer, &this->fix_cb);
     if (this->compact)
         graphics_font_destroy(this->compact);
 #endif
@@ -4625,6 +4657,9 @@ static struct osd_priv *osd_auxmap_new(struct navit *nav, struct osd_methods *me
 
 void plugin_init(void) {
     plugin_register_category_osd("compass", osd_compass_new);
+#ifdef HAVE_API_WIN32_CE
+    plugin_register_category_osd("pocket_compass", pocket_new);
+#endif
     plugin_register_category_osd("navigation_next_turn", osd_nav_next_turn_new);
     plugin_register_category_osd("button", osd_button_new);
     plugin_register_category_osd("toggle_announcer", osd_nav_toggle_announcer_new);

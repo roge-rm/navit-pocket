@@ -8,6 +8,9 @@ RULES = Path(__file__).resolve().with_name("map-rules-car.txt")
 PROFILES = {
     "car": "Car",
     "car-with-more-detail": "Car with more detail",
+    "walking": "Walking",
+    "cycling": "Cycling",
+    "all-purpose": "All-purpose",
     "custom": "Custom",
 }
 
@@ -22,6 +25,14 @@ ROUTING_SEARCH_DETAILS = {
 }
 DETAILS = DISPLAY_DETAILS | ROUTING_SEARCH_DETAILS
 CAR_DETAILS = frozenset({"pois"})
+PATH_DETAILS = CAR_DETAILS | {"paths", "service-roads"}
+PRESETS = {
+    "car": CAR_DETAILS,
+    "car-with-more-detail": frozenset(DETAILS),
+    "walking": frozenset(DETAILS),
+    "cycling": PATH_DETAILS | {"land-cover"},
+    "all-purpose": frozenset(DETAILS),
+}
 
 # Fallback way rules let maptool keep a road, boundary or address
 # interpolation when an optional detail rule also matches it.
@@ -74,7 +85,7 @@ def profile_details(profile: str, details: Iterable[str] | None = None) -> froze
         return choices
     if details is not None:
         raise ValueError("Choose the Custom profile to select map details")
-    return CAR_DETAILS if profile == "car" else frozenset(DETAILS)
+    return PRESETS[profile]
 
 
 def rules_for(details: frozenset[str], work: Path) -> Path:
@@ -94,6 +105,13 @@ def rules_for(details: frozenset[str], work: Path) -> Path:
     for option, rules in EXTRA_RULES.items():
         if option in details:
             lines.extend(f"v\t{tags}\t{item}" for tags, item in rules)
+
+    if "paths" in details:
+        # Independent markers preserve the routing type of the underlying way.
+        lines.extend(("n\thighway=crossing\tpoi_crossing",
+                      "?\tbridge=1,highway=*\tpoi_bridge",
+                      "?\tbridge=boardwalk,highway=*\tpoi_bridge",
+                      "?\tbridge=viaduct,highway=*\tpoi_bridge"))
 
     path = work / "map-rules.txt"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

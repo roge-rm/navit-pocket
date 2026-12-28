@@ -1465,7 +1465,14 @@ static int navit_cmd_spawn(struct navit *this, char *function, struct attr **in,
     return 0;
 }
 
+#ifdef HAVE_API_WIN32_CE
+#include "pocket_travel.h"
+#endif
+
 static struct command_table commands[] = {
+#ifdef HAVE_API_WIN32_CE
+    {"pocket_mode",                command_cast(navit_cmd_pocket_mode)               },
+#endif
     {"zoom_in",                    command_cast(navit_cmd_zoom_in)                   },
     {"zoom_out",                   command_cast(navit_cmd_zoom_out)                  },
     {"zoom_to_route",              command_cast(navit_cmd_zoom_to_route)             },
@@ -2166,6 +2173,9 @@ int navit_init(struct navit *this_) {
     dbg(lvl_info, "Initializing graphics");
     dbg(lvl_info, "Setting Vehicle");
     navit_set_vehicle(this_, this_->vehicle);
+#ifdef HAVE_API_WIN32_CE
+    pocket_restore_mode(this_);
+#endif
     dbg(lvl_info, "Adding dynamic maps to mapset %p", this_->mapsets);
     if (this_->mapsets) {
         struct mapset_handle *msh;
@@ -3499,6 +3509,10 @@ int navit_set_vehicleprofile_name(struct navit *this_, char *name) {
         if (vehicleprofile_get_attr(l->data, attr_name, &attr, NULL)) {
             if (!strcmp(attr.u.str, name)) {
                 navit_set_vehicleprofile(this_, l->data);
+#ifdef HAVE_API_WIN32_CE
+                if (this_->ready == 3)
+                    pocket_apply_mode(this_, name, 1);
+#endif
                 return 1;
             }
         }

@@ -412,10 +412,10 @@ public final class MapBuilder {
         buildMap.setEnabled(!busy && (!remote || listing.getSelectedValue() != null));
         String selectedProfile = (String) profile.getSelectedItem();
         boolean custom = "custom".equals(selectedProfile);
+        var included = custom ? customDetails : MapBuild.PRESETS.get(selectedProfile);
         details.forEach((key, option) -> {
             option.setEnabled(!busy && custom);
-            option.setSelected(custom ? customDetails.contains(key)
-                    : "car-with-more-detail".equals(selectedProfile) || key.equals("pois"));
+            option.setSelected(included.contains(key));
         });
         downloadInfo.setText(sourceInfo == null ? " " : "Published " + sourceInfo.date() + "  ·  " + size(sourceInfo.size()));
         if (sourceInfo != null && sourceInfo.size() > 0) {

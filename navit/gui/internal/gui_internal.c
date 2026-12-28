@@ -993,6 +993,10 @@ static void gui_internal_cmd_delete_waypoint(struct gui_priv *this, struct widge
  *
  * @note Position input can be done either using pc_in or g_in (if both are provided, pc_in takes precedence)
  */
+#ifdef HAVE_API_WIN32_CE
+#include "pocket_compass.h"
+#endif
+
 /* meaning of the bits in "flags":
  * 1: "Streets"
  * 2: "House numbers"
@@ -1119,6 +1123,9 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
                                             gui_internal_cmd_set_destination, g_strdup(name)));
         wbc->data_free = g_free_func;
         wbc->c = pc;
+#ifdef HAVE_API_WIN32_CE
+        gui_internal_waypoint_button(this, wtable, pc);
+#endif
         if (navit_get_destination_count(this->nav) >= 1) {
             gui_internal_widget_append(wtable, row = gui_internal_widget_table_row_new(
                                                    this, gravity_left | orientation_horizontal | flags_fill));

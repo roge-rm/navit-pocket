@@ -47,6 +47,11 @@ struct point;
 struct vehicle;
 
 #ifdef HAVE_API_WIN32_CE
+#include <stdio.h>
+enum pocket_track_state { POCKET_IDLE, POCKET_RECORDING, POCKET_PLAYING, POCKET_TRACK_ERROR };
+enum pocket_track_state vehicle_track_state(struct vehicle *v);
+int vehicle_track_start(struct vehicle *v, FILE *file, int play);
+int vehicle_track_stop(struct vehicle *v);
 int vehicle_gps_port(const char *source);
 int vehicle_saved_gps_port(void);
 int vehicle_save_gps_port(int port);
