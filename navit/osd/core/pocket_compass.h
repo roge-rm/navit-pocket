@@ -12,7 +12,7 @@ struct pocket_compass {
     struct event_timeout *timer;
     struct graphics_gc *accent;
     struct pcoord target;
-    int waypoint, previous, badge, state, fix;
+    int waypoint, previous, badge, state, fix, had_fix, link, visible, signal;
 };
 
 static int pocket_fix(struct vehicle *v) {
@@ -46,6 +46,15 @@ static const char *pocket_badge(int state) {
     }
 }
 
+static const char *pocket_acquiring(struct pocket_reception gps, int had_fix, char *counts) {
+    if (had_fix || gps.link == POCKET_RETRYING || gps.link < 0)
+        return "GPS !";
+    if (!gps.visible)
+        return "GPS...";
+    g_snprintf(counts, 16, "GPS %d/%d", gps.signal, gps.visible);
+    return counts;
+}
+
 static void pocket_compass_draw(struct osd_priv_common *opc, struct navit *nav, struct vehicle *v) {
     struct osd_item *i = &opc->osd_item;
     struct pocket_compass *c = (void *)opc->data;
@@ -64,12 +73,17 @@ static void pocket_compass_draw(struct osd_priv_common *opc, struct navit *nav, 
     struct pocket_reception gps = pocket_reception_read(v);
     badge = pocket_badge(gps.track);
     if (c->badge) {
+        char counts[16];
+        c->had_fix |= gps.fix;
+        c->link = gps.link;
+        c->visible = gps.visible;
+        c->signal = gps.signal;
         c->state = gps.track;
         c->fix = gps.fix;
         if (gps.track == POCKET_RECORDING && !gps.fix)
             badge = "REC !";
         if (!badge && !gps.fix)
-            badge = "GPS !";
+            badge = pocket_acquiring(gps, c->had_fix, counts);
         if (!badge) {
             int visible = !graphics_is_disabled(i->gr);
             graphics_overlay_disable(i->gr, 1);
@@ -197,7 +211,8 @@ static void pocket_tick(struct osd_priv_common *opc) {
         struct pocket_reception gps = pocket_reception_read(navit_get_attr(nav, attr_vehicle, &a, NULL)
                                                                ? a.u.vehicle : NULL);
         int hidden = gps.fix && !pocket_badge(gps.track);
-        if (gps.track == c->state && gps.fix == c->fix && graphics_is_disabled(opc->osd_item.gr) == hidden)
+        if (gps.track == c->state && gps.fix == c->fix && graphics_is_disabled(opc->osd_item.gr) == hidden
+            && (hidden || (gps.link == c->link && gps.visible == c->visible && gps.signal == c->signal)))
             return;
     }
     pocket_compass_draw(opc, nav, NULL);

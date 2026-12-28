@@ -160,7 +160,12 @@ struct navit {
     struct callback *motion_timeout_callback;
     int pan_prefetch;
 #ifdef HAVE_API_WIN32_CE
+    struct coord_geo last_fix;
+    int have_last_fix;
     int graph_view_drawn;
+    int frame_pending, frame_current;
+    struct callback *frame_callback, *light_callback;
+    struct event_timeout *light_timer;
     long scale_before_preview;
 #endif
     int ignore_button;
@@ -405,10 +410,22 @@ char *navit_get_user_data_directory(int create) {
     return dir;
 }
 
+#ifdef HAVE_API_WIN32_CE
+static void navit_frame_finished(struct navit *n, int cancelled) {
+    /* A second async request is ignored while the first is loading. */
+    n->frame_current = !cancelled && n->frame_pending == 1;
+    n->frame_pending = 0;
+}
+#endif
+
 void navit_draw_async(struct navit *this_, int async) {
+    struct callback *finished = NULL;
 #ifdef HAVE_API_WIN32_CE
     struct attr status;
     this_->graph_view_drawn = 0;
+    this_->frame_current = 0;
+    if (this_->frame_pending)
+        this_->frame_pending = 2;
 #endif
 
     if (this_->blocked) {
@@ -421,10 +438,17 @@ void navit_draw_async(struct navit *this_, int async) {
     } else {
         transform_setup_source_rect(this_->trans);
     }
-    graphics_draw(this_->gra, this_->displaylist, this_->mapsets->data, this_->trans, this_->layout_current, async,
-                  NULL, this_->graphics_flags | 1);
 #ifdef HAVE_API_WIN32_CE
-    /* Only a synchronous draw is known to show the current transform. */
+    if (async) {
+        if (!this_->frame_pending)
+            this_->frame_pending = 1;
+        finished = this_->frame_callback;
+    }
+#endif
+    graphics_draw(this_->gra, this_->displaylist, this_->mapsets->data, this_->trans, this_->layout_current, async,
+                  finished, this_->graphics_flags | 1);
+#ifdef HAVE_API_WIN32_CE
+    /* Keep graph redraw suppression limited to synchronous frames. */
     if (!async && this_->route && route_get_attr(this_->route, attr_route_status, &status, NULL)
         && status.u.num == route_status_building_graph)
         this_->graph_view_drawn = 1;
@@ -442,7 +466,7 @@ int navit_get_ready(struct navit *this_) {
 
 void navit_draw_displaylist(struct navit *this_) {
 #ifdef HAVE_API_WIN32_CE
-    this_->graph_view_drawn = 0;
+    this_->graph_view_drawn = this_->frame_current = 0;
 #endif
     if (this_->ready == 3)
         graphics_displaylist_draw(this_->gra, this_->displaylist, this_->trans, this_->layout_current,
@@ -466,7 +490,7 @@ static void navit_map_progress(struct navit *this_) {
         if (map_get_attr(map, attr_progress, &attr, NULL)) {
             char *str = g_strdup_printf("%s           ", attr.u.str);
 #ifdef HAVE_API_WIN32_CE
-            this_->graph_view_drawn = 0;
+            this_->graph_view_drawn = this_->frame_current = 0;
 #endif
             graphics_draw_mode(this_->gra, draw_mode_begin);
             graphics_draw_text_std(this_->gra, 16, str, &p);
@@ -483,7 +507,7 @@ static void navit_redraw_route(struct navit *this_, struct route *route, struct 
     if (attr->type != attr_route_status)
         return;
 #ifdef HAVE_API_WIN32_CE
-    this_->graph_view_drawn = 0;
+    this_->graph_view_drawn = this_->frame_current = 0;
 #endif
     updated = attr->u.num;
     if (this_->ready != 3)
@@ -535,8 +559,9 @@ void navit_handle_resize(struct navit *this_, int w, int h) {
     if (this_->ready == 3) {
         /* About to resize. Cancel drawing whatever it is */
         graphics_draw_cancel(this_->gra, this_->displaylist);
-        /* Prefetch during start so first pan has off-screen map data */
+#ifndef HAVE_API_WIN32_CE
         this_->pan_prefetch = 1;
+#endif
         navit_draw_async(this_, 1);
     }
 }
@@ -1609,6 +1634,9 @@ static int navit_set_graphics(struct navit *this_, struct graphics *gra) {
     graphics_add_callback(gra, this_->button_callback);
     this_->motion_callback = callback_new_attr_1(callback_cast(navit_motion), attr_motion, this_);
     graphics_add_callback(gra, this_->motion_callback);
+#ifdef HAVE_API_WIN32_CE
+    this_->frame_callback = callback_new_1(callback_cast(navit_frame_finished), this_);
+#endif
     this_->predraw_callback = callback_new_attr_1(callback_cast(navit_predraw), attr_predraw, this_);
     graphics_add_callback(gra, this_->predraw_callback);
     return 1;
@@ -2156,6 +2184,36 @@ void navit_window_roadbook_new(struct navit *this_) {
     navit_window_roadbook_update(this_);
 }
 
+#ifdef HAVE_API_WIN32_CE
+/* Use the handheld clock and map centre until the receiver supplies a position.
+ * The sunrise calculation takes UTC, including when local time crosses midnight. */
+static void navit_clock_light(struct navit *n) {
+    SYSTEMTIME now;
+    struct coord_geo pos;
+    double rise, set;
+    int polar;
+    const char *target;
+    struct layout *layout = n->layout_current;
+    if (!n->auto_switch || !layout || (!layout->dayname && !layout->nightname) || !n->gra
+        || n->last_light_minute)
+        return;
+    GetSystemTime(&now);
+    if (now.wYear < 1801 || now.wYear > 2099)
+        return;
+    transform_to_geo(transform_get_projection(n->trans), transform_get_center(n->trans), &pos);
+    polar = __sunriset__(now.wYear, now.wMonth, now.wDay, pos.lng, pos.lat, n->sunrise_degrees, 1, &rise, &set);
+    target = layout_is_daylight(polar, rise, set, (now.wHour * 60 + now.wMinute) * 60)
+                 ? layout->dayname : layout->nightname;
+    if (target)
+        navit_set_layout_by_name(n, target);
+}
+
+static void navit_clock_tick(struct navit *n) {
+    if (!n->blocked && !n->button_pressed)
+        navit_clock_light(n);
+}
+#endif
+
 int navit_init(struct navit *this_) {
     struct mapset *ms;
     struct map *map;
@@ -2311,6 +2369,11 @@ int navit_init(struct navit *this_) {
 
     messagelist_init(this_->messages);
 
+#ifdef HAVE_API_WIN32_CE
+    navit_clock_light(this_);
+    this_->light_callback = callback_new_1(callback_cast(navit_clock_tick), this_);
+    this_->light_timer = event_add_timeout(60000, 1, this_->light_callback);
+#endif
     navit_set_cursors(this_);
 
     callback_list_call_attr_1(this_->attr_cbl, attr_navit, this_);
@@ -2318,7 +2381,9 @@ int navit_init(struct navit *this_) {
     this_->ready |= 1;
     dbg(lvl_info, "ready=%d", this_->ready);
     if (this_->ready == 3) {
+#ifndef HAVE_API_WIN32_CE
         this_->pan_prefetch = 1;
+#endif
         navit_draw_async(this_, 1);
     }
     if (callback)
@@ -3337,13 +3402,51 @@ static void navit_vehicle_draw(struct navit *this_, struct navit_vehicle *nv, st
 }
 
 #ifdef HAVE_API_WIN32_CE
+/* Remember the receiver's position before road snapping or map panning. */
+static void navit_remember_fix(struct navit *this_, struct navit_vehicle *nv) {
+    struct attr a;
+    struct coord_geo *pos;
+
+    if (nv != this_->vehicle || vehicle_track_state(nv->vehicle) == POCKET_PLAYING
+        || !vehicle_get_attr(nv->vehicle, attr_position_valid, &a, NULL) || a.u.num != attr_position_valid_valid
+        || !vehicle_get_attr(nv->vehicle, attr_source, &a, NULL) || vehicle_gps_port(a.u.str) < 0
+        || !vehicle_get_attr(nv->vehicle, attr_position_coord_geo, &a, NULL))
+        return;
+    pos = a.u.coord_geo;
+    if (pos && pos->lat > -90 && pos->lat < 90 && pos->lng >= -180 && pos->lng <= 180) {
+        this_->last_fix = *pos;
+        this_->have_last_fix = 1;
+    }
+}
+
+/* Leave the saved centre alone on trips without a fix. */
+static void navit_save_last_fix(struct navit *this_, const char *path) {
+    struct coord center;
+    FILE *file;
+
+    if (!this_->have_last_fix)
+        return;
+    file = fopen(path, "w");
+    if (file) {
+        transform_from_geo(projection_mg, &this_->last_fix, &center);
+        coord_print(projection_mg, &center, file);
+        fclose(file);
+    }
+}
+
 static int navit_follow_draw_graph_cursor(struct navit *this_, struct navit_vehicle *nv) {
     struct attr status;
     struct transformation *current = this_->trans, *drawn = this_->trans_cursor;
 
-    if (!this_->graph_view_drawn || this_->blocked || this_->pan_prefetch || nv->speed != 0 || !this_->navigation
-        || !navigation_get_attr(this_->navigation, attr_guidance_status, &status, NULL)
-        || status.u.num != status_calculating)
+    if (this_->blocked || this_->pan_prefetch || nv->speed != 0 || !this_->navigation
+        || !navigation_get_attr(this_->navigation, attr_guidance_status, &status, NULL))
+        return 0;
+    if (status.u.num == status_no_destination) {
+        if (!this_->frame_current || !this_->route
+            || !route_get_attr(this_->route, attr_route_status, &status, NULL)
+            || status.u.num != route_status_no_destination)
+            return 0;
+    } else if (!this_->graph_view_drawn || status.u.num != status_calculating)
         return 0;
 
     navit_set_center_cursor(this_, 1, 0);
@@ -3396,6 +3499,9 @@ static void navit_vehicle_update_position(struct navit *this_, struct navit_vehi
     char *description;
 
     profile(0, NULL);
+#ifdef HAVE_API_WIN32_CE
+    navit_remember_fix(this_, nv);
+#endif
     if (this_->ready == 3)
         navit_layout_switch(this_);
     if (this_->vehicle == nv && this_->tracking_flag)
@@ -3768,6 +3874,9 @@ static int navit_cmd_switch_layout_day_night(struct navit *this_, char *function
         this_->auto_switch = TRUE;
         this_->last_light_minute = 0;
         navit_layout_switch(this_);
+#ifdef HAVE_API_WIN32_CE
+        navit_clock_light(this_);
+#endif
     } else if (!strcmp(in[0]->u.str, "manual_toggle")) {
         if (this_->layout_current->dayname) {
             navit_set_layout_by_name(this_, this_->layout_current->dayname);
@@ -4026,6 +4135,12 @@ static void navit_attrs_free_navigation_last(struct attr **attrs) {
 void navit_destroy(struct navit *this_) {
     graphics_draw_cancel(this_->gra, this_->displaylist);
 
+#ifdef HAVE_API_WIN32_CE
+    if (this_->light_timer)
+        event_remove_timeout(this_->light_timer);
+    callback_destroy(this_->light_callback);
+    callback_destroy(this_->frame_callback);
+#endif
     navit_destroy_traffic_maps(this_);
 
     callback_list_call_attr_1(this_->attr_cbl, attr_destroy, this_);
@@ -4048,7 +4163,11 @@ void navit_destroy(struct navit *this_) {
 
     if (this_->bookmarks) {
         char *center_file = bookmarks_get_center_file(TRUE);
+#ifdef HAVE_API_WIN32_CE
+        navit_save_last_fix(this_, center_file);
+#else
         bookmarks_write_center_to_file(this_->bookmarks, center_file);
+#endif
         g_free(center_file);
         bookmarks_destroy(this_->bookmarks);
     }

@@ -98,7 +98,16 @@ Navit opens `COM7` by default. If your built-in receiver uses that port, you’r
 2. In Navit, tap **Menu**, **Settings**, then **GPS settings**.
 3. Use the arrows to choose the port and tap **Save**. Quit Navit and reopen it to use the new port. Navit retries the saved port if the connection drops. If the Bluetooth browser opens, choose the receiver.
 
-The **GPS !** warning disappears when the receiver gets a fix. **GPS settings** shows the active port and whether it’s receiving data. Tap **Details** or open **Settings** → **GPS status** for the fix, satellite counts, horizontal dilution of precision (HDOP), coordinates and UTC time when available. Tap **Reconnect** to reopen the active port. If the Bluetooth browser stays on screen after you select the receiver on Pocket PC 2003, tap **«** in the top bar.
+For a built-in receiver, open **Details** → **Startup** and choose **While the map loads**. This takes effect the next time you open Navit. For Bluetooth, use **After the map opens** so you can see the receiver picker. If your device has **QuickGPS**, you can open it here to check for satellite data updates.
+
+The bottom left of the map shows `GPS...` while connecting. `GPS 3/12` means three of the twelve satellites in view have a reported signal. The count disappears once you have a fix. `GPS !` means Navit lost the fix or couldn’t open the port.
+
+For a first fix, stay still outdoors with a clear view of the sky. If **GPS settings** shows **Receiving data**, leave it connected.
+Tap **Details** or open **Settings** → **GPS status**. The bars show signal strength for each satellite. While searching, Navit shows elapsed seconds. After a fix it shows the time to first fix, satellites used, horizontal dilution of precision (HDOP), coordinates, speed and UTC time when available. Receivers that send NMEA GST can also show an estimated horizontal RMS error in metres.
+
+Tap **Reconnect** to reopen the active port. If the Bluetooth browser stays on screen after you select the receiver on Pocket PC 2003, tap **«** in the top bar.
+
+When you quit, Navit saves the last GPS position in `navit/data/center.txt`. The map opens there next time while the receiver looks for a fresh fix. Panning and track replay leave the saved position alone.
 
 ## Travel modes
 
@@ -118,9 +127,11 @@ Tap **Menu**, then **Search**. Choose the country if asked, enter a town and pic
 
 Tap **Set as destination**. To visit another place on the way, find it and tap **Add stop**. If you already have several stops, choose which one to visit immediately afterwards. Navit saves the remaining stops when you change the route or close the app.
 
+While calculating a route, Navit shows elapsed time and the number of points in the road network it has loaded.
+
 Open **Travel**, then **Route**. **Preview** shows the distance and time. Tap **Other route** to try different roads to the next stop, **Usual route** to switch back or **Show map** to see the trip. A new route calculation can reset the choice. **Directions** lists the turns.
 
-Under **Settings**, **Display**, **Day/night**, choose **Automatic** to use sunrise and sunset at your GPS position, or pick **Day** or **Night**. **Auto zoom** changes the scale with speed.
+Under **Settings**, **Display**, **Day/night**, choose **Automatic** to use sunrise and sunset at your GPS position, or pick **Day** or **Night**. Before the first fix, **Automatic** uses the handheld clock and the map centre. **Auto zoom** changes the scale with speed.
 
 | Control | What it does |
 |---|---|
@@ -211,7 +222,7 @@ Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`.
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.11.0
+bash pocket/java/package.sh build/java-kit build/java-app v0.12.0
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
@@ -231,7 +242,7 @@ In the Python Map Builder, choose `build/pocket-runtime` as **Pocket runtime** w
 To make the download for both SD and internal storage, run this after staging the runtime.
 
 ```sh
-python3 pocket/package_runtime.py build/pocket-runtime build/ce/navit-update.exe build/navit-pocket-0.11.0-runtime.zip
+python3 pocket/package_runtime.py build/pocket-runtime build/ce/navit-update.exe build/navit-pocket-0.12.0-runtime.zip
 ```
 
 ### Python Map Builder

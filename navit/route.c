@@ -219,6 +219,9 @@ struct route {
     struct callback_list *cbl2;                 /**< Callback list to call when route changes */
     int destination_distance; /**< Distance to the destination at which the destination is considered "reached" */
     struct vehicleprofile *vehicleprofile; /**< Routing preferences */
+#ifdef HAVE_API_WIN32_CE
+    DWORD calculation_start;
+#endif
     int route_status;                      /**< Route Status */
     int link_path;                         /**< Link paths over multiple waypoints together */
     struct pcoord pc;
@@ -4364,6 +4367,11 @@ int route_set_attr(struct route *this_, struct attr *attr) {
     case attr_route_status:
         dbg(lvl_debug, "current route_status = %i", this_->route_status);
         attr_updated = (this_->route_status != attr->u.num);
+#ifdef HAVE_API_WIN32_CE
+        if (attr_updated && (attr->u.num == route_status_building_graph
+            || (attr->u.num == route_status_building_path && this_->route_status != route_status_building_graph)))
+            this_->calculation_start = GetTickCount();
+#endif
         this_->route_status = attr->u.num;
         dbg(lvl_debug, "route_status set to: %ld", attr->u.num);
         dbg(lvl_debug, "attr_updated (0 or 1): %i", attr_updated);
@@ -4425,6 +4433,16 @@ int route_remove_attr(struct route *this_, struct attr *attr) {
         return 0;
     }
 }
+
+#ifdef HAVE_API_WIN32_CE
+int route_calculation_progress(struct route *route, int *seconds, int *points) {
+    if (!route || (route->route_status != route_status_building_graph && route->route_status != route_status_building_path))
+        return 0;
+    *seconds = (GetTickCount() - route->calculation_start) / 1000;
+    *points = route->graph ? route->graph->point_count : 0;
+    return 1;
+}
+#endif
 
 int route_get_attr(struct route *this_, enum attr_type type, struct attr *attr, struct attr_iter *iter) {
     int ret = 1;

@@ -133,6 +133,9 @@ int route_add_attr(struct route *this_, struct attr *attr);
 int route_remove_attr(struct route *this_, struct attr *attr);
 struct attr_iter *route_attr_iter_new(void);
 void route_attr_iter_destroy(struct attr_iter *iter);
+#ifdef HAVE_API_WIN32_CE
+int route_calculation_progress(struct route *route, int *seconds, int *points);
+#endif
 int route_get_attr(struct route *this_, enum attr_type type, struct attr *attr, struct attr_iter *iter);
 void route_init(void);
 void route_destroy(struct route *this_);

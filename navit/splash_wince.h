@@ -3,6 +3,9 @@
 
 int wince_screen_scale(void);
 void splash_wince_show(void);
+void splash_wince_loading_map(void);
+void wince_zoom_pressed(void *window, int x, int y, int zoom_in);
+void wince_opening_menu(void *window);
 void splash_wince_close(void);
 void wince_first_frame(void);
 int wince_waiting_for_frame(void);

@@ -87,7 +87,7 @@ struct vehicle_priv {
     struct callback *cb_fix_timeout;
     struct event_timeout *ev_fix_timeout;
     volatile int is_running;
-    int disconnected, reconnect;
+    int disconnected, reconnect, early;
     enum pocket_serial_link link;
     DWORD last_read;
     int fd;
@@ -115,6 +115,11 @@ struct vehicle_priv {
     int status;
     int sats_used;
     int sats_visible;
+    DWORD last_view;
+    DWORD search_since, first_fix_ms, gst_at;
+    int first_fix_seen;
+    double radius;
+    char gst_time[7];
     int sats_signal;
     int time;
     int on_eof;
@@ -233,6 +238,16 @@ static int initDevice(struct vehicle_priv *priv, const wchar_t *source) {
 
 static void vehicle_wince_fix_timeout_cb(struct vehicle_priv *priv);
 
+/* GetTickCount can pause in suspend. Check wall time between serial reads. */
+static DWORD receiver_seconds(void) {
+    SYSTEMTIME now;
+    FILETIME ft;
+    GetSystemTime(&now);
+    if (!SystemTimeToFileTime(&now, &ft))
+        return 0;
+    return (DWORD)((((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime) / 10000000);
+}
+
 static int read_win32(struct vehicle_priv *priv) {
     int size, reset, again;
     g_mutex_lock(&priv->lock);
@@ -273,7 +288,7 @@ static void notify_reader_data(struct vehicle_priv *priv) {
 static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
     struct vehicle_priv *priv = lParam;
     char chunk_buffer[3 * 82];
-    DWORD bytes_read;
+    DWORD bytes_read, last_poll = 0, resumed = 0;
     size_t capacity = strlen(priv->source) + 1;
     wchar_t *source = g_new(wchar_t, capacity);
     if (mbstowcs(source, priv->source, capacity) == (size_t)-1) {
@@ -283,7 +298,7 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
 
     /* Opening a Bluetooth COM port can bring up the system picker. */
     if (priv->file_type == file_type_device) {
-        while (priv->is_running && wince_waiting_for_frame())
+        while (!priv->early && priv->is_running && wince_waiting_for_frame())
             Sleep(50);
         if (priv->is_running)
             start_gps_service();
@@ -292,6 +307,13 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
         int notify;
         if (!priv->m_hGPSDevice) {
             int opened = initDevice(priv, source);
+            last_poll = resumed = 0;
+            /* Drain startup epochs so a slow first draw can't make an old fix look fresh. */
+            while (opened && priv->early && priv->is_running && wince_waiting_for_frame()) {
+                opened = ReadFile(priv->m_hGPSDevice, chunk_buffer, sizeof(chunk_buffer), &bytes_read, NULL);
+                if (opened && !bytes_read)
+                    Sleep(20);
+            }
             g_mutex_lock(&priv->lock);
             priv->link = opened ? POCKET_WAITING : POCKET_RETRYING;
             g_mutex_unlock(&priv->lock);
@@ -324,6 +346,38 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
             if (!reconnect)
                 Sleep(1000);
             continue;
+        }
+        if (priv->file_type == file_type_device) {
+            DWORD now = receiver_seconds();
+            if (last_poll && now > last_poll && now - last_poll >= 10) {
+                /* Keep a working port open, dropping pre-suspend fragments and measurements. */
+                resumed = now;
+                bytes_read = 0;
+                if (!PurgeComm(priv->m_hGPSDevice, PURGE_RXCLEAR)) {
+                    /* Some serial drivers only implement reads. Stop at idle or after one second. */
+                    DWORD start = GetTickCount();
+                    while (priv->is_running && GetTickCount() - start < 1000
+                           && ReadFile(priv->m_hGPSDevice, chunk_buffer, sizeof(chunk_buffer), &bytes_read, NULL)
+                           && bytes_read)
+                        ;
+                    bytes_read = 0;
+                }
+                g_mutex_lock(&priv->lock);
+                priv->link = POCKET_WAITING;
+                priv->disconnected = 1;
+                priv->read_buffer_pos = 0;
+                notify = !priv->has_data;
+                priv->has_data = 1;
+                g_mutex_unlock(&priv->lock);
+                if (notify)
+                    notify_reader_data(priv);
+            } else if (bytes_read) {
+                resumed = 0;
+            } else if (resumed && now >= resumed && now - resumed >= 10 && priv->early) {
+                /* Retry a silent internal port once. Leave Bluetooth picker prompts to the user. */
+                release_device(priv);
+            }
+            last_poll = now;
         }
         /* Serial timeouts are normal between fixes. Keep file EOF handling. */
         if (!bytes_read && priv->file_type == file_type_device) {
@@ -402,11 +456,27 @@ static int vehicle_wince_available_ports(void) {
 }
 
 static void vehicle_wince_drop_fix(struct vehicle_priv *priv) {
+    if (priv->valid == attr_position_valid_valid)
+        priv->search_since = GetTickCount();
+    priv->radius = 0;
     priv->speed = 0;
     priv->status = 0;
     priv->valid = attr_position_valid_invalid;
     priv->sats_used = 0;
     priv->hdop = 0;
+}
+
+static void vehicle_wince_valid_fix(struct vehicle_priv *priv) {
+    if (!priv->first_fix_seen) {
+        priv->first_fix_ms = GetTickCount() - priv->search_since;
+        priv->first_fix_seen = 1;
+    }
+    priv->valid = attr_position_valid_valid;
+}
+
+static int vehicle_wince_has_error_estimate(struct vehicle_priv *priv) {
+    return priv->valid == attr_position_valid_valid && priv->radius > 0
+           && GetTickCount() - priv->gst_at < 3000 && !strncmp(priv->fixtime, priv->gst_time, 6);
 }
 
 static void vehicle_wince_fix_timeout_cb(struct vehicle_priv *priv) {
@@ -522,6 +592,21 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
         *p++ = '\0';
     }
 
+    if (!strcmp(buffer + 3, "GST")) {
+        /* Horizontal RMS from latitude and longitude standard deviations in metres. */
+        priv->radius = 0;
+        if (i >= 9 && strspn(item[1], "0123456789") == 6) {
+            char *end_lat, *end_lng;
+            double north = g_ascii_strtod(item[6], &end_lat);
+            double east = g_ascii_strtod(item[7], &end_lng);
+            if (end_lat != item[6] && !*end_lat && end_lng != item[7] && !*end_lng
+                && north > 0 && north < 10000 && east > 0 && east < 10000) {
+                priv->radius = sqrt(north * north + east * east);
+                memcpy(priv->gst_time, item[1], 6);
+                priv->gst_at = GetTickCount();
+            }
+        }
+    }
     if (i >= 10 && !strncmp(&buffer[3], "GGA", 3)) {
         /*                                                           1 1111
            0      1          2         3 4          5 6 7  8   9     0 1234
@@ -548,7 +633,7 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
 
             if (priv->valid == attr_position_valid_invalid)
                 ret = 1;
-            priv->valid = attr_position_valid_valid;
+            vehicle_wince_valid_fix(priv);
             vehicle_wince_restart_fix_timeout(priv);
 
             if (*item[1] && strncmp(priv->fixtime, item[1], sizeof(priv->fixtime))) {
@@ -621,7 +706,7 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
 
             if (priv->valid == attr_position_valid_invalid)
                 ret = 1;
-            priv->valid = attr_position_valid_valid;
+            vehicle_wince_valid_fix(priv);
             vehicle_wince_restart_fix_timeout(priv);
 
             if (*item[1] && strncmp(priv->fixtime, item[1], sizeof(priv->fixtime))) {
@@ -676,11 +761,12 @@ static int vehicle_wince_parse(struct vehicle_priv *priv, char *buffer) {
         }
         if (part == total) {
             priv->next_part = 0;
+            priv->last_view = GetTickCount();
             priv->sats_visible = atoi(item[3]);
             priv->sats_signal = 0;
             for (i = 0; i < priv->next_count; i++) {
                 priv->current[i] = priv->next[i];
-                if (priv->current[i].snr)
+                if (priv->current[i].snr > 0 && priv->current[i].snr <= 99)
                     priv->sats_signal++;
             }
             priv->current_count = priv->next_count;
@@ -774,6 +860,7 @@ static void vehicle_wince_io(struct vehicle_priv *priv) {
 static void vehicle_wince_enable_watch(struct vehicle_priv *priv) {
     dbg(lvl_debug, "enter");
     vehicle_wince_disable_watch(priv);
+    priv->search_since = GetTickCount();
     priv->is_running = 1;
 
     priv->link = POCKET_OPENING;
@@ -868,14 +955,25 @@ static int vehicle_wince_position_attr_get(struct vehicle_priv *priv, enum attr_
     case attr_position_magnetic_direction:
         attr->u.num = priv->magnetic_direction;
         break;
+    case attr_position_acquisition_time:
+        if (priv->file_type != file_type_device || !priv->m_hGPSThread)
+            return 0;
+        attr->u.num = (priv->valid == attr_position_valid_valid ? priv->first_fix_ms
+                                                               : GetTickCount() - priv->search_since) / 1000;
+        break;
+    case attr_position_radius:
+        if (!vehicle_wince_has_error_estimate(priv))
+            return 0;
+        attr->u.numd = &priv->radius;
+        break;
     case attr_position_hdop:
         attr->u.numd = &priv->hdop;
         break;
     case attr_position_qual:
-        attr->u.num = priv->sats_visible;
+        attr->u.num = GetTickCount() - priv->last_view < 15000 ? priv->sats_visible : 0;
         break;
     case attr_position_sats_signal:
-        attr->u.num = priv->sats_signal;
+        attr->u.num = GetTickCount() - priv->last_view < 15000 ? priv->sats_signal : 0;
         break;
     case attr_position_sats_used:
         attr->u.num = priv->sats_used;
@@ -1049,6 +1147,8 @@ static struct vehicle_priv *vehicle_wince_new(struct vehicle_methods *meth, stru
     if (handle_bluetooth && handle_bluetooth->u.num == 1)
         initBth(ret);
 
+    int port = vehicle_gps_port(source->u.str);
+    ret->early = port >= 0 && !(handle_bluetooth && handle_bluetooth->u.num) && vehicle_gps_early(port);
     if (vehicle_wince_open(ret)) {
         vehicle_wince_enable_watch(ret);
         return ret;

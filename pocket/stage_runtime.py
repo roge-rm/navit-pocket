@@ -3,6 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import struct
 from shutil import copy2, copytree
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
@@ -67,6 +68,26 @@ def configure(source: bytes, port: int, language: str) -> bytes:
     return source
 
 
+def pack_menu(icons: Path) -> None:
+    """Read the first screen's icons in one pass on a slow card."""
+    tiles = re.findall(rb"<img src='([^']+)'", menu.MAIN.split(b"<a name='Travel'", 1)[0])
+    for scale in (1, 2):
+        entries = [(b"gui_map", 32)] + [(tile, size) for size in (32, 40) for tile in tiles]
+        data = bytearray()
+        for icon, size in entries:
+            pixels = size * scale
+            name = icon + f"_{pixels}_{pixels}.png".encode("ascii")
+            png = (icons / name.decode("ascii")).read_bytes()
+            if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) > 65535 or len(name) > 255:
+                raise ValueError(f"Invalid menu icon {name!r}")
+            data.extend(struct.pack("<BH", len(name), len(png)))
+            data.extend(name)
+            data.extend(png)
+        if len(data) > 65535:
+            raise ValueError("Menu icons exceed 64 KiB")
+        (icons / f"menu{scale}.dat").write_bytes(struct.pack("<H", len(data)) + data)
+
+
 def stage_runtime(build: Path, locales: Path, output: Path, *, port: int = 7,
                   language: str = "en_CA") -> None:
     if not 1 <= port <= 99 or language not in ("en_CA", "fr"):
@@ -100,6 +121,7 @@ def stage_runtime(build: Path, locales: Path, output: Path, *, port: int = 7,
         for icon in icons.iterdir():
             if icon.is_file() and icon.suffix.lower() in (".png", ".xpm"):
                 copy2(icon, image_dir / icon.name)
+        pack_menu(image_dir)
         for locale in ("en", "en_CA", "fr"):
             source = locales / locale / "LC_MESSAGES/navit.mo"
             if source.is_file():

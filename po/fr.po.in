@@ -3381,3 +3381,21 @@ msgstr "Détails"
 
 msgid "Unavailable"
 msgstr "Indisponible"
+
+msgid "With signal"
+msgstr "Avec signal"
+
+msgid "Startup"
+msgstr "Démarrage"
+
+msgid "After the map opens"
+msgstr "Après la carte"
+
+msgid "While the map loads"
+msgstr "Pendant le chargement"
+
+msgid "First fix"
+msgstr "Premier fix"
+
+msgid "RMS error"
+msgstr "Erreur RMS"

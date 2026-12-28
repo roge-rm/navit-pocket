@@ -6,6 +6,8 @@ struct pocket_diagnostics {
     struct event_timeout *timer;
     struct callback *tick;
     int compact;
+    unsigned char heights[24];
+    int count;
     char last[384];
 };
 
@@ -15,6 +17,24 @@ static void pocket_gps_free(void *data) {
         event_remove_timeout(d->timer);
     callback_destroy(d->tick);
     g_free(d);
+}
+
+static struct widget *pocket_gps_bars(struct gui_priv *gui, unsigned char *heights, int count) {
+    struct widget *row = gui_internal_box_new(gui, gravity_bottom_center | orientation_horizontal);
+    int i;
+    row->on_resize = NULL;
+    row->spx = 2;
+    row->w = 216;
+    row->h = 22;
+    for (i = 0; i < count; i++) {
+        struct widget *bar = gui_internal_box_new(gui, gravity_center);
+        bar->on_resize = NULL;
+        bar->w = MIN(14, 216 / count - row->spx);
+        bar->h = heights[i] ? heights[i] : 2;
+        bar->background = heights[i] ? gui->text_foreground : gui->background2;
+        gui_internal_widget_append(row, bar);
+    }
+    return row;
 }
 
 static void pocket_gps_update(struct pocket_diagnostics *d) {
@@ -27,15 +47,17 @@ static void pocket_gps_update(struct pocket_diagnostics *d) {
     struct pocket_reception gps = pocket_reception_read(v);
     int port = v && vehicle_get_attr(v, attr_source, &a, NULL) ? vehicle_gps_port(a.u.str) : -1;
     char lines[7][52] = {{0}}, text[384] = {0};
-    int i, visible = 0;
+    unsigned char heights[24] = {0};
+    int count = 0;
+    int i;
     const char *link = NULL;
     if (gps.track == POCKET_PLAYING)
         g_strlcpy(lines[0], _("Replay"), sizeof(lines[0]));
     else if (port < 0)
         g_strlcpy(lines[0], _("No serial GPS"), sizeof(lines[0]));
     else {
-        if (vehicle_get_attr(v, attr_position_serial_link, &a, NULL)) {
-            switch (a.u.num) {
+        if (gps.link >= 0) {
+            switch (gps.link) {
             case POCKET_OPENING: link = _("Opening port"); break;
             case POCKET_RETRYING: link = _("Retrying port"); break;
             case POCKET_WAITING: link = _("No data"); break;
@@ -46,12 +68,28 @@ static void pocket_gps_update(struct pocket_diagnostics *d) {
         g_strlcpy(lines[1], gps.fix ? _("GPS fix") : _("No fix"), sizeof(lines[1]));
         if (gps.hdop)
             g_snprintf(lines[1] + strlen(lines[1]), sizeof(lines[1]) - strlen(lines[1]), "   HDOP %.1f", gps.hdop);
-        if (vehicle_get_attr(v, attr_position_qual, &a, NULL) && a.u.num > 0)
-            visible = a.u.num;
-        if (gps.used)
+        if (!gps.fix && gps.visible)
+            g_snprintf(lines[2], sizeof(lines[2]), "%s   %d / %d", _("With signal"), gps.signal, gps.visible);
+        else if (gps.used)
             g_snprintf(lines[2], sizeof(lines[2]), "%s   %d", _("Satellites used"), gps.used);
-        if (visible)
-            g_snprintf(lines[3], sizeof(lines[3]), "%s   %d", _("Satellites in view"), visible);
+        if (gps.used && gps.visible)
+            g_snprintf(lines[2] + strlen(lines[2]), sizeof(lines[2]) - strlen(lines[2]), " / %d", gps.visible);
+        if (vehicle_get_attr(v, attr_position_acquisition_time, &a, NULL)) {
+            if (!gps.fix)
+                g_snprintf(lines[1], sizeof(lines[1]), "%s   %d s", _("No fix"), a.u.num);
+            else
+                g_snprintf(lines[3], sizeof(lines[3]), "%s   %d s", _("First fix"), a.u.num);
+        }
+        if (!d->compact && gps.visible) {
+            struct attr sat;
+            if (gps.fix && !gps.used)
+                g_snprintf(lines[2], sizeof(lines[2]), "%s   %d", _("Satellites in view"), gps.visible);
+            while (count < (int)G_N_ELEMENTS(heights) && vehicle_get_attr(v, attr_position_sat_item, &sat, NULL)) {
+                if (item_attr_get(sat.u.item, attr_sat_snr, &a) && a.u.num > 0 && a.u.num <= 99)
+                    heights[count] = 3 + MIN(a.u.num, 55) * 19 / 55;
+                count++;
+            }
+        }
     }
     if (!d->compact && (gps.fix || gps.track == POCKET_PLAYING)) {
         if (vehicle_get_attr(v, attr_position_coord_geo, &a, NULL))
@@ -60,19 +98,26 @@ static void pocket_gps_update(struct pocket_diagnostics *d) {
             g_snprintf(lines[5], sizeof(lines[5]), "%.1f km/h", *a.u.numd);
         if (gps.fix && vehicle_get_attr(v, attr_position_time_iso8601, &a, NULL) && a.u.str
             && strlen(a.u.str) >= 19 && a.u.str[10] == 'T')
-            g_snprintf(lines[6], sizeof(lines[6]), "%.8s UTC", a.u.str + 11);
+            g_snprintf(lines[5] + strlen(lines[5]), sizeof(lines[5]) - strlen(lines[5]), "   %.8s UTC", a.u.str + 11);
+        if (gps.fix && vehicle_get_attr(v, attr_position_radius, &a, NULL))
+            g_snprintf(lines[6], sizeof(lines[6]), "%s   %.1f m", _("RMS error"), *a.u.numd);
     }
     for (i = 0; i < (d->compact ? 3 : 7); i++) {
         g_strlcat(text, lines[i], sizeof(text));
         g_strlcat(text, "\n", sizeof(text));
     }
-    if (!strcmp(d->last, text))
+    if (d->count == count && !memcmp(d->heights, heights, count) && !strcmp(d->last, text))
         return;
+    d->count = count;
+    memcpy(d->heights, heights, count);
     g_strlcpy(d->last, text, sizeof(d->last));
     gui_internal_widget_children_destroy(gui, d->rows);
-    for (i = 0; i < (d->compact ? 3 : 7); i++)
+    for (i = 0; i < (d->compact ? 3 : 7); i++) {
         if (*lines[i])
             gui_internal_widget_append(d->rows, gui_internal_label_new(gui, lines[i]));
+        if (i == 2 && count)
+            gui_internal_widget_append(d->rows, pocket_gps_bars(gui, heights, count));
+    }
     if (d->timer) {
         graphics_draw_mode(gui->gra, draw_mode_begin);
         gui_internal_widget_pack(gui, d->page);
@@ -88,7 +133,7 @@ static void pocket_gps_rows(struct gui_priv *gui, struct widget *menu, int compa
     d->gui = gui;
     d->page = g_list_last(gui->root.children)->data;
     d->rows = gui_internal_box_new(gui, gravity_center | orientation_vertical | flags);
-    d->rows->spy = compact ? 2 : 3;
+    d->rows->spy = 2;
     if (compact) {
         d->rows->on_resize = NULL;
         d->rows->w = 228;
@@ -108,6 +153,59 @@ static void pocket_gps_reconnect(struct gui_priv *gui, struct widget *button, vo
         vehicle_set_attr(a.u.vehicle, &request);
 }
 
+static const WCHAR quickgps_path[] = L"\\Windows\\QuickGPS.exe";
+
+static void pocket_gps_start_choice(struct gui_priv *gui, struct widget *button, void *data) {
+    if (button->datai == 2) {
+        PROCESS_INFORMATION pi = {0};
+        if (CreateProcessW(quickgps_path, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi)) {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        } else
+            MessageBoxW(NULL, L"QuickGPS.exe", L"Navit Pocket", MB_OK | MB_ICONERROR);
+        return;
+    }
+    if (vehicle_save_gps_start(GPOINTER_TO_INT(data), button->datai))
+        gui_internal_prune_menu_count(gui, 1, 1);
+    else {
+        struct widget *menu = gui_internal_menu(gui, _("GPS settings"));
+        gui_internal_widget_append(menu, gui_internal_label_new(gui, _("Could not save GPS port")));
+        gui_internal_menu_render(gui);
+    }
+}
+
+static void pocket_gps_start_menu(struct gui_priv *gui, struct widget *button, void *data) {
+    struct attr a, source;
+    if (!navit_get_attr(gui->nav, attr_vehicle, &a, NULL)
+        || !vehicle_get_attr(a.u.vehicle, attr_source, &source, NULL))
+        return;
+    int port = vehicle_gps_port(source.u.str);
+    if (port < 0)
+        return;
+    int early = vehicle_gps_early(port);
+    char *title = g_strdup_printf("COM%d", port);
+    struct widget *menu = gui_internal_menu(gui, title);
+    g_free(title);
+    struct widget *box = gui_internal_box_new(gui, gravity_center | orientation_vertical | flags_expand | flags_fill);
+    box->spy = 5;
+    gui_internal_widget_append(menu, box);
+    const char *labels[] = {_("After the map opens"), _("While the map loads"), "QuickGPS"};
+    int count = GetFileAttributesW(quickgps_path) == INVALID_FILE_ATTRIBUTES ? 2 : 3;
+    int n;
+    for (n = 0; n < count; n++) {
+        button = gui_internal_button_new_with_callback(gui, labels[n],
+                    n == early ? image_new_xs(gui, "gui_active") : NULL,
+                    gravity_center | orientation_horizontal, pocket_gps_start_choice, GINT_TO_POINTER(port));
+        button->datai = n;
+        button->background = gui->background2;
+        button->on_resize = NULL;
+        button->w = 224;
+        button->h = 44;
+        gui_internal_widget_append(box, button);
+    }
+    gui_internal_menu_render(gui);
+}
+
 static void pocket_gps_diagnostics(struct gui_priv *gui) {
     struct widget *menu = gui_internal_menu(gui, _("GPS status"));
     struct attr a, link;
@@ -116,13 +214,23 @@ static void pocket_gps_diagnostics(struct gui_priv *gui) {
     pocket_gps_rows(gui, box, 0);
     if (navit_get_attr(gui->nav, attr_vehicle, &a, NULL)
         && vehicle_get_attr(a.u.vehicle, attr_position_serial_link, &link, NULL)) {
+        struct widget *row = gui_internal_box_new(gui, gravity_center | orientation_horizontal);
+        row->spx = 6;
+        gui_internal_widget_append(box, row);
         struct widget *button = gui_internal_button_new_with_callback(
             gui, _("Reconnect"), NULL, gravity_center | orientation_horizontal, pocket_gps_reconnect, NULL);
         button->background = gui->background2;
         button->on_resize = NULL;
-        button->w = 180;
+        button->w = 114;
         button->h = 44;
-        gui_internal_widget_append(box, button);
+        gui_internal_widget_append(row, button);
+        button = gui_internal_button_new_with_callback(gui, _("Startup"), NULL, gravity_center | orientation_horizontal,
+                                                        pocket_gps_start_menu, NULL);
+        button->background = gui->background2;
+        button->on_resize = NULL;
+        button->w = 100;
+        button->h = 44;
+        gui_internal_widget_append(row, button);
     }
     gui_internal_menu_render(gui);
 }

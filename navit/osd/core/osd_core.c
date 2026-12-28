@@ -3185,6 +3185,7 @@ struct osd_text {
     int timeout_ms;
 #ifdef HAVE_API_WIN32_CE
     struct graphics_font *compact;
+    int calculation;
     struct callback *fix_cb;
     struct event_timeout *fix_timer;
 #endif
@@ -3623,6 +3624,16 @@ static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, stru
         oti = oti->next;
     }
 
+#ifdef HAVE_API_WIN32_CE
+    if (this->calculation && str) {
+        int seconds, points;
+        if (route_calculation_progress(navit_get_route(navit), &seconds, &points)) {
+            char *progress = g_strdup_printf("%s\\n%d:%02d    %d points", str, seconds / 60, seconds % 60, points);
+            g_free(str);
+            str = progress;
+        }
+    }
+#endif
     if (!this->last || !str || strcmp(this->last, str)) {
         do_draw = 1;
         if (this->last)
@@ -3904,7 +3915,11 @@ static void osd_text_first_draw(struct osd_priv_common *opc) {
 static void pocket_refresh_fix(struct osd_priv_common *opc) {
     struct attr v;
     struct navit *nav = opc->osd_item.navit;
-    if (opc->osd_item.configured && navit_get_attr(nav, attr_vehicle, &v, NULL) && !pocket_fix(v.u.vehicle))
+    if (!opc->osd_item.configured)
+        return;
+    if (((struct osd_text *)opc->data)->calculation)
+        osd_text_draw(opc, nav, NULL);
+    else if (navit_get_attr(nav, attr_vehicle, &v, NULL) && !pocket_fix(v.u.vehicle))
         osd_text_draw(opc, nav, v.u.vehicle);
 }
 #endif
@@ -3927,9 +3942,8 @@ static void osd_text_init(struct osd_priv_common *opc, struct navit *nav) {
     }
     osd_text_prepare(opc, nav);
 #ifdef HAVE_API_WIN32_CE
-    if (this->items && this->items->section == attr_vehicle
-        && (this->items->attr_typ == attr_position_direction || this->items->attr_typ == attr_position_speed)
-        && !this->fix_cb) {
+    if (!this->fix_cb && (this->calculation || (this->items && this->items->section == attr_vehicle
+        && (this->items->attr_typ == attr_position_direction || this->items->attr_typ == attr_position_speed)))) {
         this->fix_cb = callback_new_1(callback_cast(pocket_refresh_fix), opc);
         this->fix_timer = event_add_timeout(1000, 1, this->fix_cb);
     }
@@ -4023,6 +4037,7 @@ static struct osd_priv *osd_text_new(struct navit *nav, struct osd_methods *meth
     if (attr) {
         const char *label = attr->u.str;
 #ifdef HAVE_API_WIN32_CE
+        this->calculation = !strcmp(label, "Calculating route") || !strcmp(label, "Recalculating route");
         if (*label && !strstr(label, "${"))
             label = _(label);
 #endif

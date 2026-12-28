@@ -56,6 +56,8 @@ int vehicle_track_stop(struct vehicle *v);
 int vehicle_gps_port(const char *source);
 int vehicle_saved_gps_port(void);
 int vehicle_save_gps_port(int port);
+int vehicle_gps_early(int port);
+int vehicle_save_gps_start(int port, int early);
 #endif
 struct vehicle *vehicle_new(struct attr *parent, struct attr **attrs);
 void vehicle_destroy(struct vehicle *this_);

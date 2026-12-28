@@ -42,7 +42,7 @@ def transform(source: bytes) -> bytes:
         when = f"navigation.guidance_status=={status}"
         add("navigation_status", 0, 0, "20%", 44, when,
             icon_w="32", icon_h="32", icon_src=f"status_{icon}_wh")
-        add("text", "20%", 0, "80%", 44, when, align="4", font_size="260", label=label)
+        add("text", "20%", 0, "80%", 44, when, align="4", font_size="235" if status in (2, 3) else "260", label=label)
 
     add("text", 2, 58, 190, 17, colour="#152637b0", align="4", font_size="175",
         label="© OpenStreetMap contributors", timeout="5")
@@ -69,8 +69,8 @@ def transform(source: bytes) -> bytes:
         label="Menu", command="gui.menu(1)")
     button("zoom_in", "zoom_in()", -44, -134)
     button("zoom_out", "zoom_out()", -44, -89)
-    button("follow", "follow=0;set_center_cursor()", 0, -89, "follow>1")
-    add("pocket_compass", 2, 77, 60, 20, colour="#152637d0", osd_configuration="0", font_size="195")
+    button("follow", "follow=0;set_center_cursor()", 0, -112, "follow>1")
+    add("pocket_compass", 2, -66, 76, 20, colour="#152637d0", osd_configuration="0", font_size="195")
     add("pocket_compass", 0, 0, "100%", "100%", osd_configuration="8", font_size="275")
     match = matches[0]
     return source[:match.start()] + b"".join(controls) + source[match.end():]

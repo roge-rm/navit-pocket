@@ -2,7 +2,17 @@
 #include "config.h"
 #include "gui/win32/resources/resource.h"
 
+#include "libc.h"
+#include <string.h>
+
 static HWND splash;
+static int loading_map;
+
+static int french(void) {
+    const char *lang = getenv("LANG");
+    return lang && !strncmp(lang, "fr", 2);
+}
+
 static LONG waiting_for_frame;
 
 void wince_first_frame(void) {
@@ -45,7 +55,7 @@ static void paint_splash(HWND hwnd) {
     HICON icon;
 
     GetClientRect(hwnd, &client);
-    top = (client.bottom - 104 * scale) / 2;
+    top = (client.bottom - 132 * scale) / 2;
     if (top < 0)
         top = 0;
     FillRect(dc, &client, background ? background : GetStockObject(BLACK_BRUSH));
@@ -66,6 +76,12 @@ static void paint_splash(HWND hwnd) {
     line.top = line.bottom;
     line.bottom += 20 * scale;
     draw_splash_text(dc, &line, L"Version " PACKAGE_VERSION, 15 * scale, FW_NORMAL, RGB(81, 211, 205));
+    if (loading_map) {
+        line.top = line.bottom + 6 * scale;
+        line.bottom = line.top + 22 * scale;
+        draw_splash_text(dc, &line, french() ? L"Chargement de la carte..." : L"Loading map...",
+                         15 * scale, FW_NORMAL, RGB(239, 253, 253));
+    }
     EndPaint(hwnd, &ps);
 }
 
@@ -96,6 +112,73 @@ void splash_wince_show(void) {
         ShowWindow(splash, SW_SHOWNOACTIVATE);
         UpdateWindow(splash);
     }
+}
+
+void splash_wince_loading_map(void) {
+    if (splash && !loading_map) {
+        loading_map = 1;
+        InvalidateRect(splash, NULL, FALSE);
+        UpdateWindow(splash);
+    }
+}
+
+/* Acknowledge the tap before the first icon reads from the card. */
+void wince_opening_menu(void *window) {
+    HWND hwnd = window;
+    RECT line;
+    HDC dc;
+    HBRUSH brush;
+    int scale = wince_screen_scale();
+    if (!hwnd || !GetClientRect(hwnd, &line) || !(dc = GetDC(hwnd)))
+        return;
+    line.top = line.bottom - 44 * scale;
+    brush = CreateSolidBrush(RGB(21, 99, 108));
+    FillRect(dc, &line, brush ? brush : GetStockObject(BLACK_BRUSH));
+    if (brush)
+        DeleteObject(brush);
+    SetBkMode(dc, TRANSPARENT);
+    draw_splash_text(dc, &line, french() ? L"Ouverture du menu..." : L"Opening menu...",
+                     16 * scale, FW_BOLD, RGB(239, 253, 253));
+    ReleaseDC(hwnd, dc);
+    InvalidateRect(hwnd, &line, FALSE);
+}
+
+/* Paint directly before zoom reads the map. The next map paint restores the icon. */
+void wince_zoom_pressed(void *window, int x, int y, int zoom_in) {
+    HWND hwnd = window;
+    HDC dc;
+    HBRUSH brush, previous;
+    HPEN pen, old;
+    int s = wince_screen_scale(), r = 17 * s;
+    RECT bounds;
+    if (!hwnd || !(dc = GetDC(hwnd)))
+        return;
+    x *= s;
+    y *= s;
+    SetRect(&bounds, x - r, y - r, x + r + 1, y + r + 1);
+    brush = CreateSolidBrush(RGB(81, 211, 205));
+    pen = CreatePen(PS_SOLID, 3 * s, RGB(16, 29, 37));
+    if (brush && pen) {
+        POINT line[2] = {{x - 8*s, y}, {x + 8*s, y}};
+        previous = SelectObject(dc, brush);
+        old = SelectObject(dc, pen);
+        Ellipse(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
+        Polyline(dc, line, 2);
+        if (zoom_in) {
+            line[0].x = line[1].x = x;
+            line[0].y -= 8*s;
+            line[1].y += 8*s;
+            Polyline(dc, line, 2);
+        }
+        SelectObject(dc, old);
+        SelectObject(dc, previous);
+    }
+    if (pen)
+        DeleteObject(pen);
+    if (brush)
+        DeleteObject(brush);
+    ReleaseDC(hwnd, dc);
+    InvalidateRect(hwnd, &bounds, FALSE);
 }
 
 void splash_wince_close(void) {

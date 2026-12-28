@@ -83,6 +83,10 @@ struct graphics_priv {
     HANDLE hUser32Dll;
     HANDLE hGdi32Dll;
     GHashTable *image_cache_hash;
+#ifdef HAVE_API_WIN32_CE
+    unsigned char *menu_icons;
+    int menu_loaded, menu_size;
+#endif
 };
 
 struct window_priv {
@@ -678,6 +682,9 @@ static HANDLE CreateGraphicsWindows(struct graphics_priv *gr, HMENU hMenu) {
 }
 
 static void graphics_destroy(struct graphics_priv *gr) {
+#ifdef HAVE_API_WIN32_CE
+    g_free(gr->menu_icons);
+#endif
     g_free(gr);
 }
 
@@ -1090,6 +1097,10 @@ static void draw_mode(struct graphics_priv *gr, enum draw_mode_num mode) {
 }
 
 static void *get_data(struct graphics_priv *this_, const char *type) {
+#ifdef HAVE_API_WIN32_CE
+    if (!strcmp(type, "wince_hwnd"))
+        return this_->wnd_handle;
+#endif
     if (strcmp("wnd_parent_handle_ptr", type) == 0) {
         return &(this_->wnd_parent_handle);
     }
@@ -1214,64 +1225,93 @@ static struct graphics_font_priv *font_new(struct graphics_priv *gr, struct grap
 
 #include "png.h"
 
-static int pngdecode(struct graphics_priv *gr, char *name, struct graphics_image_priv *img) {
-    png_struct *png_ptr = NULL;
-    png_info *info_ptr = NULL;
-    png_byte buf[8];
-    png_byte **row_pointers = NULL;
+struct menu_png {
+    const unsigned char *data;
+    size_t left;
+};
 
-    int bit_depth;
-    int color_type;
-    int ret;
-    int i;
-    FILE *png_file;
+#ifdef HAVE_API_WIN32_CE
+/* stage_runtime.py stores the name and PNG lengths before each pair of byte strings. */
+static int menu_icon(struct graphics_priv *gr, const char *path, struct menu_png *icon) {
+    const char *name = strrchr(path, '/');
+    const unsigned char *p;
+    size_t left, length;
+    if (!name || strncmp(++name, "gui_", 4))
+        return 0;
+    if (!gr->menu_loaded) {
+        unsigned char header[2];
+        char *pack = graphics_icon_path(wince_screen_scale() == 2 ? "menu2.dat" : "menu1.dat");
+        FILE *file = fopen(pack, "rb");
+        g_free(pack);
+        gr->menu_loaded = 1;
+        if (!file)
+            return 0;
+        if (fread(header, 1, 2, file) == 2) {
+            size_t size = header[0] + 256 * header[1];
+            gr->menu_icons = g_try_malloc(size);
+            if (gr->menu_icons && fread(gr->menu_icons, 1, size, file) == size)
+                gr->menu_size = size;
+        }
+        fclose(file);
+    }
+    p = gr->menu_icons;
+    left = gr->menu_size;
+    length = strlen(name);
+    while (left >= 3) {
+        size_t key = p[0], size = p[1] + 256 * p[2];
+        if (3 + key + size > left)
+            break;
+        if (length == key && !memcmp(p + 3, name, key)) {
+            icon->data = p + 3 + key;
+            icon->left = size;
+            return 1;
+        }
+        p += 3 + key + size;
+        left -= 3 + key + size;
+    }
+    return 0;
+}
+#endif
+
+static void PNGAPI read_menu_png(png_structp png, png_bytep dest, png_size_t length) {
+    struct menu_png *icon = png_get_io_ptr(png);
+    if (length > icon->left)
+        png_error(png, "Short menu icon");
+    memcpy(dest, icon->data, length);
+    icon->data += length;
+    icon->left -= length;
+}
+
+static int decode_image(FILE *png_file, struct menu_png *icon, struct graphics_image_priv *img) {
+    png_struct *png_ptr;
+    png_info *info_ptr;
+    png_byte **volatile row_pointers = NULL;
+    int bit_depth, color_type, i;
     BITMAPINFO pnginfo;
     HDC dc;
 
-    dbg(lvl_debug, "enter %s", name);
-    png_file = fopen(name, "rb");
-    if (!png_file) {
-        dbg(lvl_warning, "failed to open %s", name);
-        return FALSE;
-    }
-
-    /* read and check signature in PNG file */
-    ret = fread(buf, 1, 8, png_file);
-    if (ret != 8) {
-        fclose(png_file);
-        return FALSE;
-    }
-
-    ret = png_check_sig(buf, 8);
-    if (!ret) {
-        fclose(png_file);
-        return FALSE;
-    }
-
-    /* create png and info structures */
-
     png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
-    if (!png_ptr) {
-        fclose(png_file);
-        return FALSE; /* out of memory */
-    }
-
+    if (!png_ptr)
+        return FALSE;
     info_ptr = png_create_info_struct(png_ptr);
     if (!info_ptr) {
-        fclose(png_file);
         png_destroy_read_struct(&png_ptr, NULL, NULL);
-        return FALSE; /* out of memory */
+        return FALSE;
     }
 
     if (setjmp(png_jmpbuf(png_ptr))) {
-        fclose(png_file);
+        g_free(row_pointers);
+        if (img->hBitmap)
+            DeleteObject(img->hBitmap);
+        img->hBitmap = NULL;
+        img->png_pixels = NULL;
         png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
         return FALSE;
     }
-
-    /* set up the input control for C streams */
-    png_init_io(png_ptr, png_file);
-    png_set_sig_bytes(png_ptr, 8); /* we already read the 8 signature bytes */
+    if (icon)
+        png_set_read_fn(png_ptr, icon, read_menu_png);
+    else
+        png_init_io(png_ptr, png_file);
 
     /* read the file information */
     png_read_info(png_ptr, info_ptr);
@@ -1279,6 +1319,9 @@ static int pngdecode(struct graphics_priv *gr, char *name, struct graphics_image
     /* get size and bit-depth of the PNG-image */
     png_get_IHDR(png_ptr, info_ptr, (png_uint_32 *)&img->width, (png_uint_32 *)&img->height, &bit_depth, &color_type,
                  NULL, NULL, NULL);
+
+    if (icon && (img->width > 80 || img->height > 80))
+        png_error(png_ptr, "Oversized menu icon");
 
     /* set-up the transformations */
 
@@ -1333,14 +1376,9 @@ static int pngdecode(struct graphics_priv *gr, char *name, struct graphics_image
     img->hBitmap = CreateDIBSection(dc, &pnginfo, DIB_RGB_COLORS, (void **)&img->png_pixels, NULL, 0);
     DeleteDC(dc);
 
-    if ((row_pointers = (png_byte **)g_malloc(img->height * sizeof(png_bytep))) == NULL) {
-        fclose(png_file);
-        png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-        g_free(img->png_pixels);
-        img->png_pixels = NULL;
-        img->hBitmap = NULL;
-        return FALSE;
-    }
+    if (!img->hBitmap || !img->png_pixels)
+        png_error(png_ptr, "Could not create icon bitmap");
+    row_pointers = g_new(png_bytep, img->height);
 
     /* set the individual row_pointers to point at the correct offsets */
     for (i = 0; i < (img->height); i++)
@@ -1360,9 +1398,23 @@ static int pngdecode(struct graphics_priv *gr, char *name, struct graphics_image
     img->hot.x = img->width / 2 - 1;
     img->hot.y = img->height / 2 - 1;
     dbg(lvl_debug, "ok");
-    fclose(png_file);
     return TRUE;
+}
 
+static int pngdecode(struct graphics_priv *gr, char *name, struct graphics_image_priv *img) {
+    FILE *file;
+    int ok;
+#ifdef HAVE_API_WIN32_CE
+    struct menu_png icon;
+    if (menu_icon(gr, name, &icon) && decode_image(NULL, &icon, img))
+        return TRUE;
+#endif
+    file = fopen(name, "rb");
+    if (!file)
+        return FALSE;
+    ok = decode_image(file, NULL, img);
+    fclose(file);
+    return ok;
 } /* end of source */
 
 static void pngscale(struct graphics_image_priv *img, struct graphics_priv *gr, int width, int height) {

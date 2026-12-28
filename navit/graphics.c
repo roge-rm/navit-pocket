@@ -3520,6 +3520,10 @@ static void do_draw(struct displaylist *displaylist, int cancel, int flags) {
     struct attr attr, attr2;
     enum projection pro;
     int need_free = 0;
+#ifdef HAVE_API_WIN32_CE
+    DWORD started = displaylist->workload ? GetTickCount() : 0;
+    int scanned = 0;
+#endif
 
     if (max < ALLOCA_COORD_LIMIT) {
         ca = g_alloca(sizeof(struct coord) * max);
@@ -3555,7 +3559,19 @@ static void do_draw(struct displaylist *displaylist, int cancel, int flags) {
             displaylist->mr = map_rect_new(displaylist->m, displaylist->sel);
         }
         if (displaylist->mr) {
-            while ((item = map_rect_get_item(displaylist->mr))) {
+            for (;;) {
+#ifdef HAVE_API_WIN32_CE
+                /* Yield between reads even when most items are outside the view. */
+                if (displaylist->workload && scanned && GetTickCount() - started >= 32) {
+                    if (need_free)
+                        g_free(ca);
+                    return;
+                }
+                scanned = 1;
+#endif
+                item = map_rect_get_item(displaylist->mr);
+                if (!item)
+                    break;
                 int label_count = 0;
                 char *labels[2];
                 struct hash_entry *entry;
@@ -3745,6 +3761,9 @@ static void graphics_load_mapset(struct graphics *gra, struct displaylist *displ
         transform_destroy(displaylist->dc.trans);
     if (displaylist->dc.trans != trans)
         displaylist->dc.trans = transform_dup(trans);
+#ifdef HAVE_API_WIN32_CE
+    splash_wince_loading_map();
+#endif
     displaylist->workload = async ? 100 : 0;
     displaylist->cb = cb;
     displaylist->seq++;

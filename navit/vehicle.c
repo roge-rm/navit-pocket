@@ -113,6 +113,18 @@ static char *vehicle_synthesize_nmea(struct vehicle *this_);
 
 #ifdef HAVE_API_WIN32_CE
 #include "pocket_track_vehicle.h"
+#include <windows.h>
+#include <wchar.h>
+
+/* Only a known internal port can skip the Bluetooth picker delay by default. */
+static int internal_port(int port) {
+    WCHAR model[128] = {0};
+    if (port != 7 || !SystemParametersInfo(SPI_GETOEMINFO, sizeof(model), model, 0))
+        return 0;
+    model[127] = 0;
+    return wcsstr(model, L"rx59") || wcsstr(model, L"RX59");
+}
+
 
 /* Only serial GPS sources accept the per-installation override. */
 int vehicle_gps_port(const char *source) {
@@ -125,19 +137,42 @@ int vehicle_gps_port(const char *source) {
     return atoi(digits);
 }
 
-static FILE *gps_port_file(int writing) {
+static FILE *gps_file(const char *name, int writing) {
     char *dir = navit_get_user_data_directory(writing);
     if (!dir)
         return NULL;
-    char *path = g_strjoin(NULL, dir, "/gps-port.txt", NULL);
+    char *path = g_strjoin(NULL, dir, name, NULL);
     FILE *file = fopen(path, writing ? "wb" : "rb");
     g_free(path);
     return file;
 }
 
+int vehicle_gps_early(int port) {
+    char mode[4];
+    FILE *file = gps_file("/gps-start.txt", 0);
+    if (file) {
+        size_t n = fread(mode, 1, sizeof(mode), file);
+        fclose(file);
+        if (n == 3 && mode[0] == '0' + port / 10 && mode[1] == '0' + port % 10
+            && (mode[2] == '0' || mode[2] == '1'))
+            return mode[2] == '1';
+    }
+    return internal_port(port);
+}
+
+int vehicle_save_gps_start(int port, int early) {
+    if (port < 0 || port > 99)
+        return 0;
+    FILE *file = gps_file("/gps-start.txt", 1);
+    if (!file)
+        return 0;
+    int written = fprintf(file, "%02d%d", port, !!early);
+    return fclose(file) == 0 && written == 3 && vehicle_gps_early(port) == !!early;
+}
+
 int vehicle_saved_gps_port(void) {
     char buf[3];
-    FILE *file = gps_port_file(0);
+    FILE *file = gps_file("/gps-port.txt", 0);
     if (!file)
         return -1;
     size_t len = fread(buf, 1, sizeof(buf), file);
@@ -150,7 +185,7 @@ int vehicle_saved_gps_port(void) {
 int vehicle_save_gps_port(int port) {
     if (port < 0 || port > 99)
         return 0;
-    FILE *file = gps_port_file(1);
+    FILE *file = gps_file("/gps-port.txt", 1);
     if (!file)
         return 0;
     int written = fprintf(file, "%02d", port);

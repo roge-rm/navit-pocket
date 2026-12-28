@@ -48,6 +48,9 @@
 #include "command.h"
 #include "config.h"
 #include "config_.h"
+#ifdef HAVE_API_WIN32_CE
+#    include "splash_wince.h"
+#endif
 #include "coord.h"
 #include "country.h"
 #include "debug.h"
@@ -2189,6 +2192,10 @@ void gui_internal_enter_setup(struct gui_priv *this) {
  */
 void gui_internal_cmd_menu(struct gui_priv *this, int ignore, char *href) {
     dbg(lvl_debug, "enter");
+#ifdef HAVE_API_WIN32_CE
+    if (!this->root.children && !href)
+        wince_opening_menu(graphics_get_data(this->gra, "wince_hwnd"));
+#endif
     gui_internal_enter(this, ignore);
     gui_internal_enter_setup(this);
     // draw menu
