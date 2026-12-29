@@ -51,6 +51,7 @@
 #include "layout_daylight.h"
 #ifdef HAVE_API_WIN32_CE
 #include "pocket_display.h"
+#include "splash_wince.h"
 #endif
 #include "track.h"
 #include "traffic.h"
@@ -165,7 +166,9 @@ struct navit {
     int graph_view_drawn;
     int frame_pending, frame_current;
     struct callback *frame_callback, *light_callback;
-    struct event_timeout *light_timer;
+    struct event_timeout *light_timer, *zoom_timer;
+    struct callback *zoom_callback;
+    int zoom_visible, zoom_pinned, zoom_reveal;
     long scale_before_preview;
 #endif
     int ignore_button;
@@ -654,6 +657,47 @@ void navit_set_timeout(struct navit *this_) {
     navit_set_attr(this_, &follow);
 }
 
+#ifdef HAVE_API_WIN32_CE
+static void pocket_zoom_visibility(struct navit *nav, int visible) {
+    struct attr mode = {.type = attr_osd_configuration, .u.num = nav->osd_configuration};
+    if (nav->zoom_visible == visible)
+        return;
+    nav->zoom_visible = visible;
+    callback_list_call_attr_2(nav->attr_cbl, attr_osd_configuration, nav, &mode);
+}
+
+static void pocket_zoom_hide(struct navit *nav) {
+    nav->zoom_timer = NULL;
+    pocket_zoom_visibility(nav, nav->zoom_pinned);
+}
+
+static void pocket_zoom_show(struct navit *nav) {
+    if (nav->osd_configuration == 8 || nav->zoom_pinned)
+        return;
+    pocket_zoom_visibility(nav, 1);
+    if (!nav->zoom_callback)
+        nav->zoom_callback = callback_new_1(callback_cast(pocket_zoom_hide), nav);
+    if (nav->zoom_timer)
+        event_remove_timeout(nav->zoom_timer);
+    nav->zoom_timer = event_add_timeout(4000, 0, nav->zoom_callback);
+}
+
+int navit_zoom_visible(struct navit *nav) {
+    return nav->zoom_visible;
+}
+
+void navit_zoom_key(struct navit *nav, int in) {
+    if (nav->osd_configuration == 8)
+        return;
+    pocket_zoom_show(nav);
+    wince_zoom_pressed(graphics_get_data(nav->gra, "wince_hwnd"), nav->w - 22, nav->h - (in ? 110 : 66), in);
+    if (in)
+        navit_zoom_in_cursor(nav, 2);
+    else
+        navit_zoom_out_cursor(nav, 2);
+}
+#endif
+
 static int navit_past_drag_threshold(int dx, int dy) {
     return dx < -8 || dx > 8 || dy < -8 || dy > 8;
 }
@@ -665,6 +709,22 @@ int navit_handle_button(struct navit *this_, int pressed, int button, struct poi
     dbg(lvl_debug, "button %d %s (ignore: %d)", button, pressed ? "pressed" : "released", this_->ignore_button);
     callback_list_call_attr_4(this_->attr_cbl, attr_button, this_, GINT_TO_POINTER(pressed), GINT_TO_POINTER(button),
                               p);
+#ifdef HAVE_API_WIN32_CE
+    /* Dispatch the press before revealing buttons so a hidden target cannot zoom. */
+    if (button == 1) {
+        if (pressed) {
+            this_->zoom_reveal = !this_->ignore_button && !this_->zoom_visible && this_->osd_configuration != 8
+                && p->x >= this_->w - 44 && p->y >= 56 && p->y < this_->h - 44;
+            if (this_->zoom_reveal)
+                pocket_zoom_visibility(this_, 1);
+            if (this_->zoom_timer && !this_->ignore_button) {
+                event_remove_timeout(this_->zoom_timer);
+                this_->zoom_timer = NULL;
+            }
+        } else if (this_->ignore_button && this_->zoom_visible)
+            pocket_zoom_show(this_);
+    }
+#endif
     if (this_->ignore_button) {
         this_->ignore_button = 0;
         return 0;
@@ -716,6 +776,7 @@ int navit_handle_button(struct navit *this_, int pressed, int button, struct poi
             dbg(lvl_debug, "mouse drag (%d, %d)->(%d, %d)", this_->pressed.x, this_->pressed.y, p->x, p->y);
             update_transformation(this_->trans, &this_->pressed, p);
 #ifdef HAVE_API_WIN32_CE
+            pocket_zoom_show(this_);
             struct point offset = {p->x - this_->pressed.x, p->y - this_->pressed.y};
             graphics_draw_drag(this_->gra, &offset);
 #else
@@ -729,8 +790,15 @@ int navit_handle_button(struct navit *this_, int pressed, int button, struct poi
             this_->pan_prefetch = 1;
 #endif
             navit_draw(this_);
-        } else
+        } else {
+#ifdef HAVE_API_WIN32_CE
+            if (button == 1 && this_->zoom_visible)
+                pocket_zoom_show(this_);
+            if (button == 1 && this_->zoom_reveal)
+                return 0;
+#endif
             return 1;
+        }
     }
     return 0;
 }
@@ -795,6 +863,8 @@ void navit_handle_motion(struct navit *this_, struct point *p) {
                 this_->button_timeout = NULL;
             }
 #ifdef HAVE_API_WIN32_CE
+            if (this_->osd_configuration != 8)
+                pocket_zoom_visibility(this_, 1);
             /* Show the first movement even if the pen lifts before a timer can run. */
             struct point offset = {dx, dy};
             if (graphics_draw_drag(this_->gra, &offset))
@@ -1528,6 +1598,34 @@ static int navit_cmd_spawn(struct navit *this, char *function, struct attr **in,
 
 #ifdef HAVE_API_WIN32_CE
 #include "pocket_travel.h"
+
+int navit_zoom_pinned(struct navit *nav) {
+    return nav->zoom_pinned;
+}
+
+void navit_set_zoom_pinned(struct navit *nav, int pinned) {
+    FILE *fp = pocket_setting_file("zoom-buttons.txt", 1);
+    if (fp) {
+        int written = fputc(pinned ? '1' : '0', fp);
+        if (fclose(fp) || written == EOF)
+            dbg(lvl_error, "Could not save zoom buttons");
+    } else {
+        dbg(lvl_error, "Could not open zoom buttons setting");
+    }
+    if (nav->zoom_timer)
+        event_remove_timeout(nav->zoom_timer);
+    nav->zoom_pinned = !!pinned;
+    pocket_zoom_hide(nav);
+}
+
+static void pocket_restore_zoom_buttons(struct navit *nav) {
+    FILE *fp = pocket_setting_file("zoom-buttons.txt", 0);
+    if (fp) {
+        nav->zoom_pinned = fgetc(fp) == '1' && fgetc(fp) == EOF;
+        fclose(fp);
+        pocket_zoom_visibility(nav, nav->zoom_pinned);
+    }
+}
 #endif
 
 static struct command_table commands[] = {
@@ -2296,6 +2394,7 @@ int navit_init(struct navit *this_) {
 #ifdef HAVE_API_WIN32_CE
     pocket_restore_mode(this_);
     pocket_restore_light(this_);
+    pocket_restore_zoom_buttons(this_);
 #endif
     dbg(lvl_info, "Adding dynamic maps to mapset %p", this_->mapsets);
     if (this_->mapsets) {
@@ -4187,6 +4286,9 @@ void navit_destroy(struct navit *this_) {
     pocket_save_view(this_);
     if (this_->light_timer)
         event_remove_timeout(this_->light_timer);
+    if (this_->zoom_timer)
+        event_remove_timeout(this_->zoom_timer);
+    callback_destroy(this_->zoom_callback);
     callback_destroy(this_->light_callback);
     callback_destroy(this_->frame_callback);
 #endif

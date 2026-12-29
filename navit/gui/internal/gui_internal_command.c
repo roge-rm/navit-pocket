@@ -210,6 +210,33 @@ static int gui_internal_cmd2_town(struct gui_priv *this, char *function, struct 
 }
 
 #ifdef HAVE_API_WIN32_CE
+static void pocket_zoom_choice(struct gui_priv *this, struct widget *button, void *data) {
+    navit_set_zoom_pinned(this->nav, button->datai);
+    gui_internal_prune_menu_count(this, 1, 1);
+}
+
+static void pocket_zoom_controls(struct gui_priv *this) {
+    struct widget *menu = gui_internal_menu(this, _("Zoom buttons"));
+    struct widget *box = gui_internal_box_new(this, gravity_center | orientation_vertical | flags_expand | flags_fill);
+    int pinned = navit_zoom_pinned(this->nav), i;
+    box->spy = 6;
+    gui_internal_widget_append(menu, box);
+    for (i = 0; i < 2; i++) {
+        struct widget *button = gui_internal_button_new_with_callback(
+            this, i ? _("Always show") : _("Hide after 4 seconds"),
+            image_new_xs(this, pinned == i ? "gui_active" : "gui_inactive"),
+            gravity_left_center | orientation_horizontal, pocket_zoom_choice, NULL);
+        button->datai = i;
+        button->on_resize = NULL;
+        button->background = this->background2;
+        button->bl = button->spx = 8;
+        button->w = 224;
+        button->h = 46;
+        gui_internal_widget_append(box, button);
+    }
+    gui_internal_menu_render(this);
+}
+
 struct language_picker {
     struct widget *marker[2], *status;
     int active, selected;
@@ -828,17 +855,27 @@ static int gui_internal_cmd2_nearby(struct gui_priv *this, char *function, struc
     struct coord c;
 
     if (!in || !in[0] || !ATTR_IS_STRING(in[0]->type)
-        || !gui_internal_poi_param_set_category(&param, in[0]->u.str)
         || !navit_get_attr(this->nav, attr_projection, &pro, NULL))
         return 0;
-
-    if (!(navit_get_attr(this->nav, attr_vehicle, &vehicle, NULL) && vehicle.u.vehicle
+#ifdef HAVE_API_WIN32_CE
+    if (!strcmp(in[0]->u.str, "named")) {
+        if (!navit_get_attr(this->nav, attr_center, &origin, NULL))
+            return 0;
+        param.nearby = TRUE;
+        param.named = TRUE;
+    } else
+#endif
+    {
+        if (!gui_internal_poi_param_set_category(&param, in[0]->u.str))
+            return 0;
+        if (!(navit_get_attr(this->nav, attr_vehicle, &vehicle, NULL) && vehicle.u.vehicle
           && (!vehicle_get_attr(vehicle.u.vehicle, attr_position_valid, &valid, NULL)
               || valid.u.num != attr_position_valid_invalid)
           && vehicle_get_attr(vehicle.u.vehicle, attr_position_coord_geo, &origin, NULL)
           && origin.u.coord_geo)
-        && !navit_get_attr(this->nav, attr_center, &origin, NULL))
-        return 0;
+            && !navit_get_attr(this->nav, attr_center, &origin, NULL))
+            return 0;
+    }
     transform_from_geo(pro.u.projection, origin.u.coord_geo, &c);
     centre.c.x = c.x;
     centre.c.y = c.y;
@@ -1413,6 +1450,8 @@ static int gui_internal_cmd2(struct gui_priv *this, char *function, struct attr 
         gui_internal_cmd_pocket_tracks(this);
     else if (!strcmp(function, "gps_diagnostics"))
         pocket_gps_diagnostics(this);
+    else if (!strcmp(function, "zoom_controls"))
+        pocket_zoom_controls(this);
     else if (!strcmp(function, "pocket_language"))
         pocket_language(this);
     else if (!strcmp(function, "gps_port"))
@@ -1466,6 +1505,7 @@ static struct command_table commands[] = {
     {"preview_route",        command_cast(gui_internal_cmd2)                 },
     {"tracks",               command_cast(gui_internal_cmd2)                 },
     {"gps_diagnostics",      command_cast(gui_internal_cmd2)                 },
+    {"zoom_controls",        command_cast(gui_internal_cmd2)                 },
     {"pocket_language",      command_cast(gui_internal_cmd2)                 },
     {"gps_port",             command_cast(gui_internal_cmd2)                 },
 #endif

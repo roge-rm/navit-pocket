@@ -70,6 +70,9 @@ struct map;
 struct navigation;
 struct route;
 char *nav_status_to_text(int status);
+#ifdef HAVE_API_WIN32_CE
+void navigation_set_fix_lost(struct navigation *nav, int lost);
+#endif
 int navigation_get_attr(struct navigation *this_, enum attr_type type, struct attr *attr, struct attr_iter *iter);
 int navigation_set_attr(struct navigation *this_, struct attr *attr);
 struct navigation *navigation_new(struct attr *parent, struct attr **attrs);

@@ -1,6 +1,10 @@
 /* Read the current route each time, including after a recalculation. */
 static void pocket_preview(struct gui_priv *this, const char *message);
 
+static void pocket_directions(struct gui_priv *this, struct widget *button, void *data) {
+    gui_internal_cmd2_route_description(this, NULL, NULL, NULL);
+}
+
 static void pocket_preview_click(struct gui_priv *this, struct widget *button, void *data) {
     struct route *route = navit_get_route(this->nav);
     struct attr distance;
@@ -48,6 +52,9 @@ static void pocket_preview(struct gui_priv *this, const char *message) {
             image_new_s(this, "gui_map"), gravity_center | orientation_horizontal | flags_fill | flags_expand,
             pocket_preview_click, NULL);
         button->datai = !other;
+        gui_internal_widget_append(box, button);
+        button = gui_internal_button_new_with_callback(this, _("Directions"), image_new_s(this, "gui_description"),
+            gravity_center | orientation_horizontal | flags_fill | flags_expand, pocket_directions, NULL);
         gui_internal_widget_append(box, button);
     } else
         gui_internal_widget_append(box, gui_internal_label_new(this, _("Route unavailable")));

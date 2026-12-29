@@ -1,12 +1,20 @@
 # Navit Pocket
 
-Navit Pocket is an offline GPS navigator for Windows Mobile and Pocket PC. You can search for addresses and nearby places, plan trips on foot, by bike or by car, get spoken directions and run it straight from an SD card.
+Navit Pocket is an offline GPS navigator for Palm OS 5, Windows Mobile and Pocket PC. Search for addresses and nearby places, plan trips on foot, by bike or by car and follow directions on the map. Windows Mobile also has spoken directions.
 
 <img src="docs/navit-pocket-route.png" alt="Night driving near Calgary Airport with the next turn and distance left" width="200">
 
 [Quick start](#quick-start) · [Supported devices](#supported-devices) · [Guides](#guides) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 ## Quick start
+
+### Palm OS 5
+
+1. Download [Navit.prc](https://github.com/roge-rm/navit-pocket/releases/latest/download/Navit.prc) and a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest).
+2. Copy `Navit.prc` to `PALM/Launcher` on the SD card. Extract the ZIP and drag its `maps` folder into `navit` at the root of the card. Create the folders if needed.
+3. Choose the card in Applications, open **Navit** and [plan a trip or connect a Bluetooth GPS](docs/palm.md).
+
+### Windows Mobile and Pocket PC
 
 1. Download [Map Builder for Windows or Linux](https://github.com/roge-rm/navit-pocket/releases/latest). Extract it and [open Map Builder](#open-map-builder).
 2. Under **Install or update**, choose a region. The list shows the map date, download size and space needed on the handheld.
@@ -15,15 +23,15 @@ Navit Pocket is an offline GPS navigator for Windows Mobile and Pocket PC. You c
 
 ## Supported devices
 
-Navit Pocket is intended for any ARM device running Windows Mobile or Pocket PC 2003 with a touchscreen and a compatible GPS receiver.
-
 | What you need | Requirements |
 |---|---|
-| Handheld | Space on an SD card or in internal storage for Navit and your map |
-| GPS | Built-in or Bluetooth receiver that sends NMEA over a COM port |
+| Palm OS 5 | ARM handheld with a colour touchscreen, SD card and optional Bluetooth NMEA receiver |
+| Windows Mobile or Pocket PC 2003 | ARM touchscreen handheld, internal storage or SD card and optional built-in or Bluetooth NMEA receiver on a COM port |
 | Map Builder | Windows x64, Ubuntu 24.04 x64 or Debian 13 amd64 |
 
-Tested in Frond on the HP iPAQ h4350 (Pocket PC 2003), rx5915 (Windows Mobile 5) and 210 (Windows Mobile 6). Earlier versions have also been used on a physical Windows Mobile 5 handheld.
+In Frond, the Palm T\|X ran a route with Bluetooth GPS. The Treo 650 GSM and Zire 72 opened the map and menus from a FAT16 card. I haven’t tested on Palm hardware.
+
+Windows Mobile tests in Frond used the HP iPAQ h4350 (Pocket PC 2003), rx5915 (Windows Mobile 5) and 210 (Windows Mobile 6). Earlier versions have also been used on a physical Windows Mobile 5 handheld.
 
 ## Open Map Builder
 
@@ -40,7 +48,8 @@ On Windows, save card images on an NTFS drive. The Linux package is built on Ubu
 
 | I want to | Open |
 |---|---|
-| Install on the handheld, add a Today shortcut or update the app | [Install or update Navit](docs/install.md) |
+| Install, search and navigate on Palm OS | [Use Navit on Palm OS](docs/palm.md) |
+| Install on a Windows Mobile handheld, add a Today shortcut or update the app | [Install or update Navit](docs/install.md) |
 | Make a custom map or keep several regions on one card | [Make and update maps](docs/maps.md) |
 | Connect a built-in or Bluetooth receiver | [Set up GPS](docs/navigation.md#set-up-gps) |
 | Pan the map, remove a point or repeat a search | [Use the map](docs/navigation.md#use-the-map) |
@@ -81,9 +90,11 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 ## Build from source
 
-See the [build guide](docs/build.md) for the Windows Mobile toolchain, the installer and the Java and Python map builders.
+See the [build guide](docs/build.md) for the Palm OS and Windows Mobile toolchains, the installer and the Java and Python map builders.
 
 ## Licence and credits
+
+For help or to report a problem, join [my Discord](https://discord.gg/9Wun47jGC6) and post in **#navit-pocket**.
 
 Navit Pocket is maintained by rm. See [the upstream Navit README](README.upstream.md), [COPYING](COPYING), [GPL-2](GPL-2) and [LGPL-2](LGPL-2).
 

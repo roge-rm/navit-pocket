@@ -9,10 +9,20 @@ Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`.
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.14.0
+bash pocket/java/package.sh build/java-kit build/java-app v0.15.0
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
+
+## Palm OS 5
+
+Install prc-tools with the 68K and ARM compilers, PilRC, Python 3 with Pillow, rsvg-convert and the Palm OS 5 SDK. Set the path to your SDK and run this from the source directory.
+
+```sh
+PALM_SDK=/path/to/sdk-5r3 bash pocket/palm/build.sh build/palm
+```
+
+[Install `build/palm/Navit.prc`](palm.md). The map data is separate.
 
 ## Windows Mobile runtime
 
@@ -29,8 +39,8 @@ In the Python Map Builder, choose `build/pocket-runtime` as **Pocket runtime** w
 To make the portable ZIP and the standalone handheld installer, run these commands after staging the runtime.
 
 ```sh
-python3 pocket/package_runtime.py build/pocket-runtime build/ce/navit-update.exe build/navit-pocket-0.14.0-runtime.zip
-sh pocket/build_setup.sh build/navit-pocket-0.14.0-runtime.zip build/Navit-Pocket-0.14.0-Setup.exe
+python3 pocket/package_runtime.py build/pocket-runtime build/ce/navit-update.exe build/navit-pocket-0.15.0-runtime.zip
+sh pocket/build_setup.sh build/navit-pocket-0.15.0-runtime.zip build/Navit-Pocket-0.15.0-Setup.exe
 ```
 
 ## Python Map Builder

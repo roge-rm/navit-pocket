@@ -17,7 +17,7 @@ def transform(source: bytes) -> bytes:
         raise ValueError("Expected one block of rx5915 controls")
     controls = []
 
-    def add(kind, x, y, w, h, when=None, colour="#152637ff", **attrs):
+    def add(kind, x, y, w, h, when=None, colour="#102d46ff", **attrs):
         item = ET.Element("osd", type=kind, x=str(x), y=str(y), w=str(w), h=str(h),
                           background_color=colour, **attrs)
         if when:
@@ -27,6 +27,10 @@ def transform(source: bytes) -> bytes:
         elif kind != "pocket_compass":
             item.set("osd_configuration", "7")
         controls.append(b"\t\t" + ET.tostring(item, encoding="utf-8") + b"\n")
+
+    lost = "navigation.guidance_status==5"
+    add("text", 0, 0, "100%", 44, lost, colour="#993a22ff", font_size="265", label="GPS lost")
+    add("text", "20%", -44, "60%", 44, lost, font_size="245", label="GPS", command='gui.menu(1,"#GPS")')
 
     arrow = dict(icon_w="40", icon_h="40", icon_src="%s_wh")
     add("navigation_next_turn", 0, 0, "20%", 56, ROUTING, **arrow)
@@ -44,14 +48,14 @@ def transform(source: bytes) -> bytes:
             icon_w="32", icon_h="32", icon_src=f"status_{icon}_wh")
         add("text", "20%", 0, "80%", 44, when, align="4", font_size="235" if status in (2, 3) else "260", label=label)
 
-    add("text", 2, 58, 190, 17, colour="#152637b0", align="4", font_size="175",
+    add("text", 2, 58, 190, 17, colour="#102d46b0", align="4", font_size="175",
         label="© OpenStreetMap contributors", timeout="5")
 
     for x, title, value, when in (
         ("20%", "Remaining", "${navigation.item.destination_length[spaced]}", ROUTING),
         ("50%", "Arrival", "${navigation.item.destination_time[arrival]}", ROUTING + " && osd_configuration==1"),
-        ("50%", "Speed", "${vehicle.position_speed[named]}", "osd_configuration==2"),
-        ("50%", "Course", "${vehicle.position_direction[course]}", "osd_configuration==4"),
+        ("50%", "Speed", "${vehicle.position_speed[named]}", "osd_configuration==2 && navigation.guidance_status!=5"),
+        ("50%", "Course", "${vehicle.position_direction[course]}", "osd_configuration==4 && navigation.guidance_status!=5"),
     ):
         add("text", x, -44, "30%", 18, when, font_size="200",
             text_color="#9dd3d8", label=title)
@@ -65,15 +69,15 @@ def transform(source: bytes) -> bytes:
             src="pocket_" + name, command=command)
 
     # Pass the release back to the control when it opens the menu on press.
-    add("text", 0, -44, "20%", 44, font_size="245",
+    add("text", 0, -44, "20%", 44, colour="#006a70ff", font_size="245",
         label="Route", icon_src="gui_zoom_route", command="gui.menu(1,\"#Route\")")
-    add("text", "80%", -44, "20%", 44, font_size="265",
+    add("text", "80%", -44, "20%", 44, colour="#006a70ff", font_size="265",
         label="Menu", icon_src="gui_main", command="gui.menu(1)")
-    button("zoom_in", "zoom_in()", -44, -134)
-    button("zoom_out", "zoom_out()", -44, -89)
-    add("text", 2, -112, 84, 44, "follow>1", colour="#15636cff", font_size="220",
+    button("zoom_in", "zoom_in()", -44, -132)
+    button("zoom_out", "zoom_out()", -44, -88)
+    add("text", 2, -112, 84, 44, "follow>1", colour="#00747aff", font_size="220",
         label="Follow GPS", command="follow=1;set_center_cursor()", redraw_on_enable="yes")
-    add("pocket_compass", 2, -66, 76, 20, colour="#152637d0", osd_configuration="0", font_size="195")
+    add("pocket_compass", 2, -66, 76, 20, colour="#102d46d0", osd_configuration="0", font_size="195")
     add("pocket_compass", 0, 0, "100%", "100%", osd_configuration="8", font_size="275")
     match = matches[0]
     return source[:match.start()] + b"".join(controls) + source[match.end():]

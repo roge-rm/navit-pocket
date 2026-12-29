@@ -10,8 +10,8 @@ ROAD_COLOURS = {
     "street_0": (("#82949f", "#ffffff"), ("#192a39", "#8399a8")),
     "street_2_city": (("#988869", "#fff3bc"), ("#172737", "#afb5ad")),
     "street_3_city": (("#ac8c5c", "#ffd478"), ("#182737", "#d9ba78")),
-    "street_4_city": (("#a87442", "#ffb361"), ("#192635", "#eaab61")),
-    "highway_city": (("#9d5a38", "#f78654"), ("#192635", "#fa9060")),
+    "street_4_city": (("#a87442", "#ffb547"), ("#192635", "#eaab61")),
+    "highway_city": (("#9d5a38", "#f39829"), ("#192635", "#fa9060")),
 }
 
 
@@ -100,7 +100,7 @@ def transform(source: bytes, mode: str = "Car") -> bytes:
     if root.get("name") not in ("Car", "Car-dark"):
         raise ValueError("Expected a Navit car layout")
     dark = root.get("name") == "Car-dark"
-    root.set("color", "#202832" if dark else "#edeae1")
+    root.set("color", "#172635" if dark else "#f7f6ef")
     # Keep the marker distinct from the blue route in both layouts.
     still = root.find("./cursor/itemgra[@speed_range='-2']")
     moving = root.find("./cursor/itemgra[@speed_range='3-']")
@@ -117,10 +117,10 @@ def transform(source: bytes, mode: str = "Car") -> bytes:
 
     areas = {}
     for day, night, kinds in (
-        ("#edeae1", "#202832", "land town"),
-        ("#dce2e4", "#283543", "industry commercial retail airport airfield apron car_parking railway"),
+        ("#f7f6ef", "#172635", "land town"),
+        ("#e6ebea", "#203342", "industry commercial retail airport airfield apron car_parking railway"),
         ("#ded6c9", "#423c37", "construction"),
-        ("#c7cfd4", "#344352", "terminal garages"),
+        ("#d6dfe1", "#344352", "terminal garages"),
         ("#c7dfc1", "#233e39", "park meadow recreation_ground village_green grass garden golf_course"),
         ("#b3d3b3", "#1d3634", "wood forest"),
         ("#92cbe4", "#183e59", "water water_tiled swimming_pool"),
@@ -137,9 +137,9 @@ def transform(source: bytes, mode: str = "Car") -> bytes:
         elif "poly_building" in types:
             rule.set("order", "16-")
             for fill in rule.findall("polygon"):
-                fill.set("color", "#3a4149" if dark else "#d8d2c5")
+                fill.set("color", "#3a4149" if dark else "#e6e2d9")
             for outline in rule.findall("polyline"):
-                outline.set("color", "#48515a" if dark else "#bfb7a6")
+                outline.set("color", "#48515a" if dark else "#d4cfc3")
         elif types[0] in areas:
             for fill in rule.findall("polygon"):
                 fill.set("color", areas[types[0]])

@@ -371,7 +371,10 @@ static void gui_internal_top_bar_resize(struct gui_priv *this, struct widget *w,
  */
 #ifdef WINCE
 static void pocket_shortcut(struct gui_priv *this, struct widget *button, void *data) {
-    gui_internal_evaluate(this, data);
+    if (data && *(const char *)data == '#')
+        gui_internal_html_load_href(this, data, 0);
+    else
+        gui_internal_evaluate(this, data);
 }
 
 static void pocket_quit(struct gui_priv *this, struct widget *button, void *data) {
@@ -444,7 +447,7 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
         w->background = this->panel;
         if (!(this->flags & 2))
             pocket_top_button(this, w, "gui_map", _("Back to map"), gui_internal_cmd_return, NULL);
-        pocket_top_button(this, w, "gui_satellite", "GPS", pocket_shortcut, "gps_diagnostics()");
+        pocket_top_button(this, w, "gui_travel", _("Travel"), pocket_shortcut, "#Travel");
         pocket_top_button(this, w, "gui_compass", _("Compass"), pocket_shortcut, "navit.pocket_compass();back_to_map()");
         pocket_top_button(this, w, "gui_quit", _("Quit"), pocket_quit, NULL);
         return w;

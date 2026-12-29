@@ -1,0 +1,746 @@
+#include <PalmOS.h>
+#include <VFSMgr.h>
+#include <NotifyMgr.h>
+#include <PceNativeCall.h>
+#include <PenInputMgr.h>
+#include "probe.h"
+#include <SerialMgr.h>
+#include <BtCommVdrv.h>
+#include "gps.inc"
+
+static UInt32 le32(const UInt8 *p) {
+    return (UInt32)p[0] | (UInt32)p[1]<<8 | (UInt32)p[2]<<16 | (UInt32)p[3]<<24;
+}
+
+static UInt16 le16(const UInt8 *p) {
+    return p[0] | p[1]<<8;
+}
+
+static NativeFuncType *loadCode(UInt8 **image) {
+    MemHandle code = DmGetResource('armc', 1000), table = DmGetResource('npRL', 1000);
+    NativeFuncType *entry = NULL;
+    if (code && table && (*image = MemPtrNew(MemHandleSize(code)))) {
+        UInt16 *offsets = MemHandleLock(table);
+        UInt16 i, count = MemHandleSize(table)/2;
+        MemMove(*image, MemHandleLock(code), MemHandleSize(code));
+        for (i=1; i<count; i++) {
+            UInt8 *p = *image + offsets[i];
+            UInt32 addr = le32(p) + (UInt32)*image;
+            p[0] = addr;
+            p[1] = addr>>8;
+            p[2] = addr>>16;
+            p[3] = addr>>24;
+        }
+        entry = (NativeFuncType *)(*image + offsets[0]);
+        MemHandleUnlock(code);
+        MemHandleUnlock(table);
+    }
+    if (code) DmReleaseResource(code);
+    if (table) DmReleaseResource(table);
+    return entry;
+}
+
+#define BAR 23
+enum { idle, pan, minus, plus, centre, menu, back, language, rotate, area, quit, retry,
+       settings, search, nearby, favourites, history, trip, stops, keyboard, results, detail,
+       savePlace, forget, showPlace, setStart, setEnd, addStop, removeStop, clearRoute,
+       earlier, later, changeMode, calculate, prevPage, nextPage, erase, space, submit,
+       returnPage, wider, waiting, towns, searchHere, maps, gpsPanel, gpsLink, followGPS,
+       zoomOption, chooseMode, driveMode, rideMode, walkMode, chooseStop, keyBase=100, rowBase=200 };
+
+enum { readHome=1, readTowns, locateTown, readyMap };
+
+typedef struct {
+    UInt16 count;
+    Place entries[16];
+} Book;
+
+typedef struct {
+#ifdef PALM_BENCH
+    UInt32 startTick, firstTick, repeats, initialFree, lowFree, reads, seeks, routeTicks;
+#endif
+    Request *view, *next;
+    NativeFuncType *fn;
+    UInt8 *image;
+    FileRef file;
+    UInt32 position, dir, total, index, offset, left, pins, error;
+    BitmapType *bitmap;
+    BitmapTypeV3 *screen;
+    FormType *form;
+    Coord w, h, downX, downY, dx, dy;
+    UInt16 pressed, overview, gpsParent;
+    Boolean pinned, zoomShown, edgeTap, dragged, adding;
+    UInt32 zoomTick;
+    BitmapType *icon;
+    BitmapTypeV3 *small;
+    MemHandle artwork;
+    UInt16 *icons;
+    Boolean french, loaded, done, square;
+    UInt16 opened, source, offsetRow, stopIndex, count, mode, routeError;
+    Place selected, itinerary[8], matches[RESULTS];
+    UInt16 matchCount;
+    Boolean expanded;
+    UInt16 mapLoad, seedCount, seedIndex;
+    Place seeds[5];
+    Char region[49], pending[49];
+    Place home, pendingCentre;
+    Book saved, recent;
+    Point *path;
+    UInt32 pathCount, gap, distance;
+    Receiver gps;
+    UInt16 port, linkError;
+    Boolean connected, follow, sleeping;
+    UInt32 lastPoll, lastFix, progress, cue, ahead, legEnd[8], lastRoute;
+    UInt16 missed, nextStop;
+    Boolean guidanceOn, pendingGPS;
+    Char query[32];
+    UInt16 pad; /* ARM reads both requests on four-byte boundaries. */
+    Request a, b;
+} App;
+typedef char AlignedRequests[(sizeof(App)%4 || sizeof(Request)%4) ? -1 : 1];
+
+#ifdef PALM_BENCH
+static UInt32 sampleHeap(App *a) {
+    UInt32 bytes, largest;
+    MemHeapFreeBytes(0,&bytes,&largest);
+    if (bytes<a->lowFree) a->lowFree=bytes;
+    return bytes;
+}
+#define SAMPLE() sampleHeap(a)
+#else
+#define SAMPLE() ((void)0)
+#endif
+
+static Boolean readAt(App *a, UInt32 pos, void *buf, UInt32 len) {
+    UInt32 got;
+#ifdef PALM_BENCH
+    a->reads++;
+    if (pos!=a->position) a->seeks++;
+#endif
+    if ((pos!=a->position && VFSFileSeek(a->file,vfsOriginBeginning,pos)) ||
+        VFSFileRead(a->file,len,buf,&got) || got!=len) return false;
+    a->position=pos+len;
+    return true;
+}
+
+static void trim(Request *r, UInt32 lines) {
+    UInt16 i;
+    for (i=(lines+LINES_PER_BLOCK-1)/LINES_PER_BLOCK; i<CACHE_BLOCKS; i++) {
+        if (r->cache[i]) MemPtrFree((void *)r->cache[i]);
+        r->cache[i] = 0;
+    }
+}
+
+static void trimPlaces(Request *r, UInt32 count) {
+    UInt16 i;
+    for (i=(count+PER_BLOCK-1)/PER_BLOCK; i<PLACE_BLOCKS; i++) {
+        if (r->places[i]) MemPtrFree((void *)r->places[i]);
+        r->places[i] = 0;
+    }
+}
+
+static void freeTurns(Request *r) {
+    Turns *t = (Turns *)r->turns;
+    if (!t) return;
+    /* Only regional routes borrow their extra turn storage from the cache. */
+    if (!r->regional && t->extra[0]) MemPtrFree((void *)t->extra[0]);
+    MemPtrFree(t);
+    r->turns = 0;
+}
+
+static void closeMap(App *a) {
+    if (a->file) VFSFileClose(a->file);
+    a->file = 0;
+    trim(a->next,0);
+    trimPlaces(a->next,0);
+    freeTurns(a->next);
+    a->next->resultCount = 0;
+    a->next->task = 0;
+    a->next->regional = 0;
+    a->next->townStart = 0;
+}
+
+static FileRef regionFile(UInt16 vol, const Char *name);
+
+static UInt32 openMap(App *a) {
+    UInt8 h[98];
+    UInt32 size, iter = vfsIteratorStart;
+    UInt16 vol;
+    Request *r = a->next;
+    UInt16 i;
+    if (!r->task || r->task == ROUTE_AREA) {
+        for (i=0; i<CACHE_BLOCKS; i++) {
+            if (i && (!r->regional || i<REGIONAL_BLOCKS)) continue;
+            r->cache[i] = (UInt32)MemPtrNew(BLOCK);
+            if (!r->cache[i]) return 1;
+        }
+        r->turns = (UInt32)MemPtrNew(sizeof(Turns));
+        if (!r->turns) return 1;
+        MemSet((void *)r->turns,sizeof(Turns),0);
+        if (!r->regional && r->radius <= 6400) {
+            Turns *t = (Turns *)r->turns;
+            t->extra[0] = (UInt32)MemPtrNew(BLOCK);
+            if (!t->extra[0]) return 1;
+        }
+    }
+    r->placeCount = 0;
+    MemSet(r->placeHash,sizeof(r->placeHash),0);
+    if (r->task != ROUTE_AREA || r->regional) {
+        r->places[0] = (UInt32)MemPtrNew(BLOCK);
+        if (!r->places[0]) return 1;
+    }
+    SAMPLE();
+    while (iter != vfsIteratorStop && !VFSVolumeEnumerate(&vol, &iter)) {
+        a->file = regionFile(vol,a->mapLoad ? a->pending : a->region);
+        if (a->file) break;
+    }
+    if (!a->file) return 2;
+    a->position = ~0UL;
+    if (VFSFileSize(a->file, &size) || size < sizeof(h) || size > 0x7fffffffUL ||
+        !readAt(a, size-sizeof(h), h, sizeof(h)) || le32(h) != 0x06064b50 ||
+        le32(h+36) || le32(h+52)) return 21;
+    a->dir = le32(h+48);
+    a->total = le32(h+32);
+    if (!a->total || a->dir > size || a->total > (size-a->dir)/72) return 22;
+    r->refs[0] = a->total-1;
+    r->count = 1;
+    r->lines = a->index = a->left = 0;
+    return 0;
+}
+
+/* Yield after each compressed block so pen and display events take priority. */
+static UInt32 step(App *a) {
+    Request *r = a->next;
+    UInt8 h[72];
+    UInt32 err;
+    if (!a->left) {
+        UInt32 id = r->refs[a->index];
+        UInt16 name = a->index ? 14 : 5;
+        if (id >= a->total || !readAt(a, a->dir+id*72, h, 46+name+12) ||
+            le32(h) != 0x02014b50 || le16(h+28) != name || le16(h+30) != 12 ||
+            le32(h+46+name) != 0x80001 || le32(h+54+name)) return 23;
+        a->offset = le32(h+50+name);
+        a->left = le32(h+20);
+        r->size = le32(h+24);
+        r->method = le16(h+10);
+        r->crc = le32(h+16);
+        if (!a->left || r->size > 16UL*1024*1024 || (r->size & 3) ||
+            a->offset >= a->dir || !readAt(a, a->offset, h, 30+name) || le32(h) != 0x04034b50) return 24;
+        a->offset += 30 + (UInt32)le16(h+26) + le16(h+28);
+        if (a->offset > a->dir || a->left > a->dir-a->offset) return 25;
+        r->op = DECODE;
+        r->begin = 1;
+    }
+    r->packed = a->left < 12288UL ? a->left : 12288UL;
+    if (!readAt(a, a->offset, (void *)r->input, r->packed)) return 26;
+    a->left -= r->packed;
+    a->offset += r->packed;
+    r->end = !a->left;
+    err = PceNativeCall(a->fn, r);
+    r->begin = 0;
+#ifdef PALM_BENCH
+    if (!a->left) SAMPLE();
+#endif
+    if (!a->left) a->index++;
+    return err;
+}
+
+static void rounded(Coord x, Coord y, Coord w, Coord h, UInt32 colour, UInt16 radius) {
+    RectangleType rect;
+    RGBColorType rgb;
+    RctSetRectangle(&rect, x, y, w, h);
+    rgb.index = 0;
+    rgb.r = colour>>16;
+    rgb.g = colour>>8;
+    rgb.b = colour;
+    WinSetBackColorRGB(&rgb, NULL);
+    WinSetForeColorRGB(&rgb, NULL);
+    WinPaintRectangle(&rect, radius);
+}
+
+static void fill(Coord x, Coord y, Coord w, Coord h, UInt32 colour) {
+    rounded(x,y,w,h,colour,0);
+}
+
+static void text(Coord x, Coord y, const Char *s) {
+    UInt16 n = StrLen(s);
+    WinPaintChars(s, n, x-FntCharsWidth(s,n)/2, y-FntLineHeight()/2);
+}
+
+#include "maps.inc"
+
+#define NAVY 0x102d46UL
+#define TEAL 0x006e73UL
+#define LANG(en,fr) (a->french ? (fr) : (en))
+
+static const Char *title(App *a, UInt16 id) {
+    switch (id) {
+    case back: return LANG("Map","Carte");
+    case language: return LANG("Fran\347ais","English");
+    case rotate: return LANG("Rotate","Pivoter");
+    case area: return a->square ? LANG("Full screen","Plein \351cran") : LANG("Keyboard","Clavier");
+    case quit: return LANG("Quit","Quitter");
+    case centre: return LANG("Map centre","Centre");
+    case trip: return LANG("Route","Trajet");
+    case retry: return LANG("Retry","R\351essayer");
+    default: return "Menu";
+    }
+}
+
+#include "art.inc"
+#include "serial.inc"
+#include "navigation.inc"
+
+#include "hud.inc"
+
+static void paint(App *a) {
+    RGBColorType white = {0,255,255,255};
+    Coord y = a->h-BAR;
+    WinPushDrawState();
+    WinSetTextColorRGB(&white,NULL);
+    FntSetFont(boldFont);
+    if (a->opened) {
+        fill(0,0,a->w,a->h,TEAL);
+    } else {
+        if (!a->loaded) fill(0,0,a->w,y,0xe4eeefUL);
+        else {
+            RectangleType clip;
+            RctSetRectangle(&clip,0,0,a->w,y);
+            WinSetClip(&clip);
+            if (a->dx > 0) fill(0,0,a->dx,y,0xe4eeefUL);
+            if (a->dx < 0) fill(a->w+a->dx,0,-a->dx,y,0xe4eeefUL);
+            if (a->dy > 0) fill(0,0,a->w,a->dy,0xe4eeefUL);
+            if (a->dy < 0) fill(0,y+a->dy,a->w,-a->dy,0xe4eeefUL);
+            WinDrawBitmap((BitmapType *)a->screen,a->dx,a->dy);
+            WinResetClip();
+        }
+        if (a->loaded && !a->dx && !a->dy) {
+            markers(a);
+            drawGPS(a);
+        }
+        if (a->file || a->error || (a->loaded && !a->view->lines)) {
+            const Char *s = a->file ? LANG("Loading map...","Chargement...") :
+                a->error == 1 ? LANG("Low memory","M\351moire basse") :
+                a->error == 2 ? LANG("Map missing","Carte absente") :
+                a->error ? LANG("Map error","Erreur de carte") : LANG("No roads","Aucune route");
+            fill(0,0,a->w,17,TEAL);
+            text(a->w/2,8,s);
+        }
+
+    }
+    controls(a,true,-1,-1);
+#ifdef PALM_BENCH
+    if (a->loaded && !a->opened && !a->file && !a->error) {
+        Char line[64];
+        Request *r=a->view;
+        if (!a->firstTick) {
+            UInt32 t=TimGetTicks();
+            UInt16 i;
+            a->firstTick=t-a->startTick;
+            for (i=0;i<10;i++) PceNativeCall(a->fn,r);
+            a->repeats=TimGetTicks()-t;
+        }
+        WinPushDrawState();
+        WinSetTextColor(255);
+        FntSetFont(stdFont);
+        fill(0,0,a->w,45,0xffffffUL);
+        StrPrintF(line,"T %ld x10 %ld route %ld",a->firstTick,a->repeats,a->routeTicks);
+        text(a->w/2,6,line);
+        StrPrintF(line,"K %ld %ld %ld",a->initialFree/1024,(a->initialFree-a->lowFree)/1024,(a->initialFree-sampleHeap(a))/1024);
+        text(a->w/2,17,line);
+        StrPrintF(line,"R %ld S %ld L %ld",a->reads,a->seeks,r->lines);
+        text(a->w/2,28,line);
+        StrPrintF(line,"D %ld t %ld",a->distance,TimGetTicks()-a->startTick);
+        text(a->w/2,39,line);
+        WinPopDrawState();
+    }
+#endif
+    WinPopDrawState();
+}
+
+static void render(App *a) {
+    Request *r = a->view;
+    if (a->loaded) {
+        r->width = 2*a->w;
+        r->height = 2*(a->h-BAR);
+        r->pixels = (UInt32)BmpGetBits(a->bitmap);
+        r->path = (UInt32)a->path;
+        r->pathCount = a->pathCount;
+        r->op = REDRAW;
+        PceNativeCall(a->fn,r);
+    }
+    paint(a);
+}
+
+static Boolean covers(App *a, Request *cache) {
+    Request *v = a->view;
+    Int32 dx = v->x-cache->originX, dy = v->y-cache->originY;
+    return !cache->regional && (v->shift == 5) == (cache->radius > 5000) &&
+        (dx<0 ? -dx : dx) + ((UInt32)a->w<<v->shift) <= cache->radius &&
+        (dy<0 ? -dy : dy) + ((UInt32)(a->h-BAR)<<v->shift) <= cache->radius;
+}
+
+static void update(App *a) {
+    Request *v = a->view, *r = a->next;
+    if (r->task || a->mapLoad) { paint(a); return; }
+    if (!a->loaded) {
+        airport(&a->pendingCentre);
+        changeMap(a,readHome,0);
+        paint(a);
+        return;
+    }
+    a->error = 0;
+    if (v->shift > 5 && v->regional) { closeMap(a); render(a); return; }
+    if (a->loaded && covers(a,v)) closeMap(a);
+    else if (!a->file || !covers(a,r)) {
+        closeMap(a);
+        r->originX = v->x;
+        r->originY = v->y;
+        r->radius = v->shift == 5 ? 8800 : v->shift <= 3 ? 2000 : 4608;
+        a->error = openMap(a);
+        if (a->error) closeMap(a);
+    }
+    render(a);
+}
+
+static void resize(App *a) {
+    RectangleType rect;
+    Err err;
+    WinGetDisplayExtent(&a->w,&a->h);
+    RctSetRectangle(&rect,0,0,a->w,a->h);
+    WinSetBounds(FrmGetWindowHandle(a->form),&rect);
+    WinSetDrawWindow(FrmGetWindowHandle(a->form));
+    WinResetClip();
+    if (a->pins) a->square = PINGetInputAreaState() == pinInputAreaOpen;
+    a->pressed = idle;
+    a->dx = a->dy = 0;
+    if (a->screen) BmpDelete((BitmapType *)a->screen);
+    if (a->bitmap) BmpDelete(a->bitmap);
+    a->screen = NULL;
+    a->bitmap = BmpCreate(2*a->w,2*(a->h-BAR),16,NULL,&err);
+    if (a->bitmap) a->screen = BmpCreateBitmapV3(a->bitmap,kDensityDouble,BmpGetBits(a->bitmap),NULL);
+    if (!a->screen) { a->error = 1; a->done = true; }
+    else update(a);
+}
+
+static void action(App *a, UInt16 id) {
+    Request *v = a->view;
+    switch (id) {
+    case back: a->routeError = 0; a->opened = idle; break;
+    case retry: break;
+    case zoomOption:
+        a->pinned=!a->pinned;
+        a->zoomShown=false;
+        PrefSetAppPreferences('rmrf',20,1,&a->pinned,sizeof(Boolean),true);
+        break;
+    case language:
+        a->french = !a->french;
+        PrefSetAppPreferences('rmrf', 15, 1, &a->french, sizeof(Boolean), true);
+        break;
+    case rotate:
+        SysSetOrientation((SysGetOrientation() & 1) ? sysOrientationLandscape : sysOrientationPortrait);
+        break;
+    case area:
+        a->square = !a->square;
+        if (a->square) StatShow();
+        else StatHide();
+        PINSetInputAreaState(a->square ? pinInputAreaOpen : pinInputAreaClosed);
+        break;
+    case quit: a->done = true; return;
+    case centre:
+        a->pendingGPS=a->follow=false;
+        a->opened = idle;
+        v->x = a->home.x; v->y = a->home.y;
+        v->shift = a->home.kind == 4 ? 3 : 4;
+        break;
+    case plus: revealZoom(a); if (v->shift > 1) v->shift--; break;
+    case minus:
+        revealZoom(a);
+        if (v->shift < (v->regional ? a->overview : 5)) v->shift++;
+        break;
+    case pan:
+        if (!a->dragged && a->dx > -3 && a->dx < 3 && a->dy > -3 && a->dy < 3) {
+            a->dx = a->dy = 0;
+            if (a->edgeTap) revealZoom(a);
+            else selectPoint(a);
+            paint(a);
+            return;
+        }
+        a->pendingGPS=a->follow=false;
+        revealZoom(a);
+        v->x -= (Int32)a->dx*(2L<<v->shift);
+        v->y += (Int32)a->dy*(2L<<v->shift);
+        if (v->x < -20015087L) v->x = -20015087L;
+        if (v->x > 20015087L) v->x = 20015087L;
+        if (v->y < -20015087L) v->y = -20015087L;
+        if (v->y > 20015087L) v->y = 20015087L;
+        a->dx = a->dy = 0;
+        break;
+    case gpsLink:
+        navigate(a,id);
+        resize(a);
+        return;
+    default: navigate(a,id); break;
+    }
+    if (a->opened) paint(a);
+    else { a->adding=false; update(a); }
+}
+
+static void pollGPS(App *a) {
+    UInt32 n, i, now = TimGetTicks(), rate = SysTicksPerSecond();
+    Err err;
+    Char buf[384];
+    Point old=a->gps.pos;
+    Boolean changed=false, wasValid=a->gps.valid;
+    if (!a->connected || now-a->lastPoll < rate/5) return;
+    a->lastPoll=now;
+    err=SrmReceiveCheck(a->port,&n);
+    if (!err && n) {
+        n=SrmReceive(a->port,buf,n>sizeof(buf)?sizeof(buf):n,0,&err);
+        for (i=0;!err && i<n;i++) if (readFix(&a->gps,buf[i])) {
+            a->lastFix=now;
+            changed=true;
+        }
+    }
+    if (err) {
+        disconnectGPS(a);
+        a->linkError=err;
+        changed=true;
+    }
+    if (a->gps.valid && now-a->lastFix >= 4*rate) {
+        a->gps.valid=false;
+        changed=true;
+    }
+    if (!a->gps.valid) a->missed=0;
+    if (!changed) return;
+    if (a->opened==gpsPanel) paint(a);
+    else if (!a->opened && a->loaded) {
+        if (a->gps.valid && !a->file && a->count>1) {
+            if (a->pendingGPS) routeFromGPS(a);
+            else if (a->guidanceOn) trackRoute(a);
+        }
+        if (wasValid && a->gps.valid && old.x==a->gps.pos.x && old.y==a->gps.pos.y &&
+            !a->guidanceOn && !a->opened && !a->error) return;
+        if (a->follow && a->gps.valid && !a->opened) {
+            a->view->x=a->gps.pos.x;
+            a->view->y=a->gps.pos.y;
+            update(a);
+        } else paint(a);
+    }
+}
+
+static void eventLoop(App *a) {
+    EventType e;
+    while (!a->done) {
+        Int32 wait;
+        if (!a->pressed) pollGPS(a);
+        wait=a->connected ? SysTicksPerSecond()/5 : evtWaitForever;
+        if (a->zoomShown && !a->pressed && !a->pinned) {
+            UInt32 elapsed=TimGetTicks()-a->zoomTick, delay=4UL*SysTicksPerSecond();
+            if (elapsed>=delay) {
+                a->zoomShown=false;
+                if (!a->opened) paint(a);
+            } else if (wait<0 || delay-elapsed<(UInt32)wait) wait=delay-elapsed;
+        }
+        EvtGetEvent(&e,a->file && !a->pressed ? 0 : wait);
+        if (e.eType==keyDownEvent && e.data.keyDown.chr==vchrPowerOff && a->connected) {
+            disconnectGPS(a);
+            a->sleeping=true;
+        }
+        if (e.eType==keyDownEvent && e.data.keyDown.chr==vchrLateWakeup && a->sleeping) {
+            a->sleeping=false;
+            if (!a->next->task && !a->mapLoad) { a->gpsParent=idle; a->opened=gpsPanel; }
+            paint(a);
+        }
+        if (e.eType == appStopEvent) break;
+        if (e.eType==keyDownEvent && !a->opened && !a->pressed) {
+            UInt16 c=e.data.keyDown.chr;
+            if (c==vchrPageUp || c==vchrRockerUp || c==vchrPageDown || c==vchrRockerDown) {
+                action(a,c==vchrPageUp || c==vchrRockerUp ? plus : minus);
+                continue;
+            }
+        }
+        /* Keep map strokes out of the system Graffiti shortcut handler. */
+        if (e.eType != penDownEvent && e.eType != penMoveEvent &&
+            e.eType != penUpEvent && SysHandleEvent(&e)) continue;
+        if (e.eType == winDisplayChangedEvent) resize(a);
+        else if (e.eType == keyDownEvent && a->opened == keyboard) {
+            UInt16 c = e.data.keyDown.chr;
+            if (c == 8) action(a,erase);
+            else if (c == 10 || c == 13) action(a,submit);
+            else if (c >= 32 && c <= 255) { append(a,c); paint(a); }
+        }
+        else if (e.eType == penDownEvent) {
+            a->downX = e.screenX;
+            a->downY = e.screenY;
+            a->pressed = controls(a,false,e.screenX,e.screenY);
+            a->dragged=false;
+            a->edgeTap=a->pressed==pan && !a->zoomShown && !a->pinned && e.screenX>=a->w-22;
+            if (a->pressed!=pan || a->edgeTap) {
+                if (a->edgeTap) revealZoom(a);
+                paint(a);
+            }
+        } else if (e.eType == penMoveEvent && a->pressed == pan) {
+            a->dx = e.screenX-a->downX;
+            a->dy = e.screenY-a->downY;
+            if (a->dx<=-3 || a->dx>=3 || a->dy<=-3 || a->dy>=3) {
+                a->dragged=true;
+                revealZoom(a);
+            }
+            paint(a);
+        } else if (e.eType == penUpEvent) {
+            UInt16 id = a->pressed;
+            a->pressed = idle;
+            if (id == pan) {
+                a->dx = e.data.penUp.end.x-a->downX;
+                a->dy = e.data.penUp.end.y-a->downY;
+            }
+            if (id == pan || (id && id == controls(a,false,e.screenX,e.screenY))) action(a,id);
+            else paint(a);
+        } else if (e.eType == nilEvent && a->file && !a->pressed) {
+            UInt32 err = step(a);
+            if (a->mapLoad) {
+                if (err || a->index == a->next->count) {
+                    changeMap(a,a->mapLoad,err);
+                    render(a);
+                } else if (!a->left && !(a->index % 8)) paint(a);
+                continue;
+            }
+            if (a->next->task) {
+                if (err || a->index == a->next->count) {
+                    finishArea(a,err);
+                    if (!a->opened) update(a);
+                    else paint(a);
+                } else if (!a->left && !(a->index % 8)) paint(a);
+                continue;
+            }
+            a->error = err;
+            if (a->error || a->index == a->next->count) {
+                if (!a->error) {
+                    Request *old = a->view;
+                    a->view = a->next;
+                    a->next = old;
+                    a->view->x = old->x;
+                    a->view->y = old->y;
+                    a->view->shift = old->shift;
+                    trim(a->view,a->view->lines);
+                    trimPlaces(a->view,a->view->placeCount);
+                    if (a->routeError == 1) a->routeError = 0;
+                    if (a->opened == results || a->opened == nearby)
+                        findLocal(a,a->opened == nearby);
+                    a->loaded = true;
+                }
+                closeMap(a);
+                render(a);
+            }
+        } else if (e.eType == frmUpdateEvent || e.eType == winEnterEvent) paint(a);
+    }
+}
+
+static void release(UInt32 p) {
+    if (p) MemPtrFree((void *)p);
+}
+
+/* Keep the current trip on screen when the map card is put back. */
+static Err mounted(SysNotifyParamType *event) {
+    event->handled |= vfsHandledUIAppSwitch;
+    return errNone;
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
+    UInt16 len = sizeof(Boolean), input = 0, trigger = 0, rotation = 0, orientation = 0;
+    UInt32 visible = 1, previousDepth, colourDepth = 16;
+    LocalID db;
+    UInt16 card;
+    Boolean watching, changedDepth = false;
+    App *a;
+#ifdef PALM_BENCH
+    UInt32 started=TimGetTicks();
+#endif
+    if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+    a = MemPtrNew(sizeof(App));
+    if (!a) return memErrNotEnoughSpace;
+    MemSet(a,sizeof(App),0);
+#ifdef PALM_BENCH
+    a->startTick=started;
+    a->initialFree=a->lowFree=sampleHeap(a);
+#endif
+    a->view = &a->a;
+    a->next = &a->b;
+    a->view->x = AIRPORT_X;
+    a->view->y = AIRPORT_Y;
+    a->view->shift = 4;
+    PrefGetAppPreferences('rmrf',15,&a->french,&len,true);
+    len=sizeof(Boolean);
+    PrefGetAppPreferences('rmrf',20,&a->pinned,&len,true);
+    restore(a);
+    a->path = MemPtrNew(4096UL*sizeof(Point));
+    a->fn = loadCode(&a->image);
+    a->a.input = a->b.input = (UInt32)MemPtrNew(BLOCK);
+    a->a.tile = a->b.tile = (UInt32)MemPtrNew(BLOCK);
+    a->a.arena = a->b.arena = (UInt32)MemPtrNew(BLOCK);
+    if (!a->path || !a->fn || !a->a.input || !a->a.tile || !a->a.arena) goto done;
+    if (!loadArt(a)) goto done;
+    /* Some launchers use an indexed palette even on a 16-bit screen. */
+    if (!WinScreenMode(winScreenModeGet,NULL,NULL,&previousDepth,NULL) && previousDepth < 16)
+        changedDepth = !WinScreenMode(winScreenModeSet,NULL,NULL,&colourDepth,NULL);
+    a->form = FrmNewForm(1000,NULL,0,0,160,160,false,0,0,0);
+    if (!a->form) goto done;
+    FrmSetActiveForm(a->form);
+    if (!FtrGet(pinCreator,pinFtrAPIVersion,&a->pins)) {
+        input = PINGetInputAreaState();
+        trigger = PINGetInputTriggerState();
+        FrmSetDIAPolicyAttr(a->form,frmDIAPolicyCustom);
+        WinSetConstraintsSize(FrmGetWindowHandle(a->form),160,240,240,160,240,240);
+        PINSetInputTriggerState(pinInputTriggerEnabled);
+        PINSetInputAreaState(pinInputAreaClosed);
+        if (a->pins >= pinAPIVersion1_1) {
+            orientation = SysGetOrientation();
+            rotation = SysGetOrientationTriggerState();
+            SysSetOrientationTriggerState(sysOrientationTriggerEnabled);
+            StatGetAttribute(statAttrBarVisible,&visible);
+            StatHide();
+        }
+    }
+    watching = !SysCurAppDatabase(&card,&db) &&
+        !SysNotifyRegister(card,db,sysNotifyVolumeMountedEvent,mounted,sysNotifyNormalPriority,NULL);
+    FrmDrawForm(a->form);
+    resize(a);
+    eventLoop(a);
+    if (watching) SysNotifyUnregister(card,db,sysNotifyVolumeMountedEvent,sysNotifyNormalPriority);
+    disconnectGPS(a);
+    closeMap(a);
+    if (a->pins >= pinAPIVersion1_1) {
+        if (visible) StatShow();
+        else StatHide();
+        SysSetOrientation(orientation);
+        SysSetOrientationTriggerState(rotation);
+    }
+    if (a->pins) {
+        PINSetInputAreaState(input);
+        PINSetInputTriggerState(trigger);
+    }
+    FrmCloseAllForms();
+done:
+    if (a->small) BmpDelete((BitmapType *)a->small);
+    if (a->icon) BmpDelete(a->icon);
+    if (a->icons) MemHandleUnlock(a->artwork);
+    if (a->artwork) DmReleaseResource(a->artwork);
+    if (a->screen) BmpDelete((BitmapType *)a->screen);
+    if (a->bitmap) BmpDelete(a->bitmap);
+    trim(a->view,0);
+    trimPlaces(a->view,0);
+    freeTurns(a->view);
+    if (a->path) MemPtrFree(a->path);
+    trim(a->next,0);
+    trimPlaces(a->next,0);
+    freeTurns(a->next);
+    release(a->a.input);
+    release(a->a.tile);
+    release(a->a.arena);
+    release((UInt32)a->image);
+    if (changedDepth) WinScreenMode(winScreenModeSet,NULL,NULL,&previousDepth,NULL);
+    if (!a->form || !a->screen) { MemPtrFree(a); return memErrNotEnoughSpace; }
+    MemPtrFree(a);
+    return 0;
+}

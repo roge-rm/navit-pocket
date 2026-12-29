@@ -72,6 +72,12 @@ void navit_ignore_graphics_events(struct navit *this_, int ignore);
 void navit_set_timeout(struct navit *this_);
 int navit_handle_button(struct navit *this_, int pressed, int button, struct point *p, struct callback *popup_callback);
 void navit_handle_motion(struct navit *this_, struct point *p);
+#ifdef HAVE_API_WIN32_CE
+int navit_zoom_visible(struct navit *nav);
+int navit_zoom_pinned(struct navit *nav);
+void navit_set_zoom_pinned(struct navit *nav, int pinned);
+void navit_zoom_key(struct navit *nav, int in);
+#endif
 void navit_zoom_in(struct navit *this_, int factor, struct point *p);
 void navit_zoom_out(struct navit *this_, int factor, struct point *p);
 void navit_zoom_in_cursor(struct navit *this_, int factor);

@@ -129,7 +129,7 @@ static void pocket_gps_update(struct pocket_diagnostics *d) {
             g_snprintf(lines[2], sizeof(lines[2]), "%s   %d / %d", _("With signal"), gps.signal, gps.visible);
         else if (gps.used)
             g_snprintf(lines[2], sizeof(lines[2]), "%s   %d", _("Satellites used"), gps.used);
-        if (gps.used && gps.visible)
+        if (gps.fix && gps.used && gps.visible)
             g_snprintf(lines[2] + strlen(lines[2]), sizeof(lines[2]) - strlen(lines[2]), " / %d", gps.visible);
         if (vehicle_get_attr(v, attr_position_acquisition_time, &a, NULL)) {
             if (!gps.fix)
@@ -205,7 +205,7 @@ static void pocket_gps_rows(struct gui_priv *gui, struct widget *menu, int compa
     d->gui = gui;
     d->page = g_list_last(gui->root.children)->data;
     d->rows = gui_internal_box_new(gui, gravity_center | orientation_vertical | flags);
-    d->rows->spy = 2;
+    d->rows->spy = d->compact || d->signals ? 2 : CLAMP((gui->root.h - 208) / 8, 2, 12);
     if (d->compact) {
         d->rows->on_resize = NULL;
         d->rows->w = 228;

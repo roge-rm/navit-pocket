@@ -1,0 +1,69 @@
+/* The launch block contains big-endian Palm words. */
+#define AIRPORT_X (-12677394L)
+#define AIRPORT_Y 6637133L
+#define MAX_TILES 768
+#define SEARCH_AREA 1
+#define ROUTE_AREA 2
+#define TOWN_INDEX 3
+#define BLOCK 49152UL
+#define CACHE_BLOCKS 16
+#define LINES_PER_BLOCK 4096UL
+#define REDRAW 1
+#define DECODE 2
+#define FIND 3
+#define ROUTE 4
+#define GUIDE 5
+enum { straightAhead, turnLeft, turnRight, turnBack, atEnd, offRoute };
+#define RESULTS 40
+#define PLACE_BLOCKS 8
+#define PER_BLOCK 768
+#define WORK_BLOCKS 40
+#define RULE_LIMIT 1024
+#define REGIONAL_BLOCKS 13
+
+typedef struct { long x, y; } Point;
+typedef struct {
+    long x[4], y[4];
+    unsigned short next, only, count, reserved;
+} Turn;
+typedef struct {
+    unsigned long extra[3];
+    unsigned short heads[1024], used, reserved;
+    Turn rules[RULE_LIMIT];
+} Turns;
+typedef struct {
+    long x, y;
+    unsigned char kind;
+    char name[55];
+} Place;
+
+typedef struct {
+    unsigned long width, height, shift, radius, task, regional, townStart;
+    long x, y, originX, originY;
+    unsigned long op, input, tile, arena, pixels, packed, size, crc, method;
+    unsigned long count, lines, begin, end, cache[CACHE_BLOCKS], refs[MAX_TILES];
+    unsigned long turns;
+    unsigned long places[PLACE_BLOCKS], placeCount, work[WORK_BLOCKS];
+    unsigned long path, pathCount, gap, distance, mode, pointCount;
+    Point points[8], fix;
+    unsigned long legEnd[8], legLimit, progress, instruction, ahead;
+    unsigned long nearby, resultCount, results[RESULTS], metres[RESULTS];
+    char query[32];
+    unsigned short placeHash[8192];
+    /* Native-only fields, valid during one ARM call. */
+    void *emulator;
+    unsigned long (*allocate)(void *, unsigned long, void *, unsigned long);
+    unsigned long exhausted;
+} Request;
+
+#ifndef PALM_ARM
+/* Longer trips need the same detour space regardless of where the map was panned. */
+static int cachedTrip(Request *v, long left, long right, long bottom, long top) {
+    long limit;
+    if (v->radius != 4608 && v->radius != 2000) return 0;
+    limit = v->radius-508;
+    return right-left <= limit && top-bottom <= limit &&
+        left >= v->originX-limit && right <= v->originX+limit &&
+        bottom >= v->originY-limit && top <= v->originY+limit;
+}
+#endif

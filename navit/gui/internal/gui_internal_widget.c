@@ -501,6 +501,22 @@ static void gui_internal_box_render(struct gui_priv *this, struct widget *w) {
             gui_internal_widget_render(this, wc);
         l = g_list_next(l);
     }
+#ifdef WINCE
+    /* Draw inside each tile so a press or release repaints its own edges. */
+    if (w->parent && (w->parent->flags & flags_tiles) && w->w > 0 && w->h > 0) {
+        struct point edge[2];
+        edge[0] = edge[1] = w->p;
+        if (w->p.x > w->parent->p.x) {
+            edge[1].y += w->h;
+            graphics_draw_lines(this->gra, this->background2, edge, 2);
+        }
+        if (w->p.y > w->parent->p.y) {
+            edge[1] = w->p;
+            edge[1].x += w->w;
+            graphics_draw_lines(this->gra, this->background2, edge, 2);
+        }
+    }
+#endif
     if (w->scroll_buttons)
         gui_internal_widget_render(this, w->scroll_buttons->button_box);
 }

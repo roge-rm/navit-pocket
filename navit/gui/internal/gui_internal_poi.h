@@ -22,6 +22,9 @@ struct poi_param {
      */
     unsigned char selnb;
     gboolean nearby;
+#ifdef HAVE_API_WIN32_CE
+    gboolean named;
+#endif
     /**
      * Page number to display.
      */

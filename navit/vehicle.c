@@ -87,6 +87,7 @@ struct vehicle {
     GHashTable *log_to_cb;
     char *synthesized_nmea;
 #ifdef HAVE_API_WIN32_CE
+    int fix_lost;
     struct pocket_track {
         enum pocket_track_state state;
         FILE *file;
@@ -560,6 +561,15 @@ static void vehicle_set_default_name(struct vehicle *this_) {
     }
 }
 
+#ifdef HAVE_API_WIN32_CE
+void vehicle_set_fix_lost(struct vehicle *v, int lost) {
+    if (v && v->fix_lost != lost) {
+        v->fix_lost = lost;
+        vehicle_draw_do(v);
+    }
+}
+#endif
+
 static void vehicle_draw_do(struct vehicle *this_) {
     struct point p;
     struct cursor *cursor = this_->cursor;
@@ -586,7 +596,24 @@ static void vehicle_draw_do(struct vehicle *this_) {
     /* clear old content by overwriting with an rectangle */
     graphics_draw_rectangle(this_->gra, this_->bg, &p, this_->real_w, this_->real_h);
     attr = cursor->attrs;
-    while (*attr) {
+#ifdef HAVE_API_WIN32_CE
+    if (this_->fix_lost) {
+        struct graphics_gc *dot = graphics_gc_new(this_->gra);
+        struct color edge = {0xffff, 0xffff, 0xffff, 0xffff};
+        struct color grey = {0x6565, 0x7171, 0x7878, 0xffff};
+        p.x = this_->real_w / 2;
+        p.y = this_->real_h / 2;
+        graphics_gc_set_foreground(dot, &edge);
+        graphics_gc_set_linewidth(dot, 9);
+        graphics_draw_circle(this_->gra, dot, &p, 9);
+        graphics_gc_set_foreground(dot, &grey);
+        graphics_gc_set_linewidth(dot, 7);
+        graphics_draw_circle(this_->gra, dot, &p, 7);
+        graphics_gc_destroy(dot);
+        attr = NULL;
+    }
+#endif
+    while (attr && *attr) {
         if ((*attr)->type == attr_itemgra) {
             struct itemgra *itm = (*attr)->u.itemgra;
             dbg(lvl_debug, "speed %d-%d %d", itm->speed_range.min, itm->speed_range.max, speed);

@@ -59,6 +59,9 @@ struct graphics_priv {
     int height;
     int frame;
     int disabled;
+#ifdef HAVE_API_WIN32_CE
+    int zoom_overlay;
+#endif
     HANDLE wnd_parent_handle;
     HANDLE wnd_handle;
     COLORREF bg_color;
@@ -402,24 +405,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
             struct graphics_priv *overlay;
             PAINTSTRUCT ps = {0};
             HDC hdc;
-#ifdef HAVE_API_WIN32_CE
-            if (gra_priv->pan.x || gra_priv->pan.y) {
-                int x = gra_priv->pan.x, y = gra_priv->pan.y;
-                int w = gra_priv->width, h = gra_priv->height;
-                RECT column = {x < 0 ? w + x : 0, 0, x < 0 ? w : x, h};
-                RECT row = {0, y < 0 ? h + y : 0, w, y < 0 ? h : y};
-                HBRUSH brush = CreateSolidBrush(gra_priv->bg_color);
-                hdc = BeginPaint(hwnd, &ps);
-                if (x)
-                    FillRect(hdc, &column, brush);
-                if (y)
-                    FillRect(hdc, &row, brush);
-                DeleteObject(brush);
-                BitBlt(hdc, x, y, w, h, gra_priv->hMemDC, 0, 0, SRCCOPY);
-                EndPaint(hwnd, &ps);
-                break;
-            }
-#endif
             profile(0, NULL);
             dbg(lvl_debug, "WM_PAINT");
             overlay = gra_priv->overlays;
@@ -427,13 +412,34 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 #ifndef FAST_TRANSPARENCY
             hdc = BeginPaint(hwnd, &ps);
 #ifdef HAVE_API_WIN32_CE
-            BitBlt(gra_priv->hPrebuildDC, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
-                   ps.rcPaint.bottom - ps.rcPaint.top, gra_priv->hMemDC, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+            if (gra_priv->pan.x || gra_priv->pan.y) {
+                int x = gra_priv->pan.x, y = gra_priv->pan.y;
+                int w = gra_priv->width, h = gra_priv->height;
+                RECT column = {x < 0 ? w + x : 0, 0, x < 0 ? w : x, h};
+                RECT row = {0, y < 0 ? h + y : 0, w, y < 0 ? h : y};
+                HBRUSH brush = CreateSolidBrush(gra_priv->bg_color);
+                if (x)
+                    FillRect(gra_priv->hPrebuildDC, &column, brush);
+                if (y)
+                    FillRect(gra_priv->hPrebuildDC, &row, brush);
+                DeleteObject(brush);
+                BitBlt(gra_priv->hPrebuildDC, x, y, w, h, gra_priv->hMemDC, 0, 0, SRCCOPY);
+            } else {
+                BitBlt(gra_priv->hPrebuildDC, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
+                       ps.rcPaint.bottom - ps.rcPaint.top, gra_priv->hMemDC, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+            }
 #else
             BitBlt(gra_priv->hPrebuildDC, 0, 0, gra_priv->width, gra_priv->height, gra_priv->hMemDC, 0, 0, SRCCOPY);
 #endif
 #endif
             while (!gra_priv->disabled && overlay) {
+#ifdef HAVE_API_WIN32_CE
+                /* Only blend the zoom buttons while dragging the cached map. */
+                if ((gra_priv->pan.x || gra_priv->pan.y) && !overlay->zoom_overlay) {
+                    overlay = overlay->next;
+                    continue;
+                }
+#endif
                 if (!overlay->disabled && overlay->p.x >= 0 && overlay->p.y >= 0 && overlay->p.x < gra_priv->width
                     && overlay->p.y < gra_priv->height) {
                     int x, y;
@@ -483,8 +489,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
                             srcPixel = y * overlay->width + x;
                             destPixel = ((overlay->p.y + y) * gra_priv->width) + (overlay->p.x + x);
                             if (overlay->pPixelData[srcPixel] == transparent_color) {
-                                destPixel = ((overlay->p.y + y) * gra_priv->width) + (overlay->p.x + x);
-
+                                /* The zoom surround and solid bars need no channel blending. */
+                                if (!overlay->transparent_color.a)
+                                    continue;
+                                if (overlay->transparent_color.a == 65535) {
+                                    gra_priv->pPixelData[destPixel] = transparent_color;
+                                    continue;
+                                }
                                 gra_priv->pPixelData[destPixel] = RGB(
                                     ((65535 - overlay->transparent_color.a) * GetRValue(gra_priv->pPixelData[destPixel])
                                      + overlay->transparent_color.a * GetRValue(overlay->pPixelData[srcPixel]))
@@ -496,6 +507,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
                                      + overlay->transparent_color.a * GetBValue(overlay->pPixelData[srcPixel]))
                                         / 65535);
 
+#ifdef HAVE_API_WIN32_CE
+                            } else if (overlay->zoom_overlay && GetGValue(overlay->pPixelData[srcPixel]) < 128) {
+                                /* The PNG was flattened onto the colour key. Blend the dark disc over the map. */
+                                DWORD disc = (overlay->pPixelData[srcPixel] & 0xfcfcfc) >> 2;
+                                DWORD map = (gra_priv->pPixelData[destPixel] & 0xfcfcfc) >> 2;
+                                gra_priv->pPixelData[destPixel] = 3 * disc + map;
+#endif
                             } else {
                                 gra_priv->pPixelData[destPixel] = overlay->pPixelData[srcPixel];
                             }
@@ -1172,6 +1190,8 @@ static void draw_mode(struct graphics_priv *gr, enum draw_mode_num mode) {
 
 static void *get_data(struct graphics_priv *this_, const char *type) {
 #ifdef HAVE_API_WIN32_CE
+    if (!strcmp(type, "wince_zoom_overlay"))
+        return &this_->zoom_overlay;
     if (!strcmp(type, "wince_hwnd"))
         return this_->wnd_handle;
 #endif

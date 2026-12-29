@@ -171,7 +171,7 @@ void wince_zoom_pressed(void *window, int x, int y, int zoom_in) {
     HDC dc;
     HBRUSH brush, previous;
     HPEN pen, old;
-    int s = wince_screen_scale(), r = 17 * s;
+    int s = wince_screen_scale(), r = 13 * s;
     RECT bounds;
     if (!hwnd || !(dc = GetDC(hwnd)))
         return;
@@ -181,15 +181,15 @@ void wince_zoom_pressed(void *window, int x, int y, int zoom_in) {
     brush = CreateSolidBrush(RGB(81, 211, 205));
     pen = CreatePen(PS_SOLID, 3 * s, RGB(16, 29, 37));
     if (brush && pen) {
-        POINT line[2] = {{x - 8*s, y}, {x + 8*s, y}};
+        POINT line[2] = {{x - 6*s, y}, {x + 6*s, y}};
         previous = SelectObject(dc, brush);
         old = SelectObject(dc, pen);
         Ellipse(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
         Polyline(dc, line, 2);
         if (zoom_in) {
             line[0].x = line[1].x = x;
-            line[0].y -= 8*s;
-            line[1].y += 8*s;
+            line[0].y -= 6*s;
+            line[1].y += 6*s;
             Polyline(dc, line, 2);
         }
         SelectObject(dc, old);

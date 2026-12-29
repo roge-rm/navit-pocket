@@ -1,6 +1,6 @@
-# Install or update Navit Pocket
+# Install or update Navit Pocket on Windows Mobile
 
-[Back to the README](../README.md)
+[Back to the README](../README.md) · [Palm OS instructions](palm.md)
 
 ## Install Navit
 

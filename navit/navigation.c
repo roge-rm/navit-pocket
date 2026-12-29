@@ -17,6 +17,7 @@
  * Boston, MA  02110-1301, USA.
  */
 
+#include "config.h"
 #include "navigation.h"
 #include "attr.h"
 #include "callback.h"
@@ -191,6 +192,7 @@ struct navigation {
     struct callback *idle_cb;       /**< Idle callback to process the route map */
     struct event_idle *idle_ev;     /**< The pointer to the idle event */
     int nav_status;                 /**< Status of the navigation engine */
+    int fix_lost;
     enum nav_status guidance_status; /**< Status with routine position updates kept in guidance */
 };
 
@@ -745,7 +747,7 @@ int navigation_get_attr(struct navigation *this_, enum attr_type type, struct at
         attr->u.num = this_->nav_status;
         break;
     case attr_guidance_status:
-        attr->u.num = this_->guidance_status;
+        attr->u.num = this_->fix_lost ? 5 : this_->guidance_status;
         break;
     default:
         return navit_object_get_attr((struct navit_object *)this_, type, attr, iter);
@@ -754,10 +756,23 @@ int navigation_get_attr(struct navigation *this_, enum attr_type type, struct at
     return 1;
 }
 
+#ifdef HAVE_API_WIN32_CE
+/* Keep routing state intact while the receiver is silent. */
+void navigation_set_fix_lost(struct navigation *nav, int lost) {
+    if (nav && nav->fix_lost != lost) {
+        struct attr attr = ATTR_INT(guidance_status, lost ? 5 : nav->guidance_status);
+        nav->fix_lost = lost;
+        navit_object_callbacks((struct navit_object *)nav, &attr);
+    }
+}
+#endif
+
 static void navigation_set_guidance_status(struct navigation *this_, enum nav_status status) {
     if (this_->guidance_status != status) {
         struct attr attr = ATTR_INT(guidance_status, status);
         this_->guidance_status = status;
+        if (this_->fix_lost)
+            return;
         navit_object_callbacks((struct navit_object *)this_, &attr);
     }
 }

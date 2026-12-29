@@ -4,10 +4,10 @@ import re
 
 MAIN = b"""<a name='Main Menu' class='tiles'><text>Main menu</text>
                 <img src='gui_search' onclick='town()'><text>Search</text></img>
-                <img src='gui_bookmark' onclick='bookmarks()'><text>Bookmarks</text></img>
+                <img src='gui_nearby' onclick='nearby("named")'><text>Nearby</text></img>
+                <img src='gui_bookmark' onclick='bookmarks()'><text>Favourites</text></img>
                 <img src='gui_formerdests' onclick='formerdests()'><text>History</text></img>
-                <a href='#Nearby'><img src='gui_nearby'><text>Nearby</text></img></a>
-                <a href='#Travel'><img src='gui_travel'><text>Travel</text></img></a>
+                <img src='gui_satellite' onclick='gps_diagnostics()'><text>GPS</text></img>
                 <a href='#Settings'><img src='gui_settings'><text>Settings</text></img></a>
             </a>
             <a name='Travel' class='tiles'><text>Travel</text>
@@ -62,9 +62,9 @@ def transform(source: bytes) -> bytes:
     if prefix.count(sizes) != 1:
         raise ValueError("Expected the rx5915 internal GUI sizes")
     # Destination, bookmark and map, plus streets or house numbers where available.
-    prefix = prefix.replace(sizes, b'icon_l="40" spacing="1" background_color="#101d25" '
-                                   b'background_color2="#24465b" text_color="#effdfd" '
-                                   b'text_background="#101d25" flags_town="169" '
+    prefix = prefix.replace(sizes, b'icon_l="40" spacing="1" background_color="#102d46" '
+                                   b'background_color2="#006a70" text_color="#effdfd" '
+                                   b'text_background="#102d46" flags_town="169" '
                                    b'on_map_click="menu(&quot;#Map Point&quot;)" '
                                    b'flags_street="170" flags_house_number="168"')
     secondary = source[end:close].replace(b"setting_maps()", b"pocket_maps()")
@@ -84,9 +84,9 @@ def transform(source: bytes) -> bytes:
             </a>"""
     places = b"""
                 <img src='gui_search' onclick='town()'><text>Search</text></img>
-                <img src='gui_bookmark' onclick='bookmarks()'><text>Bookmarks</text></img>
+                <img src='gui_nearby' onclick='nearby("named")'><text>Nearby</text></img>
+                <img src='gui_bookmark' onclick='bookmarks()'><text>Favourites</text></img>
                 <img src='gui_formerdests' onclick='formerdests()'><text>History</text></img>
-                <a href='#Nearby'><img src='gui_nearby'><text>Nearby</text></img></a>
                 <img src='gui_coordinates' onclick='enter_coord()'><text>Coordinates</text></img>
                 <img src='gui_map' onclick='back_to_map()'><text>Pick on map</text></img>
             </a>"""
@@ -100,9 +100,9 @@ def transform(source: bytes) -> bytes:
             <a name='Route' class='tiles'><text>Route</text>
                 <a href='#Add stop'><img src='gui_nearby'><text>Add stop</text></img></a>
                 <img src='gui_main' onclick='route_stops()'><text>Stops</text></img>
+                <a href='#Travel'><img src='gui_travel'><text>Travel</text></img></a>
                 <img src='gui_zoom_route' cond='navit.route.route_status&amp;48' onclick='preview_route()'><text>Preview</text></img>
-                <img src='gui_description' cond='navit.route.route_status&amp;48' onclick='route_description()'><text>Directions</text></img>
-                <img src='gui_compass' onclick='navit.pocket_compass();back_to_map()'><text>Compass</text></img>
+                <img src='gui_satellite' onclick='gps_diagnostics()'><text>GPS</text></img>
                 <img src='gui_stop' onclick='clear_route()'><text>Clear route</text></img>
             </a>"""
     secondary = re.sub(rb"<a name='Route'><text>Route</text>.*?</a>", route, secondary, flags=re.S)
@@ -111,7 +111,7 @@ def transform(source: bytes) -> bytes:
     secondary = secondary.replace(vehicle, b"<img src='gui_position' onclick='gps_port()'><text>GPS settings</text></img>")
     rules = b"<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>"
     if rules in secondary:
-        secondary = secondary.replace(rules, b"<img src='gui_strength_4' onclick='gps_diagnostics()'><text>GPS status</text></img>")
+        secondary = secondary.replace(rules, b"<img src='gui_zoom_manual' onclick='zoom_controls()'><text>Zoom buttons</text></img>")
         secondary = secondary.replace(b"<img src='gui_town' onclick='town()'><text>Town</text></img>", rules)
     tools = TOOLS + vehicle if b"gps_port()" in secondary else TOOLS
     for page, links in [(b"Actions", ACTIONS), (b"Settings", SETTINGS), (b"Tools", tools)]:
@@ -122,6 +122,7 @@ def transform(source: bytes) -> bytes:
     for page in (b"Actions", b"Settings", b"Settings Display", b"Tools", b"Route"):
         anchor = b"<a name='" + page + b"'"
         secondary = secondary.replace(anchor + b">", anchor + b" class='tiles'>")
+    secondary = secondary.replace(b"<text>Bookmarks</text>", b"<text>Favourites</text>")
     # Position already opens the tapped point. History is on the main page.
     secondary = re.sub(rb"<img [^>]*cond='click_coord_geo'[^>]*>.*?</img>", b"", secondary)
     secondary = secondary.replace(b"<img src='gui_formerdests' onclick='formerdests()'>"

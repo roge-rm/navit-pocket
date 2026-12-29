@@ -3176,6 +3176,9 @@ msgstr "Cap GPS"
 msgid "Course"
 msgstr "Cap"
 
+msgid "GPS lost"
+msgstr "Signal GPS perdu"
+
 msgid "Waiting for GPS"
 msgstr "En attente du GPS"
 
@@ -3258,6 +3261,21 @@ msgstr "légèrement "
 
 msgid "sharply "
 msgstr "franchement "
+
+msgid "Favourites"
+msgstr "Favoris"
+
+msgid "Zoom buttons"
+msgstr "Boutons de zoom"
+
+msgid "Always show"
+msgstr "Toujours afficher"
+
+msgid "Hide after 4 seconds"
+msgstr "Masquer après 4 s"
+
+msgid "Categories"
+msgstr "Catégories"
 
 msgid "GPS status"
 msgstr "État GPS"

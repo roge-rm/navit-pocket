@@ -40,3 +40,5 @@ __pycache__/
 *.osm.pbf
 *.img
 map.bin
+
+/pocket/palm/test_*.c

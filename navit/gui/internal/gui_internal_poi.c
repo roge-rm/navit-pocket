@@ -428,6 +428,10 @@ static void pocket_place_picker(struct gui_priv *this, struct pcoord centre) {
     gui_internal_menu_render(this);
 }
 
+static void pocket_categories(struct gui_priv *this, struct widget *button, void *data) {
+    pocket_place_picker(this, button->c);
+}
+
 static const char *pocket_place_name(struct item_data *data, const struct selector *category) {
     const char *type = item_to_name(data->item.type);
     if (*data->label && (!type || strcmp(data->label, type)))
@@ -594,7 +598,7 @@ static struct widget *gui_internal_nearby_item(struct gui_priv *this, struct ite
 #ifdef HAVE_API_WIN32_CE
     const char *name = pocket_place_name(data, category);
     int width = this->root.w - this->icon_xs - 26;
-    struct widget *label;
+    struct widget *label, *distance;
 #else
     const char *name = *data->label ? data->label : _("Unnamed place");
 #endif
@@ -604,19 +608,24 @@ static struct widget *gui_internal_nearby_item(struct gui_priv *this, struct ite
 
     if (!icon)
         icon = image_new_xs(this, category ? category->icon : "gui_nearby");
-    if (data->dist < 1000)
-        text = g_strdup_printf(_("%d m  %s"), data->dist, name);
-    else
-        text = g_strdup_printf(_("%.1f km  %s"), data->dist / 1000.0, name);
 #ifdef HAVE_API_WIN32_CE
+    text = data->dist < 1000 ? g_strdup_printf("%d m", data->dist)
+                             : g_strdup_printf("%.1f km", data->dist / 1000.0);
+    distance = gui_internal_label_new(this, text);
     row = gui_internal_button_new_with_callback(this, NULL, icon,
                                                 gravity_left_center | orientation_horizontal | flags_fill,
                                                 gui_internal_cmd_position, (void *)10);
     row->spx = 6;
     row->bl = 5;
-    label = pocket_place_label(this, text, width);
+    label = pocket_place_label(this, name, width - distance->w - 8);
+    label->flags |= flags_expand;
     gui_internal_widget_append(row, label);
+    gui_internal_widget_append(row, distance);
 #else
+    if (data->dist < 1000)
+        text = g_strdup_printf(_("%d m  %s"), data->dist, name);
+    else
+        text = g_strdup_printf(_("%.1f km  %s"), data->dist / 1000.0, name);
     row = gui_internal_button_new_with_callback(this, text, icon,
                                            gravity_left_center | orientation_horizontal | flags_fill,
                                            gui_internal_cmd_position, (void *)10);
@@ -635,6 +644,15 @@ static int gui_internal_cmd_pois_item_selected(struct poi_param *param, struct i
     int match = 0;
     if (type >= type_line && (!param->filter || param->nearby))
         return 0;
+#ifdef HAVE_API_WIN32_CE
+    if (param->named) {
+        if ((!item_is_poi(*item) && type != type_poi_charging_station && type != type_poi_archaeological_site
+             && type != type_poi_cave) || !item_attr_get(item, attr_label, &attr)
+            || !attr.u.str || !*attr.u.str || !strncmp(attr.u.str, "poi_", 4))
+            return 0;
+        item_attr_rewind(item);
+    }
+#endif
     if (!sel || !sel->types) {
         match = 1;
     } else {
@@ -879,7 +897,7 @@ void gui_internal_cmd_pois(struct gui_priv *this, struct widget *wm, void *data)
         param_free = 1;
     }
 #ifdef HAVE_API_WIN32_CE
-    if (!param->sel && !param->filter) {
+    if (!param->named && !param->sel && !param->filter) {
         pocket_place_picker(this, wm->c);
         if (param_free)
             g_free(param);
@@ -896,6 +914,11 @@ void gui_internal_cmd_pois(struct gui_priv *this, struct widget *wm, void *data)
     } else
         route.u.route = NULL;
     dist = 10000 * (param->dist + 1);
+#ifdef HAVE_API_WIN32_CE
+    /* Bound the first unfiltered scan on slow cards. */
+    if (param->named)
+        dist = param->dist ? 10000 * param->dist : 2000;
+#endif
     isel = param->sel ? &selectors[param->selnb] : NULL;
 #ifdef HAVE_API_WIN32_CE
     if (isel && param->nearby && !param->filter && !param->pagenb && !param->dist)
@@ -910,7 +933,7 @@ void gui_internal_cmd_pois(struct gui_priv *this, struct widget *wm, void *data)
         param->sel, param->selnb, param->pagenb, param->dist, param->filterstr, param->AddressFilterType);
 
 #ifdef HAVE_API_WIN32_CE
-    wb = gui_internal_menu(this, pocket_category(isel));
+    wb = gui_internal_menu(this, param->named ? _("Nearby") : pocket_category(isel));
 #else
     wb = gui_internal_menu(this, isel ? isel->name : _("POIs"));
 #endif
@@ -918,13 +941,34 @@ void gui_internal_cmd_pois(struct gui_priv *this, struct widget *wm, void *data)
     gui_internal_widget_append(wb, w);
     if (param->nearby && !param->filter) {
         struct widget *filter = gui_internal_button_new_with_callback(
-            this, _("Search by name"), image_new_xs(this, "gui_search"),
+            this,
+#ifdef HAVE_API_WIN32_CE
+            param->named ? _("Search") : _("Search by name"),
+#else
+            _("Search by name"),
+#endif
+            image_new_xs(this, "gui_search"),
             gravity_left_center | orientation_horizontal | flags_fill, gui_internal_cmd_pois_filter,
             gui_internal_poi_param_clone(param));
         filter->c = wm->c;
         filter->h = 32;
         filter->data_free = gui_internal_poi_param_free;
-        gui_internal_widget_append(w, filter);
+#ifdef HAVE_API_WIN32_CE
+        if (param->named) {
+            struct widget *actions = gui_internal_box_new(this, gravity_center | orientation_horizontal | flags_fill);
+            struct widget *categories = gui_internal_button_new_with_callback(this, _("Categories"), NULL,
+                gravity_center | orientation_horizontal | flags_expand, pocket_categories, NULL);
+            categories->c = wm->c;
+            filter->flags = categories->flags;
+            filter->h = categories->h = 42;
+            categories->background = filter->background = this->background2;
+            actions->spx = 1;
+            gui_internal_widget_append(actions, filter);
+            gui_internal_widget_append(actions, categories);
+            gui_internal_widget_append(w, actions);
+        } else
+#endif
+            gui_internal_widget_append(w, filter);
     }
 #ifndef HAVE_API_WIN32_CE
     if (!isel && !param->filter)
@@ -1061,7 +1105,7 @@ void gui_internal_cmd_pois(struct gui_priv *this, struct widget *wm, void *data)
             title = g_strdup(_("More places"));
         } else {
             paramnew->dist++;
-            title = g_strdup_printf(_("Search within %d km"), 10 * (paramnew->dist + 1));
+            title = g_strdup_printf(_("Search within %d km"), 10 * (paramnew->dist + !paramnew->named));
         }
         wt = gui_internal_button_new_with_callback(this, title, image_new_xs(this, "gui_search"),
                                                    gravity_left_center | orientation_horizontal | flags_fill,

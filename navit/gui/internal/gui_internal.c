@@ -1529,7 +1529,11 @@ void gui_internal_cmd_bookmarks(struct gui_priv *this, struct widget *wm, void *
         plen = strlen(prefix);
 
     gui_internal_prune_menu_count(this, 1, 0);
+#ifdef HAVE_API_WIN32_CE
+    wb = gui_internal_menu(this, _("Favourites"));
+#else
     wb = gui_internal_menu(this, _("Bookmarks"));
+#endif
     wb->background = this->background;
     w = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
 #ifdef WINCE
@@ -2289,6 +2293,12 @@ void gui_internal_cmd_menu(struct gui_priv *this, int ignore, char *href) {
 #endif
     gui_internal_enter(this, ignore);
     gui_internal_enter_setup(this);
+#ifdef HAVE_API_WIN32_CE
+    if (href && !strcmp(href, "#GPS")) {
+        gui_internal_evaluate(this, "gps_diagnostics()");
+        return;
+    }
+#endif
     // draw menu
     if (href)
         gui_internal_html_load_href(this, href, 0);
@@ -2912,6 +2922,12 @@ static void gui_internal_keypress(void *data, char *key) {
     if (!this->root.children) {
         transform_get_size(navit_get_trans(this->nav), &w, &h);
         switch (*key) {
+#ifdef HAVE_API_WIN32_CE
+        case NAVIT_KEY_UP:
+        case NAVIT_KEY_DOWN:
+            navit_zoom_key(this->nav, *key == NAVIT_KEY_UP);
+            break;
+#else
         case NAVIT_KEY_UP:
             p.x = w / 2;
             p.y = 0;
@@ -2922,6 +2938,7 @@ static void gui_internal_keypress(void *data, char *key) {
             p.y = h;
             navit_set_center_screen(this->nav, &p, 1);
             break;
+#endif
         case NAVIT_KEY_LEFT:
             p.x = 0;
             p.y = h / 2;

@@ -128,13 +128,24 @@ static void osd_evaluate_command(struct osd_item *this, struct navit *nav) {
     command_evaluate(&navit, this->command);
 }
 
+#ifdef HAVE_API_WIN32_CE
+static int osd_is_zoom(struct osd_item *item) {
+    return item->command && (!strcmp(item->command, "zoom_in()") || !strcmp(item->command, "zoom_out()"));
+}
+#endif
+
 void osd_std_click(struct osd_item *this, struct navit *nav, int pressed, int button, struct point *p) {
     int click_is_outside_item;
     struct point bp = this->p;
     if (!this->command || !this->command[0])
         return;
     osd_wrap_point(&bp, nav);
+#ifdef HAVE_API_WIN32_CE
+    /* Adjacent controls share an edge. Only the lower or right control owns it. */
+    click_is_outside_item = p->x < bp.x || p->y < bp.y || p->x >= bp.x + this->w || p->y >= bp.y + this->h;
+#else
     click_is_outside_item = p->x < bp.x || p->y < bp.y || p->x > bp.x + this->w || p->y > bp.y + this->h;
+#endif
     if ((click_is_outside_item || !this->configured) && !this->pressed)
         return;
     if (button != 1)
@@ -145,7 +156,7 @@ void osd_std_click(struct osd_item *this, struct navit *nav, int pressed, int bu
         return;
     this->pressed = pressed;
 #ifdef HAVE_API_WIN32_CE
-    if (pressed && (!strcmp(this->command, "zoom_in()") || !strcmp(this->command, "zoom_out()")))
+    if (pressed && osd_is_zoom(this))
         wince_zoom_pressed(graphics_get_data(navit_get_graphics(nav), "wince_hwnd"), bp.x + this->w / 2,
                            bp.y + this->h / 2, !strcmp(this->command, "zoom_in()"));
     else if (pressed)
@@ -459,6 +470,10 @@ void osd_std_config(struct osd_item *item, struct navit *navit) {
         if (!navit_get_attr(navit, attr_osd_configuration, &attr, NULL))
             attr.u.num = -1;
         item->configured = !!(attr.u.num & item->osd_configuration);
+#ifdef HAVE_API_WIN32_CE
+        if (osd_is_zoom(item))
+            item->configured &= navit_zoom_visible(navit);
+#endif
     }
 
     if (item->gr && !(item->flags & DISABLE_OVERLAY))
@@ -559,6 +574,13 @@ void osd_set_std_graphic(struct navit *nav, struct osd_item *item, struct osd_pr
     }
 
     item->gr = graphics_overlay_new(navit_gr, &item->p, item->w, item->h, 1);
+#ifdef HAVE_API_WIN32_CE
+    if (osd_is_zoom(item)) {
+        int *zoom = graphics_get_data(item->gr, "wince_zoom_overlay");
+        if (zoom)
+            *zoom = 1;
+    }
+#endif
 
     item->graphic_bg = graphics_gc_new(item->gr);
     graphics_gc_set_foreground(item->graphic_bg, &item->color_bg);
