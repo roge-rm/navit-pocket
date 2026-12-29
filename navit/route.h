@@ -113,6 +113,7 @@ int route_get_destination_count(struct route *this_);
 void route_get_distances(struct route *this_, struct coord *c, int count, int *distances);
 void route_set_destination(struct route *this_, struct pcoord *dst, int async);
 void route_append_destination(struct route *this_, struct pcoord *dst, int async);
+int route_move_stop(struct route *this_, int from, int to);
 void route_remove_nth_waypoint(struct route *this_, int n);
 void route_remove_waypoint(struct route *this_);
 char *route_get_destination_description(struct route *this_, int n);

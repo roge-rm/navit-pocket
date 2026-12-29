@@ -290,6 +290,29 @@ static struct widget *gui_internal_result_label(struct gui_priv *this, const cha
     return label;
 }
 
+#ifdef HAVE_API_WIN32_CE
+#include "pocket_recents.h"
+
+static void pocket_search_result(struct gui_priv *this, struct widget *button, void *data) {
+    const char *field = data == (void *)3 ? "Town" : data == (void *)4 ? "Country" : data == (void *)5 ? "Street" : NULL;
+    if (field)
+        pocket_recent_save(field, button->name);
+    gui_internal_cmd_position(this, button, data);
+}
+
+static void pocket_repeat_search(struct gui_priv *this, struct widget *button, void *data) {
+    struct widget *input = data;
+    g_free(input->text);
+    input->text = g_strdup(button->name);
+    input->func(this, input, NULL);
+}
+
+static void pocket_address_rows(struct gui_priv *this, struct widget *table, struct widget *input) {
+    if (strcmp(input->name, "House number"))
+        pocket_recent_rows(this, table, input, input->name, pocket_repeat_search);
+}
+#endif
+
 static struct widget *gui_internal_create_resultlist_entry(struct gui_priv *this, struct search_list_result *res,
                                                            char *result_main_label, char *result_sublabel, void *param,
                                                            char *widget_name, struct item *item) {
@@ -316,7 +339,11 @@ static struct widget *gui_internal_create_resultlist_entry(struct gui_priv *this
         gui_internal_widget_append(entry_sublabel, gui_internal_result_label(this, result_main_label, 0));
         if (result_sublabel && *result_sublabel)
             gui_internal_widget_append(entry_sublabel, gui_internal_result_label(this, result_sublabel, 1));
+#ifdef HAVE_API_WIN32_CE
+        resultlist_entry->func = pocket_search_result;
+#else
         resultlist_entry->func = gui_internal_cmd_position;
+#endif
         resultlist_entry->data = param;
         resultlist_entry->state |= STATE_SENSITIVE;
         resultlist_entry->speech = g_strdup(result_main_label);
@@ -467,6 +494,9 @@ static void gui_internal_search_changed(struct gui_priv *this, struct widget *wm
         search_list_search(this->sl, &search_attr, 1);
         gui_internal_search_idle_start(this, wm->name, search_list, param);
     } else {
+#ifdef HAVE_API_WIN32_CE
+        pocket_address_rows(this, search_list, wm);
+#endif
         // If not enough content is entered, we highlight all keys.
         gui_internal_highlight_possible_keys(this, "");
     }
@@ -656,6 +686,9 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
 #endif
     wk->func = gui_internal_search_changed;
     wk->name = g_strdup(type);
+#ifdef HAVE_API_WIN32_CE
+    pocket_address_rows(this, wl, wk);
+#endif
     if (this->keyboard)
         gui_internal_widget_append(w, gui_internal_keyboard(this, keyboard_mode));
     else

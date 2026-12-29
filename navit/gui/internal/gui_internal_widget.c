@@ -148,6 +148,41 @@ struct widget *gui_internal_label_new_abbrev(struct gui_priv *this, const char *
     return gui_internal_label_font_abbrev(this, text, 0, maxwidth);
 }
 
+#ifdef HAVE_API_WIN32_CE
+/* Keep the distance or folder at the start and the distinguishing end of a name. */
+struct widget *pocket_place_label(struct gui_priv *this, const char *name, int width) {
+    struct widget *best = gui_internal_label_new(this, name);
+    int length, low, high;
+    if (best->w <= width)
+        return best;
+    gui_internal_widget_destroy(this, best);
+    if (!g_utf8_validate(name, -1, NULL))
+        return gui_internal_label_new(this, "?");
+    length = g_utf8_strlen(name, -1);
+    low = 2;
+    high = length - 1;
+    best = NULL;
+    while (low <= high) {
+        int count = (low + high) / 2, tail = (count + 1) / 3;
+        const char *end = g_utf8_offset_to_pointer(name, length - tail);
+        int bytes = g_utf8_offset_to_pointer(name, count - tail) - name;
+        char *text = g_strdup_printf("%.*s..%s", bytes, name, end);
+        struct widget *candidate = gui_internal_label_new(this, text);
+        g_free(text);
+        if (candidate->w <= width) {
+            if (best)
+                gui_internal_widget_destroy(this, best);
+            best = candidate;
+            low = count + 1;
+        } else {
+            gui_internal_widget_destroy(this, candidate);
+            high = count - 1;
+        }
+    }
+    return best ? best : gui_internal_label_new(this, "..");
+}
+#endif
+
 struct widget *gui_internal_image_new(struct gui_priv *this, struct graphics_image *image) {
     struct widget *widget = g_new0(struct widget, 1);
     widget->type = widget_image;
@@ -343,7 +378,8 @@ void gui_internal_highlight_do(struct gui_priv *this, struct widget *found) {
     graphics_draw_mode(this->gra, draw_mode_begin);
     if (this->highlighted) {
         this->highlighted->state &= ~STATE_HIGHLIGHTED;
-        if (this->root.children && this->highlighted_menu == g_list_last(this->root.children)->data)
+        if (!(this->highlighted->state & STATE_OFFSCREEN) && this->root.children
+            && this->highlighted_menu == g_list_last(this->root.children)->data)
             gui_internal_widget_render(this, this->highlighted);
         this->highlighted = NULL;
         this->highlighted_menu = NULL;
@@ -454,7 +490,15 @@ static void gui_internal_box_render(struct gui_priv *this, struct widget *w) {
     l = w->children;
     while (l) {
         wc = l->data;
-        gui_internal_widget_render(this, wc);
+#ifdef WINCE
+        /* Pass a pressed tile's colour down to its icon and caption for this paint only. */
+        if ((w->state & STATE_HIGHLIGHTED) && !(wc->state & STATE_HIGHLIGHTED)) {
+            wc->state |= STATE_HIGHLIGHTED;
+            gui_internal_widget_render(this, wc);
+            wc->state &= ~STATE_HIGHLIGHTED;
+        } else
+#endif
+            gui_internal_widget_render(this, wc);
         l = g_list_next(l);
     }
     if (w->scroll_buttons)
@@ -994,9 +1038,9 @@ static void gui_internal_scroll_buttons_init(struct gui_priv *this, struct widge
 #ifdef WINCE
     sb->prev_button->flags |= flags_expand;
     sb->next_button->flags |= flags_expand;
-    sb->prev_button->bt = sb->prev_button->bb = 5;
-    sb->next_button->bt = sb->next_button->bb = 5;
     sb->button_box->spx = 2;
+    sb->prev_button->bt = sb->prev_button->bb = sb->next_button->bt = sb->next_button->bb =
+        this->root.h <= 260 ? 5 : 8;
     sb->prev_button->background = sb->next_button->background = this->panel;
 #else
     sb->button_box->bl = this->spacing;
@@ -1031,6 +1075,9 @@ struct widget *gui_internal_widget_table_new(struct gui_priv *this, enum flags f
     data = (struct table_data *)widget->data;
 
     if (buttons) {
+#ifdef WINCE
+        data->min_row_height = 32;
+#endif
         gui_internal_scroll_buttons_init(this, widget, &data->scroll_buttons);
         gui_internal_widget_append(widget, data->scroll_buttons.button_box);
     }
@@ -1352,6 +1399,10 @@ void gui_internal_table_render(struct gui_priv *this, struct widget *w) {
     struct table_column_desc *dim = NULL;
 
     dbg_assert(table_data);
+#ifdef WINCE
+    /* A stylus scroll redraws only the table, including any rows left empty. */
+    gui_internal_background_render(this, w);
+#endif
     column_desc = gui_internal_compute_table_dimensions(this, w);
     if (!column_desc)
         return;

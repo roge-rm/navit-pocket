@@ -176,6 +176,12 @@ struct graphics_image *image_new_s(struct gui_priv *this, const char *name) {
     return image_new_scaled(this, name, this->icon_s, this->icon_s);
 }
 
+#ifdef WINCE
+struct graphics_image *pocket_bar_icon(struct gui_priv *this, const char *name) {
+    return image_new_scaled(this, name, 24, 24);
+}
+#endif
+
 /**
  * @brief Displays an image scaled to l (large) size
  * @param this Our gui context
@@ -635,18 +641,22 @@ void gui_internal_select_waypoint(struct gui_priv *this, const char *title, cons
     gui_internal_menu_render(this);
 }
 
+#ifdef HAVE_API_WIN32_CE
+static void pocket_stop_list(struct gui_priv *this, struct widget *insert);
+#endif
+
 static void gui_internal_cmd_insert_destination(struct gui_priv *this, struct widget *wm, void *data) {
-#ifdef WINCE
+#ifdef HAVE_API_WIN32_CE
     if (navit_get_destination_count(this->nav) == 1) {
         wm->datai = 1;
         gui_internal_cmd_insert_destination_do(this, wm, data);
-        return;
+    } else {
+        pocket_stop_list(this, wm);
     }
-    const char *hint = _("Visit before...");
 #else
     const char *hint = _("Select waypoint to insert the new one before");
-#endif
     gui_internal_select_waypoint(this, data, hint, wm, gui_internal_cmd_insert_destination_do, data);
+#endif
 }
 
 static void gui_internal_cmd_set_position(struct gui_priv *this, struct widget *wm, void *data) {
@@ -1003,6 +1013,13 @@ static void gui_internal_cmd_delete_waypoint(struct gui_priv *this, struct widge
  */
 #ifdef HAVE_API_WIN32_CE
 #include "pocket_compass.h"
+#include "pocket_points.h"
+#include "pocket_point_details.h"
+
+static void gui_internal_point_details(struct gui_priv *this, struct widget *wm, void *data) {
+    wince_opening_menu(graphics_get_data(this->gra, "wince_hwnd"));
+    gui_internal_cmd_position_do(this, &wm->c, NULL, NULL, _("Details"), 256);
+}
 #endif
 
 /* meaning of the bits in "flags":
@@ -1123,17 +1140,43 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
         map_rect_destroy(mr);
     }
     if (flags & 8) {
+#ifdef HAVE_API_WIN32_CE
+        int active_route = navit_get_destination_count(this->nav) > 0;
+        if ((flags & 512) && wm && wm->text)
+            name = wm->text;
+        if (active_route) {
+            row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill);
+            gui_internal_widget_append(wtable, row);
+            wbc = gui_internal_button_new_with_callback(this, _("Add stop"), image_new_xs(this, "gui_nearby"),
+                gravity_left_center | orientation_horizontal | flags_fill, gui_internal_cmd_insert_destination,
+                g_strdup(name));
+            wbc->data_free = g_free_func;
+            wbc->c = pc;
+            gui_internal_widget_append(row, wbc);
+        }
+        const char *destination_label = active_route ? _("Replace route") : _("Set as destination");
+#else
+        const char *destination_label = _("Set as destination");
+#endif
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
         gui_internal_widget_append(row, wbc = gui_internal_button_new_with_callback(
-                                            this, _("Set as destination"), image_new_xs(this, "gui_active"),
+                                            this, destination_label, image_new_xs(this, "gui_active"),
                                             gravity_left_center | orientation_horizontal | flags_fill,
                                             gui_internal_cmd_set_destination, g_strdup(name)));
         wbc->data_free = g_free_func;
         wbc->c = pc;
 #ifdef HAVE_API_WIN32_CE
         gui_internal_waypoint_button(this, wtable, pc);
-#endif
+        if (this->mouse_button_clicked_on_map) {
+            row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill);
+            gui_internal_widget_append(wtable, row);
+            wbc = gui_internal_button_new_with_callback(this, _("Remove point"), image_new_xs(this, "gui_stop"),
+                gravity_left_center | orientation_horizontal | flags_fill, pocket_remove_menu, NULL);
+            wbc->c = pc;
+            gui_internal_widget_append(row, wbc);
+        }
+#else
         if (navit_get_destination_count(this->nav) >= 1) {
             gui_internal_widget_append(wtable, row = gui_internal_widget_table_row_new(
                                                    this, gravity_left | orientation_horizontal | flags_fill));
@@ -1150,6 +1193,7 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
             wbc->data_free = g_free_func;
             wbc->c = pc;
         }
+#endif
     }
     if (flags & 16) {
         const char *text;
@@ -1190,7 +1234,13 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
         gui_internal_widget_append(
-            row, wbc = gui_internal_button_new_with_callback(this, _("POIs"), image_new_xs(this, "gui_active"),
+            row, wbc = gui_internal_button_new_with_callback(this,
+#ifdef HAVE_API_WIN32_CE
+                                                             _("Nearby"),
+#else
+                                                             _("POIs"),
+#endif
+                                                             image_new_xs(this, "gui_active"),
                                                              gravity_left_center | orientation_horizontal | flags_fill,
                                                              gui_internal_cmd_pois, NULL));
         wbc->c = pc;
@@ -1218,7 +1268,11 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
             wbc->item.priv_data = g_strdup(name); /* Will be freed up by gui_internal_cmd_view_on_map() */
         }
     }
-    if (flags & 256 && this->results_map_population) {
+    if (flags & 256 && this->results_map_population
+#ifdef HAVE_API_WIN32_CE
+        && !this->mouse_button_clicked_on_map && flags != 256
+#endif
+    ) {
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
         gui_internal_widget_append(
@@ -1237,6 +1291,19 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
                                             gui_internal_cmd_results_to_map, NULL));
         wbc->data = wm;
     }
+#ifdef HAVE_API_WIN32_CE
+    /* Reading every feature under the pen can take seconds on an SD card. */
+    if (this->mouse_button_clicked_on_map && (flags & 256) && !(flags & 1024)) {
+        row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill);
+        gui_internal_widget_append(wtable, row);
+        wbc = gui_internal_button_new_with_callback(this, _("Details"), image_new_xs(this, "gui_active"),
+                                                   gravity_left_center | orientation_horizontal | flags_fill,
+                                                   gui_internal_point_details, NULL);
+        wbc->c = pc;
+        gui_internal_widget_append(row, wbc);
+        flags &= ~256;
+    }
+#endif
     if ((flags & 256) || (flags & 1024)) {
         struct displaylist_handle *dlh;
         struct displaylist *display;
@@ -1247,6 +1314,9 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
         char *text;
         struct map_selection *sel;
         GList *l, *ll;
+#ifdef HAVE_API_WIN32_CE
+        GList *seen = NULL;
+#endif
 
         c.x = pc.x;
         c.y = pc.y;
@@ -1267,11 +1337,20 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
             item = graphics_displayitem_get_item(di);
 
             mr = map_rect_new(item->map, sel);
+            if (!mr)
+                continue;
             itemo = map_rect_get_item_byid(mr, item->id_hi, item->id_lo);
             if (!itemo) {
                 map_rect_destroy(mr);
                 continue;
             }
+#ifdef HAVE_API_WIN32_CE
+            if (flags == 256) {
+                pocket_detail_row(this, wtable, itemo, pc, &seen);
+                map_rect_destroy(mr);
+                continue;
+            }
+#endif
             if (item_attr_get(itemo, attr_label, &attr)) {
                 text = g_strdup(map_convert_string_tmp(itemo->map, attr.u.str));
             } else
@@ -1291,6 +1370,18 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
         g_list_free(l);
         map_selection_destroy(sel);
         graphics_displaylist_close(dlh);
+#ifdef HAVE_API_WIN32_CE
+        if (seen) {
+            GList *link;
+            for (link = seen; link; link = link->next)
+                g_free(link->data);
+            g_list_free(seen);
+        } else if (flags == 256) {
+            row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill);
+            gui_internal_widget_append(wtable, row);
+            gui_internal_widget_append(row, gui_internal_label_new(this, _("No matches")));
+        }
+#endif
     }
     if (flags & 512) {
         gui_internal_widget_append(
@@ -2193,7 +2284,7 @@ void gui_internal_enter_setup(struct gui_priv *this) {
 void gui_internal_cmd_menu(struct gui_priv *this, int ignore, char *href) {
     dbg(lvl_debug, "enter");
 #ifdef HAVE_API_WIN32_CE
-    if (!this->root.children && !href)
+    if (!this->root.children && (!href || this->mouse_button_clicked_on_map || !strcmp(href, "#Route")))
         wince_opening_menu(graphics_get_data(this->gra, "wince_hwnd"));
 #endif
     gui_internal_enter(this, ignore);
@@ -2473,6 +2564,10 @@ static void gui_internal_button(void *data, int pressed, int button, struct poin
                 command_evaluate(&this->self, this->on_map_click);
             else
                 gui_internal_cmd_menu(this, 0, NULL);
+#ifdef HAVE_API_WIN32_CE
+            if (this->root.children)
+                wince_menu_ready(graphics_get_data(this->gra, "wince_hwnd"));
+#endif
             this->mouse_button_clicked_on_map = 0;
         } else if (this->signal_on_map_click) {
             gui_internal_dbus_signal(this, p);
@@ -2491,8 +2586,20 @@ static void gui_internal_button(void *data, int pressed, int button, struct poin
         gui_internal_gesture_ring_clear(this);
         gui_internal_gesture_ring_add(this, p);
         gui_internal_highlight(this);
+#ifdef HAVE_API_WIN32_CE
+        /* Paint before a queued pen-up starts a search or route calculation. */
+        if (this->highlighted) {
+            HWND window = graphics_get_data(gra, "wince_hwnd");
+            if (window)
+                UpdateWindow(window);
+        }
+#endif
     } else {
         int dx, dy;
+#ifdef HAVE_API_WIN32_CE
+        if (!this->pressed)
+            return;
+#endif
         gui_internal_gesture_ring_add(this, p);
         gui_internal_gesture_get_vector(this, 300, NULL, &dx, &dy);
         this->current.x = -1;
@@ -2512,7 +2619,7 @@ static void gui_internal_button(void *data, int pressed, int button, struct poin
 static void gui_internal_setup(struct gui_priv *this) {
 #ifdef WINCE
     struct color panel = {0x1b1b, 0x3333, 0x4141, 0xffff};
-    struct color cbh = {0x1666, 0x6666, 0x7070, 0xffff};
+    struct color cbh = {0x0707, 0x7171, 0x7474, 0xffff};
 #else
     struct color cbh = {0x9fff, 0x9fff, 0x9fff, 0xffff};
 #endif

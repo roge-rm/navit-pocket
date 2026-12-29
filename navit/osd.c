@@ -148,6 +148,8 @@ void osd_std_click(struct osd_item *this, struct navit *nav, int pressed, int bu
     if (pressed && (!strcmp(this->command, "zoom_in()") || !strcmp(this->command, "zoom_out()")))
         wince_zoom_pressed(graphics_get_data(navit_get_graphics(nav), "wince_hwnd"), bp.x + this->w / 2,
                            bp.y + this->h / 2, !strcmp(this->command, "zoom_in()"));
+    else if (pressed)
+        wince_control_pressed(graphics_get_data(navit_get_graphics(nav), "wince_hwnd"), bp.x, bp.y, this->w, this->h);
 #endif
     if (pressed && this->command)
         osd_evaluate_command(this, nav);

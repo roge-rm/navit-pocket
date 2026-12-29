@@ -370,8 +370,24 @@ static void gui_internal_top_bar_resize(struct gui_priv *this, struct widget *w,
  * @return The newly created top bar widget
  */
 #ifdef WINCE
+static void pocket_shortcut(struct gui_priv *this, struct widget *button, void *data) {
+    gui_internal_evaluate(this, data);
+}
+
 static void pocket_quit(struct gui_priv *this, struct widget *button, void *data) {
     gui_internal_cmd2_quit(this, NULL, NULL, NULL);
+}
+
+static void pocket_top_button(struct gui_priv *this, struct widget *bar, const char *icon, const char *label,
+                              void (*action)(struct gui_priv *, struct widget *, void *), void *data) {
+    struct widget *button = gui_internal_button_new_with_callback(
+        this, NULL, pocket_bar_icon(this, icon), gravity_center | orientation_horizontal | flags_expand, action, data);
+    button->speech = g_strdup(label);
+    button->on_resize = NULL;
+    button->background = this->panel;
+    button->w = 24;
+    button->h = 44;
+    gui_internal_widget_append(bar, button);
 }
 #endif
 
@@ -421,6 +437,19 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
     }
     w->on_resize = gui_internal_top_bar_resize;
     width = this->root.w - w->bl - w->br;
+#ifdef WINCE
+    l = g_list_last(this->root.children);
+    if (l && !l->prev && (wc = l->data) && wc->text && !strcmp(wc->text, _("Main menu"))) {
+        w->bl = w->br = w->bt = w->bb = w->spx = 0;
+        w->background = this->panel;
+        if (!(this->flags & 2))
+            pocket_top_button(this, w, "gui_map", _("Back to map"), gui_internal_cmd_return, NULL);
+        pocket_top_button(this, w, "gui_satellite", "GPS", pocket_shortcut, "gps_diagnostics()");
+        pocket_top_button(this, w, "gui_compass", _("Compass"), pocket_shortcut, "navit.pocket_compass();back_to_map()");
+        pocket_top_button(this, w, "gui_quit", _("Quit"), pocket_quit, NULL);
+        return w;
+    }
+#endif
     if (!(this->flags & 2)) {
         wm = gui_internal_button_new_with_callback(this, NULL, image_new_s(this, "gui_map"),
                                                    gravity_center | orientation_vertical, gui_internal_cmd_return,
@@ -433,23 +462,6 @@ struct widget *gui_internal_top_bar(struct gui_priv *this) {
         gui_internal_widget_append(w, wm);
         width -= wm->w;
     }
-#ifdef WINCE
-    l = g_list_last(this->root.children);
-    if (l && !l->prev && (wc = l->data) && wc->text && !strcmp(wc->text, _("Main menu"))) {
-        wcn = gui_internal_label_new(this, wc->text);
-        wcn->flags = gravity_left_center | flags_expand;
-        wcn->foreground = foreground;
-        gui_internal_widget_append(w, wcn);
-        wh = gui_internal_button_new_with_callback(this, _("Quit"), NULL, gravity_center | orientation_horizontal,
-                                                   pocket_quit, NULL);
-        wh->on_resize = NULL;
-        wh->background = this->background;
-        wh->w = 64;
-        wh->h = 32;
-        gui_internal_widget_append(w, wh);
-        return w;
-    }
-#endif
     if (!(this->flags & 4)) {
         wh = gui_internal_button_new_with_callback(this, NULL, image_new_s(this, "gui_home"),
                                                    gravity_center | orientation_vertical, gui_internal_cmd_main_menu,

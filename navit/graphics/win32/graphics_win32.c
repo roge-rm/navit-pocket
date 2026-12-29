@@ -84,6 +84,7 @@ struct graphics_priv {
     HANDLE hGdi32Dll;
     GHashTable *image_cache_hash;
 #ifdef HAVE_API_WIN32_CE
+    struct point pan;
     unsigned char *menu_icons;
     int menu_loaded, menu_size;
 #endif
@@ -314,6 +315,23 @@ static void HandleKeyDown(struct graphics_priv *gra_priv, WPARAM wParam) {
         callback_list_call_attr_1(gra_priv->cbl, attr_keypress, (void *)s);
 }
 
+#ifdef HAVE_API_WIN32_CE
+static void invalidate_layer(struct graphics_priv *gr) {
+    RECT r = {gr->p.x, gr->p.y, gr->p.x + gr->width, gr->p.y + gr->height};
+    if (gr->wnd_handle)
+        InvalidateRect(gr->wnd_handle, gr->parent ? &r : NULL, FALSE);
+}
+
+/* Convert the damaged screen area to this overlay's local bitmap coordinates. */
+static int overlay_damage(struct graphics_priv *overlay, const RECT *dirty, RECT *local) {
+    local->left = MAX(0, dirty->left - overlay->p.x);
+    local->top = MAX(0, dirty->top - overlay->p.y);
+    local->right = MIN(overlay->width, dirty->right - overlay->p.x);
+    local->bottom = MIN(overlay->height, dirty->bottom - overlay->p.y);
+    return local->right > local->left && local->bottom > local->top;
+}
+#endif
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam) {
 
     struct graphics_priv *gra_priv = (struct graphics_priv *)GetWindowLongPtr(hwnd, DWLP_USER);
@@ -384,12 +402,36 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
             struct graphics_priv *overlay;
             PAINTSTRUCT ps = {0};
             HDC hdc;
+#ifdef HAVE_API_WIN32_CE
+            if (gra_priv->pan.x || gra_priv->pan.y) {
+                int x = gra_priv->pan.x, y = gra_priv->pan.y;
+                int w = gra_priv->width, h = gra_priv->height;
+                RECT column = {x < 0 ? w + x : 0, 0, x < 0 ? w : x, h};
+                RECT row = {0, y < 0 ? h + y : 0, w, y < 0 ? h : y};
+                HBRUSH brush = CreateSolidBrush(gra_priv->bg_color);
+                hdc = BeginPaint(hwnd, &ps);
+                if (x)
+                    FillRect(hdc, &column, brush);
+                if (y)
+                    FillRect(hdc, &row, brush);
+                DeleteObject(brush);
+                BitBlt(hdc, x, y, w, h, gra_priv->hMemDC, 0, 0, SRCCOPY);
+                EndPaint(hwnd, &ps);
+                break;
+            }
+#endif
             profile(0, NULL);
             dbg(lvl_debug, "WM_PAINT");
             overlay = gra_priv->overlays;
 
 #ifndef FAST_TRANSPARENCY
+            hdc = BeginPaint(hwnd, &ps);
+#ifdef HAVE_API_WIN32_CE
+            BitBlt(gra_priv->hPrebuildDC, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
+                   ps.rcPaint.bottom - ps.rcPaint.top, gra_priv->hMemDC, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+#else
             BitBlt(gra_priv->hPrebuildDC, 0, 0, gra_priv->width, gra_priv->height, gra_priv->hMemDC, 0, 0, SRCCOPY);
+#endif
 #endif
             while (!gra_priv->disabled && overlay) {
                 if (!overlay->disabled && overlay->p.x >= 0 && overlay->p.y >= 0 && overlay->p.x < gra_priv->width
@@ -416,16 +458,28 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
                                                            overlay->transparent_color.g >> 8,
                                                            overlay->transparent_color.b >> 8);
 
-                    BitBlt(overlay->hPrebuildDC, 0, 0, overlay->width, overlay->height, overlay->hMemDC, 0, 0, SRCCOPY);
-
+                    int left = 0, top = 0;
+#ifdef HAVE_API_WIN32_CE
+                    RECT local;
+                    if (!overlay_damage(overlay, &ps.rcPaint, &local)) {
+                        overlay = overlay->next;
+                        continue;
+                    }
+                    left = local.left;
+                    top = local.top;
+                    h = local.bottom;
+                    w = local.right;
+#else
                     h = overlay->height;
                     w = overlay->width;
                     if (w > gra_priv->width - overlay->p.x)
                         w = gra_priv->width - overlay->p.x;
                     if (h > gra_priv->height - overlay->p.y)
                         h = gra_priv->height - overlay->p.y;
-                    for (y = 0; y < h; y++) {
-                        for (x = 0; x < w; x++) {
+#endif
+                    BitBlt(overlay->hPrebuildDC, left, top, w - left, h - top, overlay->hMemDC, left, top, SRCCOPY);
+                    for (y = top; y < h; y++) {
+                        for (x = left; x < w; x++) {
                             srcPixel = y * overlay->width + x;
                             destPixel = ((overlay->p.y + y) * gra_priv->width) + (overlay->p.x + x);
                             if (overlay->pPixelData[srcPixel] == transparent_color) {
@@ -453,7 +507,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
             }
 
 #ifndef FAST_TRANSPARENCY
-            hdc = BeginPaint(hwnd, &ps);
             BitBlt(hdc, 0, 0, gra_priv->width, gra_priv->height, gra_priv->hPrebuildDC, 0, 0, SRCCOPY);
 #else
             HDC hdc = BeginPaint(hwnd, &ps);
@@ -1042,6 +1095,20 @@ static void draw_circle(struct graphics_priv *gr, struct graphics_gc_priv *gc, s
 
 static void draw_drag(struct graphics_priv *gr, struct point *p) {
     if (p) {
+#ifdef HAVE_API_WIN32_CE
+        if (!gr->parent) {
+            if (gr->pan.x != p->x || gr->pan.y != p->y) {
+                gr->pan = *p;
+                InvalidateRect(gr->wnd_handle, NULL, FALSE);
+                UpdateWindow(gr->wnd_handle);
+            }
+            return;
+        }
+#endif
+#ifdef HAVE_API_WIN32_CE
+        if (!gr->disabled && (gr->p.x != p->x || gr->p.y != p->y))
+            invalidate_layer(gr);
+#endif
         gr->p.x = p->x;
         gr->p.y = p->y;
 
@@ -1058,6 +1125,10 @@ static void draw_mode(struct graphics_priv *gr, enum draw_mode_num mode) {
     dbg(lvl_debug, "set draw_mode to %x, %d", gr, (int)mode);
 
     if (mode == draw_mode_begin) {
+#ifdef HAVE_API_WIN32_CE
+        /* Keep the preview until the replacement frame starts. */
+        gr->pan.x = gr->pan.y = 0;
+#endif
         if (gr->wnd_handle == NULL) {
             CreateGraphicsWindows(gr, (HMENU)ID_CHILD_GFX);
         }
@@ -1089,8 +1160,11 @@ static void draw_mode(struct graphics_priv *gr, enum draw_mode_num mode) {
 #ifdef HAVE_API_WIN32_CE
         if (!gr->parent)
             splash_wince_close();
-#endif
+        if (!gr->parent || !gr->disabled)
+            invalidate_layer(gr);
+#else
         InvalidateRect(gr->wnd_handle, NULL, FALSE);
+#endif
     }
 
     gr->mode = mode;
@@ -1593,6 +1667,10 @@ static struct graphics_priv *graphics_win32_new_helper(struct graphics_methods *
 static void overlay_resize(struct graphics_priv *gr, struct point *p, int w, int h, int wraparound) {
     dbg(lvl_debug, "resize overlay: %x, x: %d, y: %d, w: %d, h: %d, wraparound: %d", gr, p->x, p->y, w, h, wraparound);
 
+#ifdef HAVE_API_WIN32_CE
+    if (!gr->disabled)
+        invalidate_layer(gr);
+#endif
     if (gr->width != w || gr->height != h) {
         gr->width = w;
         gr->height = h;
@@ -1636,6 +1714,10 @@ static struct graphics_priv *overlay_new(struct graphics_priv *gr, struct graphi
 
 static void overlay_disable(struct graphics_priv *gr, int disable) {
     dbg(lvl_debug, "overlay: %x, disable: %d", gr, disable);
+#ifdef HAVE_API_WIN32_CE
+    if (!!gr->disabled != !!disable)
+        invalidate_layer(gr);
+#endif
     gr->disabled = disable;
 }
 

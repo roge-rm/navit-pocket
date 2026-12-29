@@ -203,6 +203,9 @@ struct vehicle;
 struct widget;
 struct graphics_image *image_new_xs(struct gui_priv *this, const char *name);
 struct graphics_image *image_new_s(struct gui_priv *this, const char *name);
+#ifdef WINCE
+struct graphics_image *pocket_bar_icon(struct gui_priv *this, const char *name);
+#endif
 struct graphics_image *image_new_l(struct gui_priv *this, const char *name);
 struct widget *gui_internal_button_navit_attr_new(struct gui_priv *this, const char *text, enum flags flags,
                                                   struct attr *on, struct attr *off);
@@ -229,6 +232,9 @@ void gui_internal_cmd_map_download(struct gui_priv *this, struct widget *wm, voi
 void gui_internal_menu_vehicle_settings(struct gui_priv *this, struct vehicle *v, char *name);
 void gui_internal_cmd_vehicle_settings(struct gui_priv *this, struct widget *wm, void *data);
 void gui_internal_evaluate(struct gui_priv *this, const char *command);
+#ifdef HAVE_API_WIN32_CE
+void pocket_remove_stop_menu(struct gui_priv *this);
+#endif
 void gui_internal_enter(struct gui_priv *this, int ignore);
 void gui_internal_leave(struct gui_priv *this);
 void gui_internal_set_click_coord(struct gui_priv *this, struct point *p);

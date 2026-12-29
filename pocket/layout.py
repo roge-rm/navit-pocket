@@ -5,9 +5,9 @@ import xml.etree.ElementTree as ET
 # Road class, then day and night pairs of outline and fill.
 ROAD_COLOURS = {
     "street_parking_lane": (("#c3cacb", "#e5e9e7"), ("#283848", "#475967")),
-    "street_service": (("#b8c1c5", "#f6f7f3"), ("#253443", "#586c7c")),
+    "street_service": (("#b8c1c5", "#f6f7f3"), ("#253443", "#64798a")),
     "street_pedestrian": (("#bbc4c9", "#e4e9ea"), ("#253443", "#4c606e")),
-    "street_0": (("#9eabb3", "#ffffff"), ("#192a39", "#738795")),
+    "street_0": (("#82949f", "#ffffff"), ("#192a39", "#8399a8")),
     "street_2_city": (("#988869", "#fff3bc"), ("#172737", "#afb5ad")),
     "street_3_city": (("#ac8c5c", "#ffd478"), ("#182737", "#d9ba78")),
     "street_4_city": (("#a87442", "#ffb361"), ("#192635", "#eaab61")),
@@ -37,7 +37,7 @@ def style_road(rule, dark):
         rule.remove(lines[0])
         lines[1].set("width", "1" if kind == "street_parking_lane" else "2")
         if not dark:
-            lines[1].set("color", "#b0babf")
+            lines[1].set("color", "#89979f")
     if kind == "street_0" and rule.get("order") in ("12", "13"):
         lines[0].set("width", "7")
         lines[1].set("width", "5")
@@ -172,12 +172,12 @@ def transform(source: bytes, mode: str = "Car") -> bytes:
             line.set("width", str(width + 2))
             line.set("color", "#06172e" if dark else "#132e65")
             ET.SubElement(rule, "polyline", width=str(width),
-                          color="#43dcff" if dark else "#177aff")
+                          color="#43dcff" if dark else "#0863df")
         elif rule.find("text") is not None:
             roads.remove(rule)
             names.append(rule)
             text = rule.find("text")
-            text.set("color", "#f6fafc" if dark else "#1a3041")
+            text.set("color", "#f6fafc" if dark else "#102536")
             text.set("background_color", "#162331" if dark else "#ffffff")
             order = rule.get("order")
             text.set("text_size", {"10-18": "12", "11-18": "11", "12-18": "10"}[order])
@@ -211,7 +211,7 @@ def transform(source: bytes, mode: str = "Car") -> bytes:
                 for line in lines[:-1]:
                     rule.remove(line)
                 lines[-1].set("width", "1")
-                lines[-1].set("color", "#475665" if dark else "#b2b8b2")
+                lines[-1].set("color", "#596b7a" if dark else "#939d98")
             else:
                 style_road(rule, dark)
     if mode in ("Walking", "Cycling"):

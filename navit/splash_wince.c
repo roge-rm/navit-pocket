@@ -143,7 +143,29 @@ void wince_opening_menu(void *window) {
     InvalidateRect(hwnd, &line, FALSE);
 }
 
+/* A second tap on the map must not select a row that was still loading. */
+void wince_menu_ready(void *window) {
+    MSG msg;
+    if (!window)
+        return;
+    UpdateWindow((HWND)window);
+    while (PeekMessage(&msg, (HWND)window, WM_LBUTTONDOWN, WM_LBUTTONDBLCLK, PM_REMOVE)) {
+    }
+}
+
 /* Paint directly before zoom reads the map. The next map paint restores the icon. */
+void wince_control_pressed(void *window, int x, int y, int w, int h) {
+    HWND hwnd = window;
+    HDC dc;
+    int s = wince_screen_scale();
+    RECT bounds = {x * s, y * s, (x + w) * s, (y + h) * s};
+    if (!hwnd || !(dc = GetDC(hwnd)))
+        return;
+    BitBlt(dc, bounds.left, bounds.top, w * s, h * s, dc, bounds.left, bounds.top, NOTSRCCOPY);
+    ReleaseDC(hwnd, dc);
+    InvalidateRect(hwnd, &bounds, FALSE);
+}
+
 void wince_zoom_pressed(void *window, int x, int y, int zoom_in) {
     HWND hwnd = window;
     HDC dc;

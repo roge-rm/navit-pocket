@@ -163,10 +163,12 @@ static void bookmarks_clear_item(struct bookmark_item_priv *b_item) {
 static void bookmarks_clear_hash(struct bookmarks *this_) {
     if (this_->mr) {
         map_rect_destroy(this_->mr);
+        this_->mr = NULL;
     }
     bookmarks_clear_item(this_->root);
     g_hash_table_destroy(this_->bookmarks_hash);
     g_list_free(this_->bookmarks_list);
+    this_->bookmarks_list = NULL;
 }
 
 static void bookmarks_load_hash(struct bookmarks *this_) {
@@ -255,6 +257,18 @@ struct bookmarks *bookmarks_new(struct attr *parent, struct attr **attrs, struct
     this_->bookmark_file = g_strjoin(NULL, navit_get_user_data_directory(TRUE), "/bookmark.txt", NULL);
     this_->working_file = g_strjoin(NULL, navit_get_user_data_directory(TRUE), "/bookmark.txt.tmp", NULL);
 
+#ifdef HAVE_API_WIN32_CE
+    /* Recover an interrupted pin removal before loading the bookmark map. */
+    {
+        char *previous = g_strconcat(this_->bookmark_file, ".previous", NULL);
+        FILE *current = fopen(this_->bookmark_file, "rb");
+        if (current)
+            fclose(current);
+        else
+            rename(previous, this_->bookmark_file);
+        g_free(previous);
+    }
+#endif
     this_->clipboard = g_new0(struct bookmark_item_priv, 1);
 
     {
@@ -567,6 +581,71 @@ int bookmarks_paste_bookmark(struct bookmarks *this_) {
     return result;
 }
 
+#ifdef HAVE_API_WIN32_CE
+/* Textfile point IDs are byte offsets. Keep every other line exactly as written. */
+static int bookmarks_skip_pin(struct bookmarks *b, int offset) {
+    char *next = g_strconcat(b->bookmark_file, ".new", NULL);
+    char *previous = g_strconcat(b->bookmark_file, ".previous", NULL);
+    FILE *src = fopen(b->bookmark_file, "rb");
+    FILE *dst = src ? fopen(next, "wb") : NULL;
+    int ok = 0, ch, skip = 0, found = 0, start = 1;
+    long pos = 0;
+    if (dst) {
+        while ((ch = fgetc(src)) != EOF) {
+            if (start && pos == offset)
+                found = skip = 1;
+            if (!skip && fputc(ch, dst) == EOF)
+                break;
+            start = ch == '\n';
+            if (start)
+                skip = 0;
+            pos++;
+        }
+        ok = !fclose(dst) && found && ch == EOF && feof(src);
+    }
+    if (src)
+        fclose(src);
+    if (ok) {
+        bookmarks_clear_hash(b);
+        ok = !rename(b->bookmark_file, previous);
+        if (ok) {
+            ok = !rename(next, b->bookmark_file);
+            if (ok)
+                unlink(previous);
+            else
+                rename(previous, b->bookmark_file);
+        }
+        bookmarks_load_hash(b);
+        callback_list_call_attr_0(b->attr_cbl, attr_bookmark_map);
+    }
+    if (!ok)
+        unlink(next);
+    g_free(next);
+    g_free(previous);
+    return ok;
+}
+
+int bookmarks_remove_pin(struct bookmarks *b, struct item *pin, struct pcoord *position, const char *path) {
+    struct map_rect *mr = map_rect_new(b->bookmark, NULL);
+    struct item *item;
+    int match = 0;
+    if (!mr)
+        return 0;
+    while ((item = map_rect_get_item(mr))) {
+        struct coord c;
+        struct attr a;
+        if (item->type != type_bookmark || !item_is_equal(*item, *pin))
+            continue;
+        match = item_coord_get(item, &c, 1) && c.x == position->x && c.y == position->y
+                && (item_attr_get(item, attr_path, &a) || item_attr_get(item, attr_label, &a))
+                && !strcmp(path, a.u.str);
+        break;
+    }
+    map_rect_destroy(mr);
+    return match && bookmarks_skip_pin(b, pin->id_lo);
+}
+#endif
+
 int bookmarks_delete_bookmark(struct bookmarks *this_, const char *label) {
     int result;
 
@@ -795,7 +874,11 @@ void bookmarks_append_destinations(struct map *former_destination_map, char *for
             ctmp.x = c[i].x;
             ctmp.y = c[i].y;
             c_dup = g_new(struct coord, 1);
-            transform_from_to(&ctmp, c[i].pro, c_dup, map_projection(former_destination_map));
+            /* A round trip through degrees can lose the exact bookmark coordinates. */
+            if (c[i].pro == map_projection(former_destination_map))
+                *c_dup = ctmp;
+            else
+                transform_from_to(&ctmp, c[i].pro, c_dup, map_projection(former_destination_map));
             new_dest->c = g_list_append(new_dest->c, c_dup);
         }
         older = find_destination_in_list(new_dest, former_destinations, 0);

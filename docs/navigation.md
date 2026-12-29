@@ -1,0 +1,85 @@
+# Navigate with Navit Pocket
+
+[Back to the README](../README.md)
+
+[Use the map](#use-the-map) · [Find a place](#find-a-place) · [Plan a trip](#plan-a-trip) · [Set up GPS](#set-up-gps) · [Travel modes](#travel-modes) · [GPX tracks](#gpx-tracks)
+
+## Use the map
+
+Drag the map with the stylus to look around. Tap **Follow GPS** to recentre. If the receiver has no fix, Navit follows the next position it gets.
+
+| Control | What it does |
+|---|---|
+| Route line, bottom left | Choose a destination or manage your trip |
+| Three lines, bottom right | Open the main menu |
+| **+** and **−** | Zoom in and out |
+| Map, top left of the menu | Return to the map |
+| Satellite dish | Check GPS status |
+| Compass | Show the bearing and distance to your waypoint or destination |
+| Power symbol, top right | Quit Navit |
+
+Tap a place to open **Map Point**. **Details** shows roads and places there. **Nearby** searches around that point. **Remove point** lets you choose a bookmark, route stop, search pin or direct waypoint to remove. Check the name before you confirm. Roads and places in the map stay where they are.
+
+## Find a place
+
+Tap **Menu** → **Search**. Choose the country if asked, enter a town and pick a street or house number. Tap **»** to complete the first town or street name in the list. Street results include the district when the map has it.
+
+For a business, tap **Nearby**, pick a category and tap **Search by name**. You can leave out apostrophes. **Bookmarks** opens your saved places and **History** lists past destinations.
+
+Tap a recent search in an empty field to use it again. Navit keeps up to three entries per list. **Clear searches** clears that list. Under **Map Point** → **Nearby**, the categories you last used appear first. Tap **Reset order** to restore the original order.
+
+## Plan a trip
+
+1. Choose a place and tap **Set as destination**.
+2. Tap the route line at the bottom left of the map. Choose **Add stop** to visit another place on the way. When asked, choose the place to visit immediately after the new stop.
+3. Open **Stops** to see the trip in order. With two or more stops before the destination, tap a stop and choose **Move earlier** or **Move later**. The destination stays last.
+4. To remove one stop, tap it in **Stops** and confirm removal. To end the trip, tap the route line, then **Clear route** and confirm.
+
+Navit saves the remaining stops when you change the route or close the app.
+
+While calculating a route, Navit shows elapsed time and the number of points in the road network it has loaded.
+
+Tap the route line on the map. **Preview** shows the distance and time. Tap **Other route** to try different roads to the next stop, **Usual route** to switch back or **Show map** to see the trip. A new route calculation can reset the choice. **Directions** lists the turns.
+
+Under **Settings**, **Display**, **Day/night**, choose **Automatic** to use sunrise and sunset at your GPS position, or pick **Day** or **Night**. Before the first fix, **Automatic** uses the handheld clock and the map centre. **Auto zoom** changes the scale with speed. Navit remembers the zoom level, auto zoom and map orientation for each travel mode when you switch modes or quit.
+
+Choose **Direct waypoint** on a place or bookmark to point straight to it, even off the road network. For a point on the map, tap the point and choose **Direct waypoint**. The compass uses GPS course while moving and faces north when stopped. **Map** keeps the waypoint, **Clear** removes it. A direct waypoint takes priority over a route on the compass and leaves the road route in place.
+
+To quit, tap **Menu** → **Quit** in the top right. Do this before removing a card Navit is running from or changing the map.
+
+## Set up GPS
+
+Navit opens `COM7` by default. If your built-in receiver uses that port, you’re ready to go.
+
+1. For a built-in receiver, look up the GPS port for your device. For a Bluetooth receiver, pair it with the handheld and set up an outgoing connection using the Serial Port Profile (SPP). Note the outgoing COM port.
+2. In Navit, tap **Menu**, **Settings**, then **GPS settings**.
+3. Use the arrows to choose the port and tap **Save**. Quit Navit and reopen it to use the new port. Navit retries the saved port if the connection drops. If the Bluetooth browser opens, choose the receiver.
+
+For a built-in receiver, open **Details** → **Startup** and choose **While the map loads**. This takes effect the next time you open Navit. For Bluetooth, use **After the map opens** so you can see the receiver picker. If your device has **QuickGPS**, you can open it here to check for satellite data updates.
+
+The bottom left of the map shows `GPS...` while connecting. `GPS 3/12` means three of the twelve satellites in view have a reported signal. The count disappears once you have a fix. `GPS !` means Navit lost the fix or couldn’t open the port.
+
+For a first fix, stay still outdoors with a clear view of the sky. If **GPS settings** shows **Receiving data**, leave it connected.
+Tap **Details** or tap the satellite dish at the top of the main menu. Tap the signal bars to see each satellite’s number (PRN) and signal strength (SNR). A dash means the receiver didn’t report a reading. While searching, Navit shows elapsed seconds. After a fix it shows the time to first fix, satellites used, horizontal dilution of precision (HDOP), coordinates, speed and UTC time when available. Receivers that send NMEA GST can also show an estimated horizontal RMS error in metres.
+
+Tap **Reconnect** to reopen the active port. If the Bluetooth browser stays on screen after you select the receiver on Pocket PC 2003, tap **«** in the top bar.
+
+When you quit, Navit saves the last GPS position in `navit/data/center.txt`. The map opens there next time while the receiver looks for a fresh fix. Panning and track replay leave the saved position alone.
+
+## Travel modes
+
+Tap **Menu**, then **Travel**. Navit remembers the mode you pick. If you use more than one mode, build an **All-purpose** map. Changing modes can't add paths left out of a Car map.
+
+| Mode | Map | During a trip |
+|---|---|---|
+| **Driving** | Wide view, heading up | Distance left and arrival time |
+| **Cycling** | Cycleways in green, heading up | Distance left and speed |
+| **Walking** | Footpaths in green, north up | Distance left and GPS course |
+
+On the walking and cycling maps, dashed brown lines are trails, short red bars are steps, orange rings mark crossings and purple rings mark bridges. Coverage depends on the local OpenStreetMap data.
+
+## GPX tracks
+
+Tap **Menu**, **Travel**, **Tracks**, then **Record track**. Look for **REC** on the map. Go back to **Tracks** and tap **Stop recording** when you finish. The GPX file is in the installation's `data/tracks` folder and contains your location and time.
+
+To play a recording, select its name in **Tracks**. You can also copy a GPX file with track or route points into that folder. **Replay** replaces the GPS position with one point per second, regardless of the times in the file. Speed is calculated at that rate. **Stop playback** or the end of the file returns you to GPS.

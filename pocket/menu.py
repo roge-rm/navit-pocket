@@ -82,15 +82,31 @@ def transform(source: bytes) -> bytes:
                 <img src='gui_display' onclick='navit.switch_layout_day_night("manual_day");back_to_map()'><text>Day</text></img>
                 <img src='gui_map' onclick='navit.switch_layout_day_night("manual_night");back_to_map()'><text>Night</text></img>
             </a>"""
-    secondary = re.sub(rb"<a name='Route'><text>Route</text>.*?</a>", b"""
-            <a name='Route'><text>Route</text>
-                <img cond='navit.route.route_status&amp;48' src='gui_zoom_route' onclick='preview_route()'><text>Preview</text></img>
-                <img cond='navit.route.route_status&amp;48' src='gui_description' onclick='route_description()'><text>Directions</text></img>
-                <img cond='navit.route.route_status&amp;48' src='gui_nearby' onclick='waypoints()'><text>Stops</text></img>
-                <img cond='navit.route.route_status&amp;1' src='gui_stop' onclick='navit.route_remove_next_waypoint();back_to_map()'><text>Drop next</text></img>
-                <img cond='navit.route.route_status&amp;1' src='gui_stop' onclick='navit.route_remove_last_waypoint();back_to_map()'><text>Drop last</text></img>
+    places = b"""
                 <img src='gui_search' onclick='town()'><text>Search</text></img>
-            </a>""", secondary, flags=re.S)
+                <img src='gui_bookmark' onclick='bookmarks()'><text>Bookmarks</text></img>
+                <img src='gui_formerdests' onclick='formerdests()'><text>History</text></img>
+                <a href='#Nearby'><img src='gui_nearby'><text>Nearby</text></img></a>
+                <img src='gui_coordinates' onclick='enter_coord()'><text>Coordinates</text></img>
+                <img src='gui_map' onclick='back_to_map()'><text>Pick on map</text></img>
+            </a>"""
+    route = b"""
+            <a name='Destination' class='tiles'><text>Destination</text>""" + places + b"""
+            <a name='Add stop' class='tiles'><text>Add stop</text>""" + places + b"""
+            <a name='Unmatched' class='tiles'><text>Route unavailable</text>
+                <a href='#Destination'><img src='gui_search'><text>Destination</text></img></a>
+                <img src='gui_stop' onclick='clear_route()'><text>Clear route</text></img>
+            </a>
+            <a name='Route' class='tiles'><text>Route</text>
+                <a href='#Add stop'><img src='gui_nearby'><text>Add stop</text></img></a>
+                <img src='gui_main' onclick='route_stops()'><text>Stops</text></img>
+                <img src='gui_zoom_route' cond='navit.route.route_status&amp;48' onclick='preview_route()'><text>Preview</text></img>
+                <img src='gui_description' cond='navit.route.route_status&amp;48' onclick='route_description()'><text>Directions</text></img>
+                <img src='gui_compass' onclick='navit.pocket_compass();back_to_map()'><text>Compass</text></img>
+                <img src='gui_stop' onclick='clear_route()'><text>Clear route</text></img>
+            </a>"""
+    secondary = re.sub(rb"<a name='Route'><text>Route</text>.*?</a>", route, secondary, flags=re.S)
+    secondary = re.sub(rb"<img [^>]*onclick='abort_navigation[^>]*>.*?</img>", b"", secondary, flags=re.S)
     vehicle = b"<img src='gui_vehicle' onclick='setting_vehicle()'><text>Vehicle</text></img>"
     secondary = secondary.replace(vehicle, b"<img src='gui_position' onclick='gps_port()'><text>GPS settings</text></img>")
     rules = b"<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>"

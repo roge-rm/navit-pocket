@@ -1717,6 +1717,7 @@ static struct osd_priv *osd_compass_new(struct navit *nav, struct osd_methods *m
 }
 
 #ifdef HAVE_API_WIN32_CE
+#include "splash_wince.h"
 #include "pocket_compass.h"
 #endif
 
@@ -3186,6 +3187,7 @@ struct osd_text {
 #ifdef HAVE_API_WIN32_CE
     struct graphics_font *compact;
     int calculation;
+    char *icon_src;
     struct callback *fix_cb;
     struct event_timeout *fix_timer;
 #endif
@@ -3645,6 +3647,20 @@ static void osd_text_draw(struct osd_priv_common *opc, struct navit *navit, stru
 
     if (do_draw) {
         osd_fill_with_bgcolor(&opc->osd_item);
+#ifdef HAVE_API_WIN32_CE
+        if (this->icon_src) {
+            struct osd_item *item = &opc->osd_item;
+            struct graphics *gr = navit_get_graphics(item->navit);
+            struct graphics_image *icon = graphics_image_new_scaled(gr, this->icon_src, 24, 24);
+            if (icon) {
+                p.x = (item->w - icon->width) / 2;
+                p.y = (item->h - icon->height) / 2;
+                graphics_draw_image(item->gr, item->graphic_bg, &p, icon);
+                graphics_image_free(gr, icon);
+                str = NULL;
+            }
+        }
+#endif
         if (str) {
             lines = 0;
             next = str;
@@ -3993,6 +4009,7 @@ static void osd_text_destroy(struct osd_priv *priv) {
     osd_remove_callback(nav, &this->click_cb);
     osd_remove_callback(nav, &this->graphics_ready_cb);
 #ifdef HAVE_API_WIN32_CE
+    g_free(this->icon_src);
     osd_remove_timeout(&this->fix_timer, &this->fix_cb);
     if (this->compact)
         graphics_font_destroy(this->compact);
@@ -4033,6 +4050,11 @@ static struct osd_priv *osd_text_new(struct navit *nav, struct osd_methods *meth
     this->active = -1;
     this->last = NULL;
 
+#ifdef HAVE_API_WIN32_CE
+    attr = attr_search(attrs, attr_icon_src);
+    if (attr)
+        this->icon_src = graphics_icon_path(attr->u.str);
+#endif
     attr = attr_search(attrs, attr_label);
     if (attr) {
         const char *label = attr->u.str;

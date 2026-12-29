@@ -72,7 +72,9 @@ def pack_menu(icons: Path) -> None:
     """Read the first screen's icons in one pass on a slow card."""
     tiles = re.findall(rb"<img src='([^']+)'", menu.MAIN.split(b"<a name='Travel'", 1)[0])
     for scale in (1, 2):
-        entries = [(b"gui_map", 32)] + [(tile, size) for size in (32, 40) for tile in tiles]
+        buttons = (b"gui_map", b"gui_satellite", b"gui_compass", b"gui_quit", b"gui_zoom_route", b"gui_main")
+        entries = [(icon, 24) for icon in buttons] + [(b"gui_map", 32)]
+        entries.extend((tile, size) for size in (32, 40) for tile in tiles)
         data = bytearray()
         for icon, size in entries:
             pixels = size * scale

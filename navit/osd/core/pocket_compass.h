@@ -161,6 +161,16 @@ static void pocket_compass_draw(struct osd_priv_common *opc, struct navit *nav, 
     graphics_draw_mode(i->gr, draw_mode_end);
 }
 
+static int pocket_waypoint_state(struct osd_priv_common *opc, char *function, struct attr **in, struct attr ***out) {
+    struct pocket_compass *c = (void *)opc->data;
+    struct attr active = {.type = attr_active, .u.num = c->waypoint};
+    if (in && in[0] && ATTR_IS_INT(in[0]->type) && !in[0]->u.num)
+        c->waypoint = 0;
+    if (out)
+        *out = attr_generic_add_attr(*out, &active);
+    return 0;
+}
+
 static int pocket_open_compass(struct osd_priv_common *opc, char *function, struct attr **in, struct attr ***out) {
     struct navit *nav = opc->osd_item.navit;
     struct pocket_compass *c = (void *)opc->data;
@@ -189,6 +199,11 @@ static void pocket_touch(struct osd_priv_common *opc, struct navit *nav, int pre
     if (button != 1 || !i->configured || navit_ignore_button(nav))
         return;
     if (pressed) {
+        if (p->y >= i->h - 44) {
+            int x = c->waypoint && p->x >= i->w / 2 ? i->w / 2 : 0;
+            wince_control_pressed(graphics_get_data(navit_get_graphics(nav), "wince_hwnd"), x, i->h - 44,
+                                  c->waypoint && !x ? i->w / 2 : i->w - x, 44);
+        }
         i->pressed = 1;
         return;
     }
@@ -250,7 +265,8 @@ static void pocket_destroy(struct osd_priv *priv) {
 }
 
 static struct osd_priv *pocket_new(struct navit *nav, struct osd_methods *meth, struct attr **attrs) {
-    static struct command_table commands[] = {{"pocket_compass", command_cast(pocket_open_compass)}};
+    static struct command_table commands[] = {{"pocket_compass", command_cast(pocket_open_compass)},
+                                              {"pocket_waypoint", command_cast(pocket_waypoint_state)}};
     struct osd_priv_common *opc = g_new0(struct osd_priv_common, 1);
     struct pocket_compass *c = g_new0(struct pocket_compass, 1);
     struct attr command;
@@ -262,7 +278,7 @@ static struct osd_priv *pocket_new(struct navit *nav, struct osd_methods *meth, 
     c->badge = opc->osd_item.osd_configuration == 0;
     c->state = -1;
     if (!c->badge) {
-        command_add_table_attr(commands, 1, opc, &command);
+        command_add_table_attr(commands, 2, opc, &command);
         c->command = command.u.callback;
         navit_add_callback(nav, c->command);
     }

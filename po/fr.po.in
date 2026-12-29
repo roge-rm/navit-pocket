@@ -2264,7 +2264,7 @@ msgid "Tools"
 msgstr "Outils"
 
 msgid "Route"
-msgstr "Itinéraire"
+msgstr "Trajet"
 
 msgid "About"
 msgstr "À propos"
@@ -3414,3 +3414,111 @@ msgstr "Rien à retirer"
 
 msgid "Map backup"
 msgstr "Copie"
+
+msgid "Service road"
+msgstr "Voie de service"
+
+msgid "Footpath"
+msgstr "Sentier"
+
+msgid "Cycle path"
+msgstr "Piste cyclable"
+
+msgid "Parking"
+msgstr "Stationnement"
+
+msgid "Building"
+msgstr "Bâtiment"
+
+msgid "Airport"
+msgstr "Aéroport"
+
+msgid "Terminal"
+msgstr "Aérogare"
+
+msgid "Apron"
+msgstr "Aire de trafic"
+
+msgid "Motorway"
+msgstr "Autoroute"
+
+msgid "Banks and ATMs"
+msgstr "Banques et guichets"
+
+msgid "Transit"
+msgstr "Transports"
+
+msgid "Services"
+msgstr "Services"
+
+msgid "Landmarks"
+msgstr "Repères"
+
+msgid "Other"
+msgstr "Autres"
+
+msgid "More places"
+msgstr "Plus de lieux"
+
+msgid "Search within %d km"
+msgstr "Chercher à %d km"
+
+msgid "Crossing"
+msgstr "Passage"
+
+msgid "Bus stop"
+msgstr "Arrêt de bus"
+
+msgid "Toilets"
+msgstr "Toilettes"
+
+msgid "Remove point"
+msgstr "Retirer un point"
+
+msgid "Remove this point?"
+msgstr "Retirer ce point ?"
+
+msgid "Cannot remove point"
+msgstr "Impossible de retirer ce point"
+
+msgid "Stop %d"
+msgstr "Arrêt %d"
+
+msgid "All search pins"
+msgstr "Tous les résultats"
+
+msgid "No points here"
+msgstr "Aucun point ici"
+
+msgid "Clear all search pins?"
+msgstr "Effacer tous les résultats ?"
+
+msgid "Pick on map"
+msgstr "Sur la carte"
+
+msgid "Remove stop"
+msgstr "Retirer une étape"
+
+msgid "Clear route"
+msgstr "Effacer le trajet"
+
+msgid "Clear the route and all stops?"
+msgstr "Effacer le trajet et toutes les étapes ?"
+
+msgid "Replace route"
+msgstr "Remplacer le trajet"
+
+msgid "Follow GPS"
+msgstr "Suivre GPS"
+
+msgid "Move earlier"
+msgstr "Avancer"
+
+msgid "Move later"
+msgstr "Reculer"
+
+msgid "Clear searches"
+msgstr "Effacer les recherches"
+
+msgid "Reset order"
+msgstr "Ordre initial"

@@ -1395,7 +1395,17 @@ static int gui_internal_cmd2(struct gui_priv *this, char *function, struct attr 
     else if (!strcmp(function, "setting_rules"))
         gui_internal_cmd2_setting_rules(this, function, in, out);
 #ifdef HAVE_API_WIN32_CE
-    else if (!strcmp(function, "pocket_maps"))
+    else if (!strcmp(function, "route_stops") || !strcmp(function, "remove_stop"))
+        pocket_remove_stop_menu(this);
+    else if (!strcmp(function, "clear_route")) {
+        WCHAR question[128];
+        if (MultiByteToWideChar(CP_UTF8, 0, _("Clear the route and all stops?"), -1, question, 128)
+            && MessageBoxW(NULL, question, L"Navit Pocket", MB_YESNO | MB_DEFBUTTON2) == IDYES) {
+            navit_set_destination(this->nav, NULL, NULL, 0);
+            gui_internal_prune_menu(this, NULL);
+            this->redraw = 1;
+        }
+    } else if (!strcmp(function, "pocket_maps"))
         pocket_maps(this);
     else if (!strcmp(function, "preview_route"))
         pocket_preview(this, NULL);
@@ -1449,6 +1459,9 @@ static struct command_table commands[] = {
     {"setting_maps",         command_cast(gui_internal_cmd2)                 },
     {"setting_rules",        command_cast(gui_internal_cmd2)                 },
 #ifdef HAVE_API_WIN32_CE
+    {"clear_route",           command_cast(gui_internal_cmd2)                 },
+    {"route_stops",           command_cast(gui_internal_cmd2)                 },
+    {"remove_stop",           command_cast(gui_internal_cmd2)                 },
     {"pocket_maps",          command_cast(gui_internal_cmd2)                 },
     {"preview_route",        command_cast(gui_internal_cmd2)                 },
     {"tracks",               command_cast(gui_internal_cmd2)                 },

@@ -1282,6 +1282,26 @@ void route_append_destination(struct route *this, struct pcoord *dst, int async)
     }
 }
 
+/* Swap neighbouring stops without looking up their roads again. Keep the destination last. */
+int route_move_stop(struct route *this, int from, int to) {
+    GList *a, *b;
+    struct route_info *tmp;
+    if (from < 0 || to < 0 || abs(from - to) != 1)
+        return 0;
+    a = g_list_nth(this->destinations, from);
+    b = g_list_nth(this->destinations, to);
+    if (!a || !a->next || !b || !b->next)
+        return 0;
+    tmp = a->data;
+    a->data = b->data;
+    b->data = tmp;
+    route_graph_destroy(this->graph);
+    this->graph = NULL;
+    this->current_dst = route_get_dst(this);
+    route_path_update(this, 1, 1);
+    return 1;
+}
+
 /**
  * @brief Remove the nth waypoint of the route
  *

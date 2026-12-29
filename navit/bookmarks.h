@@ -38,6 +38,9 @@ int bookmarks_cut_bookmark(struct bookmarks *this_, const char *label);
 int bookmarks_copy_bookmark(struct bookmarks *this_, const char *label);
 int bookmarks_paste_bookmark(struct bookmarks *this_);
 int bookmarks_rename_bookmark(struct bookmarks *this_, const char *oldName, const char *newName);
+#ifdef HAVE_API_WIN32_CE
+int bookmarks_remove_pin(struct bookmarks *bookmarks, struct item *pin, struct pcoord *position, const char *path);
+#endif
 int bookmarks_delete_bookmark(struct bookmarks *this_, const char *label);
 
 struct map *bookmarks_get_map(struct bookmarks *this_);

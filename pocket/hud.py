@@ -48,16 +48,16 @@ def transform(source: bytes) -> bytes:
         label="© OpenStreetMap contributors", timeout="5")
 
     for x, title, value, when in (
-        (0, "Remaining", "${navigation.item.destination_length[spaced]}", ROUTING),
-        ("40%", "Arrival", "${navigation.item.destination_time[arrival]}", ROUTING + " && osd_configuration==1"),
-        ("40%", "Speed", "${vehicle.position_speed[named]}", "osd_configuration==2"),
-        ("40%", "Course", "${vehicle.position_direction[course]}", "osd_configuration==4"),
+        ("20%", "Remaining", "${navigation.item.destination_length[spaced]}", ROUTING),
+        ("50%", "Arrival", "${navigation.item.destination_time[arrival]}", ROUTING + " && osd_configuration==1"),
+        ("50%", "Speed", "${vehicle.position_speed[named]}", "osd_configuration==2"),
+        ("50%", "Course", "${vehicle.position_direction[course]}", "osd_configuration==4"),
     ):
-        add("text", x, -44, "40%", 18, when, font_size="200",
+        add("text", x, -44, "30%", 18, when, font_size="200",
             text_color="#9dd3d8", label=title)
-        add("text", x, -26, "40%", 26, when, font_size="285", label=value)
-    for width, mode in (("80%", "==1"), ("40%", "!=1")):
-        add("text", 0, -44, width, 44, BROWSING + " && osd_configuration" + mode,
+        add("text", x, -26, "30%", 26, when, font_size="285", label=value)
+    for width, mode in (("60%", "==1"), ("30%", "!=1")):
+        add("text", "20%", -44, width, 44, BROWSING + " && osd_configuration" + mode,
             font_size="230", align="4", label="${tracking.item.street_name} ${tracking.item.street_name_systematic}")
 
     def button(name, command, x, y, when=None):
@@ -65,11 +65,14 @@ def transform(source: bytes) -> bytes:
             src="pocket_" + name, command=command)
 
     # Pass the release back to the control when it opens the menu on press.
-    add("text", "80%", -44, "20%", 44, colour="#15636cff", font_size="265",
-        label="Menu", command="gui.menu(1)")
+    add("text", 0, -44, "20%", 44, font_size="245",
+        label="Route", icon_src="gui_zoom_route", command="gui.menu(1,\"#Route\")")
+    add("text", "80%", -44, "20%", 44, font_size="265",
+        label="Menu", icon_src="gui_main", command="gui.menu(1)")
     button("zoom_in", "zoom_in()", -44, -134)
     button("zoom_out", "zoom_out()", -44, -89)
-    button("follow", "follow=0;set_center_cursor()", 0, -112, "follow>1")
+    add("text", 2, -112, 84, 44, "follow>1", colour="#15636cff", font_size="220",
+        label="Follow GPS", command="follow=1;set_center_cursor()", redraw_on_enable="yes")
     add("pocket_compass", 2, -66, 76, 20, colour="#152637d0", osd_configuration="0", font_size="195")
     add("pocket_compass", 0, 0, "100%", "100%", osd_configuration="8", font_size="275")
     match = matches[0]

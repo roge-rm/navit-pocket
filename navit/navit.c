@@ -654,6 +654,10 @@ void navit_set_timeout(struct navit *this_) {
     navit_set_attr(this_, &follow);
 }
 
+static int navit_past_drag_threshold(int dx, int dy) {
+    return dx < -8 || dx > 8 || dy < -8 || dy > 8;
+}
+
 int navit_handle_button(struct navit *this_, int pressed, int button, struct point *p,
                         struct callback *popup_callback) {
     int border = 16;
@@ -690,6 +694,12 @@ int navit_handle_button(struct navit *this_, int pressed, int button, struct poi
         }
     } else {
 
+#ifdef HAVE_API_WIN32_CE
+        /* A quick stroke may arrive without an intermediate motion event. */
+        if (button == 1 && this_->button_pressed && !this_->popped
+            && navit_past_drag_threshold(p->x - this_->pressed.x, p->y - this_->pressed.y))
+            this_->moved = 1;
+#endif
         this_->button_pressed = 0;
         if (this_->button_timeout) {
             event_remove_timeout(this_->button_timeout);
@@ -705,14 +715,19 @@ int navit_handle_button(struct navit *this_, int pressed, int button, struct poi
         if (this_->moved) {
             dbg(lvl_debug, "mouse drag (%d, %d)->(%d, %d)", this_->pressed.x, this_->pressed.y, p->x, p->y);
             update_transformation(this_->trans, &this_->pressed, p);
+#ifdef HAVE_API_WIN32_CE
+            struct point offset = {p->x - this_->pressed.x, p->y - this_->pressed.y};
+            graphics_draw_drag(this_->gra, &offset);
+#else
             graphics_draw_drag(this_->gra, NULL);
+#endif
             transform_copy(this_->trans, this_->trans_cursor);
             graphics_overlay_disable(this_->gra, 0);
             if (!this_->zoomed)
                 navit_set_timeout(this_);
-            /* Prefetch during start so next pan has off-screen map data
-            pan_prefetch is cleared by navit_draw_async after the draw is scheduled. */
+#ifndef HAVE_API_WIN32_CE
             this_->pan_prefetch = 1;
+#endif
             navit_draw(this_);
         } else
             return 1;
@@ -769,12 +784,22 @@ void navit_handle_motion(struct navit *this_, struct point *p) {
     if (this_->button_pressed && !this_->popped) {
         dx = (p->x - this_->pressed.x);
         dy = (p->y - this_->pressed.y);
-        if (dx < -8 || dx > 8 || dy < -8 || dy > 8) {
+        int dragging = navit_past_drag_threshold(dx, dy);
+#ifdef HAVE_API_WIN32_CE
+        dragging |= this_->moved;
+#endif
+        if (dragging) {
             this_->moved = 1;
             if (this_->button_timeout) {
                 event_remove_timeout(this_->button_timeout);
                 this_->button_timeout = NULL;
             }
+#ifdef HAVE_API_WIN32_CE
+            /* Show the first movement even if the pen lifts before a timer can run. */
+            struct point offset = {dx, dy};
+            if (graphics_draw_drag(this_->gra, &offset))
+                return;
+#endif
             this_->current = *p;
             if (!this_->motion_timeout_callback)
                 this_->motion_timeout_callback = callback_new_1(callback_cast(navit_motion_timeout), this_);
@@ -809,6 +834,10 @@ static void navit_scale(struct navit *this_, long scale, struct point *p, int dr
         scale = this_->zoom_min;
     if (scale > this_->zoom_max)
         scale = this_->zoom_max;
+#ifdef HAVE_API_WIN32_CE
+    if (draw && scale == transform_get_scale(this_->trans))
+        return;
+#endif
     if (p)
         transform_reverse(this_->trans, p, &c1);
     transform_set_scale(this_->trans, scale);
@@ -1841,6 +1870,13 @@ static void navit_save_remaining_stops(struct navit *this_) {
     callback_list_call_attr_0(this_->attr_cbl, attr_destination);
 }
 
+int navit_move_stop(struct navit *this_, int from, int to) {
+    if (!this_->route || !route_move_stop(this_->route, from, to))
+        return 0;
+    navit_save_remaining_stops(this_);
+    return 1;
+}
+
 void navit_remove_nth_waypoint(struct navit *this_, int n) {
     if (!this_->route)
         return;
@@ -2662,7 +2698,9 @@ void navit_set_center_cursor(struct navit *this_, int autozoom, int keep_orienta
 
 void navit_drag_map(struct navit *this_, struct point *origin, struct point *destination) {
     update_transformation(this_->trans, origin, destination);
+#ifndef HAVE_API_WIN32_CE
     graphics_draw_drag(this_->gra, NULL);
+#endif
     transform_copy(this_->trans, this_->trans_cursor);
     graphics_overlay_disable(this_->gra, 0);
     if (!this_->zoomed)
@@ -3560,9 +3598,15 @@ static void navit_vehicle_update_position(struct navit *this_, struct navit_vehi
         } else
             navit_vehicle_draw(this_, nv, pnt);
 
-        if (nv->follow_curr > 1)
+        if (nv->follow_curr > 1) {
             nv->follow_curr--;
-        else
+#ifdef HAVE_API_WIN32_CE
+            if (nv->follow_curr == 1) {
+                struct attr follow = {.type = attr_follow, .u.num = 1};
+                callback_list_call_attr_2(this_->attr_cbl, attr_follow, this_, &follow);
+            }
+#endif
+        } else
             nv->follow_curr = nv->follow;
     }
     callback_list_call_attr_2(this_->attr_cbl, attr_position_coord_geo, this_, nv->vehicle);

@@ -88,6 +88,7 @@ void navit_add_destination_description(struct navit *this_, struct pcoord *c, co
 int navit_get_destinations(struct navit *this_, struct pcoord *pc, int count);
 int navit_get_destination_count(struct navit *this_);
 char *navit_get_destination_description(struct navit *this_, int n);
+int navit_move_stop(struct navit *this_, int from, int to);
 void navit_remove_nth_waypoint(struct navit *this_, int n);
 void navit_remove_waypoint(struct navit *this_);
 char *navit_get_coord_description(struct navit *this_, struct pcoord *c);

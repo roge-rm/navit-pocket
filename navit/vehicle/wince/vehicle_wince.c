@@ -289,7 +289,8 @@ static void notify_reader_data(struct vehicle_priv *priv) {
 static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
     struct vehicle_priv *priv = lParam;
     char chunk_buffer[3 * 82];
-    DWORD bytes_read, last_poll = 0, resumed = 0;
+    DWORD bytes_read, last_poll = 0, wake_tick = 0;
+    int resumed = 0;
     size_t capacity = strlen(priv->source) + 1;
     wchar_t *source = g_new(wchar_t, capacity);
     if (mbstowcs(source, priv->source, capacity) == (size_t)-1) {
@@ -350,9 +351,10 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
         }
         if (priv->file_type == file_type_device) {
             DWORD now = receiver_seconds();
-            if (last_poll && now > last_poll && now - last_poll >= 10) {
+            if (last_poll && now && (now > last_poll ? now - last_poll : last_poll - now) >= 10) {
                 /* Keep a working port open, dropping pre-suspend fragments and measurements. */
-                resumed = now;
+                resumed = 1;
+                wake_tick = GetTickCount();
                 bytes_read = 0;
                 if (!PurgeComm(priv->m_hGPSDevice, PURGE_RXCLEAR)) {
                     /* Some serial drivers only implement reads. Stop at idle or after one second. */
@@ -374,9 +376,10 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
                     notify_reader_data(priv);
             } else if (bytes_read) {
                 resumed = 0;
-            } else if (resumed && now >= resumed && now - resumed >= 10 && priv->early) {
-                /* Retry a silent internal port once. Leave Bluetooth picker prompts to the user. */
+            } else if (resumed && priv->early && GetTickCount() - wake_tick >= 5000) {
+                /* Restart a silent early receiver once. Late ports may open a Bluetooth picker. */
                 release_device(priv);
+                start_gps_service();
             }
             last_poll = now;
         }
