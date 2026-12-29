@@ -256,7 +256,7 @@ foreach(XMLCFG_INSTALLED_PATH ${XMLCFG_INSTALLED_PATH_LIST})
 endforeach()
 
 get_directory_property(INCLUDE_DIRECTORIES INCLUDE_DIRECTORIES)
-WRITE_FILE("cmake_plugin_settings.txt"
+WRITE_FILE("${CMAKE_BINARY_DIR}/cmake_plugin_settings.txt"
 	"set(APPLE ${APPLE} CACHE BOOL init)\n"
 	"set(ANDROID ${ANDROID} CACHE BOOL init)\n"
 	"set(USE_PLUGINS ${USE_PLUGINS} CACHE BOOL init)\n"

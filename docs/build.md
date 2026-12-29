@@ -2,6 +2,10 @@
 
 [Back to the README](../README.md)
 
+Run the commands from the repository root. The handheld launchers, Map Builder and packaging scripts are in `pocket/`. The [Navit source tree](../upstream/README.md) in `upstream/` includes the engine changes for Navit Pocket.
+
+If your CMake build directory still points to the old source location, move it aside before configuring again.
+
 ## Java Map Builder
 
 Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`. Add a `tools` folder containing the native `maptool`, `mformat` and `mcopy` for your computer, with any libraries they need. Use the `.exe` tools on Windows. Keep `navit-update.exe` beside the extracted `navit` folder. The packaging script converts this folder to Map Builder’s runtime layout.
@@ -48,7 +52,7 @@ sh pocket/build_setup.sh build/navit-pocket-0.15.0-runtime.zip build/Navit-Pocke
 Install CMake, Ninja, a C compiler, pkg-config, GLib, zlib and protobuf-c development files, protoc-c, Python with Tk, and mtools. Build maptool and open Map Builder from the source directory.
 
 ```sh
-cmake -S . -B build/host -G Ninja -DSAMPLE_MAP=OFF \
+cmake -S upstream -B build/host -G Ninja -DSAMPLE_MAP=OFF \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 cmake --build build/host --target maptool -j4
 python3 pocket/map_builder.py --maptool build/host/navit/maptool/maptool

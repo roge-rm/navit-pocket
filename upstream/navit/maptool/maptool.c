@@ -960,7 +960,6 @@ int main(int argc, char **argv) {
 #ifndef HAVE_GLIB
     _g_slice_thread_init_nomessage();
 #endif
-    snprintf(coord_tmp_path, FILENAME_MAX, "%s/coords.tmp", tempfile_obtain_prefix());
     linguistics_init();
 
     memset(&p, 0, sizeof(p));
@@ -1026,6 +1025,7 @@ int main(int argc, char **argv) {
         return 0;
 #endif
     }
+    snprintf(coord_tmp_path, sizeof(coord_tmp_path), "%s/coords.tmp", tempfile_obtain_prefix());
     phase = 0;
 
     // input from an OSM file

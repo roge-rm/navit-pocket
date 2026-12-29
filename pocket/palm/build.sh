@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 src=$(cd "$(dirname "$0")" && pwd)
-navit=$src/../../navit
+navit=$src/../../upstream/navit
 sdk=${PALM_SDK:?Set PALM_SDK to the Palm OS 5 SDK}
 mkdir -p "$1"
 cd "$1"

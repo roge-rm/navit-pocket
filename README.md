@@ -90,7 +90,7 @@ The [build guide](docs/build.md) covers both handheld apps, the Windows Mobile i
 
 ## Licence and credits
 
-Navit Pocket is maintained by rm. See the [upstream Navit README](README.upstream.md), [COPYING](COPYING), [GPL-2](GPL-2) and [LGPL-2](LGPL-2).
+Navit Pocket is maintained by rm. See the [upstream Navit README](upstream/README.md), [COPYING](upstream/COPYING), [GPL-2](upstream/GPL-2) and [LGPL-2](upstream/LGPL-2).
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 

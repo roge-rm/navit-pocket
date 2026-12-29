@@ -44,12 +44,12 @@ jobs:
           $numbers = $version -split '[-.]', 4
           foreach ($i in 0..2) {
             $component = @('MAJOR', 'MINOR', 'PATCH')[$i]
-            if (!(Select-String -Path CMakeLists.txt -SimpleMatch ('set(NAVIT_VERSION_{0} "{1}")' -f $component, $numbers[$i]))) {
+            if (!(Select-String -Path upstream/CMakeLists.txt -SimpleMatch ('set(NAVIT_VERSION_{0} "{1}")' -f $component, $numbers[$i]))) {
               throw 'The requested runtime version does not match this checkout'
             }
           }
           $suffix = if ($numbers.Length -eq 4) { '-' + $numbers[3] } else { '' }
-          if (!(Select-String -Path CMakeLists.txt -SimpleMatch ('set(NAVIT_VERSION_PRERELEASE "{0}")' -f $suffix))) {
+          if (!(Select-String -Path upstream/CMakeLists.txt -SimpleMatch ('set(NAVIT_VERSION_PRERELEASE "{0}")' -f $suffix))) {
             throw 'The requested runtime prerelease does not match this checkout'
           }
           gh release download $env:RUNTIME_TAG --repo $env:GITHUB_REPOSITORY --pattern "$prefix-runtime.zip" --pattern SHA256SUMS --dir build/windows-download

@@ -6,7 +6,7 @@ import subprocess
 
 from PIL import Image
 
-root = Path(__file__).resolve().parents[2] / "navit/icons"
+root = Path(__file__).resolve().parents[2] / "upstream/navit/icons"
 tiles = ["search", "nearby", "bookmark", "formerdests", "satellite", "settings", "zoom_route", "main"]
 turns = ["straight", "left_2", "right_2", "turnaround_left"]
 with open("npUI03e8.bin", "wb") as out:

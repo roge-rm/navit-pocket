@@ -80,11 +80,17 @@ def package(maptool: Path, runtime: Path, output: Path, version: str) -> None:
 
         docs = prefix / "share" / "doc" / PACKAGE
         docs.mkdir(parents=True)
+        shutil.copyfile(ROOT / "README.md", docs / "README.md")
         (docs / "docs").mkdir()
-        for name in ("README.md", "README.upstream.md", "docs/navit-pocket-route.png",
-                     "COPYING", "GPL-2", "LGPL-2"):
-            shutil.copyfile(ROOT / name, docs / name)
-        shutil.copyfile(ROOT / "COPYRIGHT", docs / "copyright")
+        for name in ("build", "install", "maps", "navigation", "palm"):
+            shutil.copyfile(ROOT / f"docs/{name}.md", docs / f"docs/{name}.md")
+        for image in ("landscape", "menu", "nearby", "route", "palm-menu", "palm-nearby", "palm-turn"):
+            name = f"navit-pocket-{image}.png"
+            shutil.copyfile(ROOT / "docs" / name, docs / "docs" / name)
+        (docs / "upstream").mkdir()
+        for name in ("README.md", "COPYING", "GPL-2", "LGPL-2"):
+            shutil.copyfile(ROOT / "upstream" / name, docs / "upstream" / name)
+        shutil.copyfile(ROOT / "upstream/COPYRIGHT", docs / "copyright")
 
         launcher = prefix / "bin" / PACKAGE
         launcher.parent.mkdir()
@@ -103,7 +109,7 @@ def package(maptool: Path, runtime: Path, output: Path, version: str) -> None:
         )
         icons = prefix / "share" / "icons" / "hicolor" / "48x48" / "apps"
         icons.mkdir(parents=True)
-        icon = ROOT / "navit/gui/win32/resources/navit-pocket.ico"
+        icon = ROOT / "upstream/navit/gui/win32/resources/navit-pocket.ico"
         subprocess.run(["convert", f"{icon}[2]", str(icons / f"{PACKAGE}.png")], check=True)
 
         control = package_root / "DEBIAN"

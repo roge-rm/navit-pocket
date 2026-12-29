@@ -13,7 +13,7 @@ import layout
 import location
 import menu
 
-ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM = Path(__file__).resolve().parents[1] / "upstream"
 LAYOUTS = ("navit_layout_car.xml", "navit_layout_car_dark.xml")
 
 
@@ -110,8 +110,8 @@ def stage_runtime(build: Path, locales: Path, output: Path, *, port: int = 7,
         for name in ("navit.exe", "navit-sd.exe"):
             copy2(build / name, stage / name)
         for name in ("COPYING", "COPYRIGHT", "GPL-2", "LGPL-2"):
-            copy2(ROOT / name, stage / name)
-        copy2(ROOT / "navit/navit.dtd", stage / "navit.dtd")
+            copy2(UPSTREAM / name, stage / name)
+        copy2(UPSTREAM / "navit/navit.dtd", stage / "navit.dtd")
         (stage / "navit.xml").write_bytes(configure((binary / "navit.xml").read_bytes(), port, language))
         for name in LAYOUTS:
             for mode in ("Car", "Cycling", "Walking"):
@@ -130,7 +130,7 @@ def stage_runtime(build: Path, locales: Path, output: Path, *, port: int = 7,
                 target = stage / "locale" / locale / "LC_MESSAGES/navit.mo"
                 target.parent.mkdir(parents=True)
                 copy2(source, target)
-        copytree(ROOT / "navit/support/espeak/espeak-data", stage / "espeak-data")
+        copytree(UPSTREAM / "navit/support/espeak/espeak-data", stage / "espeak-data")
         if os.path.lexists(output):
             raise FileExistsError(f"Output already exists: {output}")
         stage.rename(output)

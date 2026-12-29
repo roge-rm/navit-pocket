@@ -19,7 +19,7 @@ bash pocket/builder_runtime.sh "$kit"
 test -d "$kit/tools"
 mkdir -p "$classes" "$kit/licenses"
 cp pocket/map-rules-car.txt "$kit/"
-cp COPYING COPYRIGHT GPL-2 LGPL-2 "$kit/licenses/"
+cp upstream/{COPYING,COPYRIGHT,GPL-2,LGPL-2} "$kit/licenses/"
 
 if [[ -n ${GITHUB_SHA:-} ]]; then
   source="https://github.com/roge-rm/navit-pocket/archive/$GITHUB_SHA.tar.gz"

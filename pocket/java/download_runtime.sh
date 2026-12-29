@@ -7,10 +7,10 @@ if [[ ! $tag =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[A-Za-z0-9.-]+)?$ ]]; then
   echo 'Enter a release tag such as v0.6.0' >&2
   exit 1
 fi
-grep -Fqx "set(NAVIT_VERSION_MAJOR \"${BASH_REMATCH[1]}\")" CMakeLists.txt
-grep -Fqx "set(NAVIT_VERSION_MINOR \"${BASH_REMATCH[2]}\")" CMakeLists.txt
-grep -Fqx "set(NAVIT_VERSION_PATCH \"${BASH_REMATCH[3]}\")" CMakeLists.txt
-grep -Fqx "set(NAVIT_VERSION_PRERELEASE \"${BASH_REMATCH[4]:-}\")" CMakeLists.txt
+grep -Fqx "set(NAVIT_VERSION_MAJOR \"${BASH_REMATCH[1]}\")" upstream/CMakeLists.txt
+grep -Fqx "set(NAVIT_VERSION_MINOR \"${BASH_REMATCH[2]}\")" upstream/CMakeLists.txt
+grep -Fqx "set(NAVIT_VERSION_PATCH \"${BASH_REMATCH[3]}\")" upstream/CMakeLists.txt
+grep -Fqx "set(NAVIT_VERSION_PRERELEASE \"${BASH_REMATCH[4]:-}\")" upstream/CMakeLists.txt
 version=${tag#v}
 archive="navit-pocket-$version-runtime.zip"
 mkdir -p "$(dirname "$output")"

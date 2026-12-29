@@ -4,7 +4,7 @@ set -euo pipefail
 kit=${1:?Choose the destination kit}
 build=${2:?Choose the native build folder}
 tools="$kit/tools"
-cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+cmake -S upstream -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DSAMPLE_MAP=OFF -DBUILD_MAPTOOL=ON \
   -DUSE_PLUGINS=OFF -Dgraphics/svg_debug=OFF -Dgraphics/win32=OFF \
   -Dgui/internal=OFF -Dosd/core=OFF -Dbinding/win32=OFF -Dspeech/cmdline=OFF \

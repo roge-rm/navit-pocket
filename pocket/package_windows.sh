@@ -7,7 +7,7 @@ bash pocket/stage_windows_tools.sh "$kit" build/windows-maptool
 mkdir -p "$kit/pocket"
 cp pocket/{build_map,install_export,map_builder,map_profiles,map_sources,map_update,sd_image}.py "$kit/pocket/"
 cp pocket/map-rules-car.txt "$kit/pocket/"
-cp {COPYING,COPYRIGHT,GPL-2,LGPL-2} "$kit/licenses/"
+cp upstream/{COPYING,COPYRIGHT,GPL-2,LGPL-2} "$kit/licenses/"
 cp pocket/start_map_builder.cmd "$kit/Start Map Builder.cmd"
 
 cat > "$kit/README.txt" <<'TEXT'
