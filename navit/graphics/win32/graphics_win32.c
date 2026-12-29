@@ -101,6 +101,18 @@ static HWND g_hwnd = NULL;
 
 #ifdef HAVE_API_WIN32_CE
 static int fullscr = 0;
+static int check_bt_tray;
+
+/* Widcomm can leave its tray window active after closing the serial picker. */
+static void restore_picker_focus(HWND hwnd) {
+    HWND active = GetForegroundWindow();
+    WCHAR name[32];
+    POINT centre = {GetSystemMetrics(SM_CXSCREEN) / 2, GetSystemMetrics(SM_CYSCREEN) / 2};
+    if (!active || !GetClassNameW(active, name, 32) || wcscmp(name, L"WCE_BTTRAY"))
+        return;
+    if (WindowFromPoint(centre) == hwnd)
+        SetForegroundWindow(hwnd);
+}
 #endif
 
 #ifndef GET_WHEEL_DELTA_WPARAM
@@ -545,6 +557,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 #endif
             EndPaint(hwnd, &ps);
 #ifdef HAVE_API_WIN32_CE
+            if (check_bt_tray && fullscr)
+                restore_picker_focus(hwnd);
             if (gra_priv->mode == draw_mode_end)
                 wince_first_frame();
 #endif
@@ -586,6 +600,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
         break;
 #ifdef HAVE_API_WIN32_CE
     case WM_SETFOCUS:
+        check_bt_tray = 0;
         /* Refresh the map or GPS status when the system picker gives focus back. */
         InvalidateRect(hwnd, NULL, FALSE);
         if (fullscr) {
@@ -595,6 +610,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
         }
         break;
     case WM_KILLFOCUS:
+        check_bt_tray = fullscr;
         if (fullscr != 1) {
             HWND hwndSip = FindWindow(L"MS_SIPBUTTON", NULL);
             // active the SIP button
