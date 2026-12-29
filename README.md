@@ -84,16 +84,16 @@ Windows Mobile also has spoken directions, [GPX recording and playback](docs/nav
 |:---:|:---:|:---:|
 | <img src="docs/navit-pocket-menu.png" alt="Windows Mobile main menu with map, travel, compass and quit shortcuts" width="160"> | <img src="docs/navit-pocket-nearby.png" alt="Nearby places with search and category buttons" width="160"> | <img src="docs/navit-pocket-route.png" alt="Night route with the next turn, remaining distance and arrival time" width="160"> |
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
-
-For help or to report a problem, join [my Discord](https://discord.gg/9Wun47jGC6) and post in **#navit-pocket**.
-
 ## Build from source
 
 The [build guide](docs/build.md) covers both handheld apps, the Windows Mobile installer and the Java and Python map builders.
 
 ## Licence and credits
 
-Navit Pocket is maintained by Dan. See the [upstream Navit README](README.upstream.md), [COPYING](COPYING), [GPL-2](GPL-2) and [LGPL-2](LGPL-2).
+Navit Pocket is maintained by rm. See the [upstream Navit README](README.upstream.md), [COPYING](COPYING), [GPL-2](GPL-2) and [LGPL-2](LGPL-2).
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+For help or to report a problem, join [my Discord](https://discord.gg/9Wun47jGC6) and post in **#navit-pocket**.
 
 Maps made from Geofabrik extracts use OpenStreetMap data under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The map manifest records the source snapshot and conversion settings.
