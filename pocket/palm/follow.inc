@@ -22,6 +22,7 @@ static void trackRoute(App *a) {
     Request *r=a->view;
     if (!a->pathCount) { a->guidanceOn=false; return; }
     r->op=GUIDE;
+    r->weights=(UInt32)(a->path+4096);
     r->path=(UInt32)a->path;
     r->pathCount=a->pathCount;
     r->legLimit=a->legEnd[a->nextStop];
@@ -30,6 +31,8 @@ static void trackRoute(App *a) {
     if (PceNativeCall(a->fn,r)) { a->guidanceOn=false; return; }
     a->progress=r->progress;
     a->cue=r->instruction;
+    a->remaining=r->remaining;
+    a->travelCost=r->travelCost;
     a->ahead=r->ahead;
     if (a->cue==atEnd && a->nextStop<a->count-1) {
         a->progress=a->legEnd[a->nextStop++];
@@ -60,24 +63,27 @@ static void drawGPS(App *a) {
         return;
     }
     if (!a->guidanceOn || !a->pathCount || a->file || a->error) return;
-    s=a->cue==turnLeft ? LANG("Left","Gauche") :
-      a->cue==turnRight ? LANG("Right","Droite") :
+    s=a->cue==turnLeft ? LANG("Turn left","Tournez \340 gauche") :
+      a->cue==turnRight ? LANG("Turn right","Tournez \340 droite") :
       a->cue==turnBack ? LANG("U-turn","Demi-tour") :
       a->cue==offRoute ? LANG("Off route","Hors trajet") :
       a->cue==atEnd ? (a->gap>=30 ? LANG("End of route","Fin du trajet") : LANG("Arrived","Arriv\351e")) :
       LANG("Continue","Continuer");
-    fill(0,0,a->w,BAR,NAVY);
-    if (a->cue<=turnBack) {
-        drawIcon(a,8+a->cue,11,11,false);
-        if (a->ahead) {
-            RGBColorType mint={0,140,235,217},old;
-            StrPrintF(line,"%ld m",a->ahead);
-            WinSetTextColorRGB(&mint,&old);
-            FntSetFont(largeBoldFont);
-            fitted(BAR,11,62,line);
-            FntSetFont(boldFont);
-            WinSetTextColorRGB(&old,NULL);
-            fitted(BAR+62,11,a->w-BAR-62,s);
-        } else fitted(BAR,11,a->w-BAR,s);
-    } else fitted(0,11,a->w,s);
+    if (a->cue<=turnBack && a->ahead) {
+        RGBColorType mint={0,136,235,222},old;
+        fill(0,0,a->w,30,NAVY);
+        drawIcon(a,8+a->cue,14,15,false);
+        distanceText(a,line,a->ahead);
+        WinSetTextColorRGB(&mint,&old);
+        FntSetFont(largeBoldFont);
+        WinPaintChars(line,StrLen(line),29,1);
+        WinSetTextColorRGB(&old,NULL);
+        FntSetFont(stdFont);
+        WinPaintChars(s,StrLen(s),29,17);
+        FntSetFont(boldFont);
+    } else {
+        fill(0,0,a->w,BAR,NAVY);
+        if (a->cue<=turnBack) drawIcon(a,8+a->cue,11,11,false);
+        fitted(a->cue<=turnBack ? BAR : 0,11,a->w-(a->cue<=turnBack ? BAR : 0),s);
+    }
 }

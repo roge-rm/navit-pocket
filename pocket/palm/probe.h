@@ -42,19 +42,30 @@ typedef struct {
     long x, y, originX, originY;
     unsigned long op, input, tile, arena, pixels, packed, size, crc, method;
     unsigned long count, lines, begin, end, cache[CACHE_BLOCKS], refs[MAX_TILES];
-    unsigned long turns;
+    unsigned long turns, areas, areaUsed;
     unsigned long places[PLACE_BLOCKS], placeCount, work[WORK_BLOCKS];
-    unsigned long path, pathCount, gap, distance, mode, pointCount;
+    unsigned long path, pathCount, gap, distance, mode, pointCount, weights, remaining, travelCost;
     Point points[8], fix;
     unsigned long legEnd[8], legLimit, progress, instruction, ahead;
     unsigned long nearby, resultCount, results[RESULTS], metres[RESULTS];
     char query[32];
-    unsigned short placeHash[8192];
+    /* Once decoding finishes, the renderer can reuse the name index. */
+    union {
+        unsigned short placeHash[8192];
+        struct {
+            unsigned short rows[5120];
+            struct RoadBox { short left, top, right, bottom, layers, pad; } boxes[512];
+        } draw;
+    } scratch;
+    unsigned long indexed, night;
     /* Native-only fields, valid during one ARM call. */
     void *emulator;
     unsigned long (*allocate)(void *, unsigned long, void *, unsigned long);
     unsigned long exhausted;
 } Request;
+
+/* Both compilers must agree on the offsets after the scratch buffer. */
+typedef char ScratchFits[(sizeof(((Request *)0)->scratch)==16384) ? 1 : -1];
 
 #ifndef PALM_ARM
 /* Longer trips need the same detour space regardless of where the map was panned. */

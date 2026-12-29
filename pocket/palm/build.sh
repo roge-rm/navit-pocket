@@ -14,7 +14,15 @@ python3 "$src/relocs.py"
 flags=()
 if [[ ${PALM_BENCH:-0} == 1 ]]; then flags+=(-DPALM_BENCH); fi
 while read -r dir; do flags+=("-I$dir"); done < <(find "$sdk/include" -type d)
+# Keep the latitude table out of the 32 KiB launcher code resource.
+python3 - <<'TABLE'
+import math, struct
+with open("npYt03e8.bin", "wb") as out:
+    for i in range(343):
+        y = 6371000 * math.asinh(math.tan(math.radians(i / 4)))
+        out.write(struct.pack(">i", round(y)))
+TABLE
 python3 "$src/art.py"
 pilrc -q launcher.rcp
 m68k-palmos-gcc -Os -Wall -Wno-unknown-pragmas "${flags[@]}" -L"$sdk/lib/m68k-palmos-coff" "$src/main.c" -o launcher
-build-prc Navit.prc "Navit Pocket" rmrf launcher armc03e8.bin npRL03e8.bin npUI03e8.bin tAIB03e8.bin tAIB03e9.bin tver0001.bin tAIN03e8.bin
+build-prc Navit.prc "Navit Pocket" rmrf launcher armc03e8.bin npRL03e8.bin npUI03e8.bin npYt03e8.bin tAIB03e8.bin tAIB03e9.bin tver0001.bin tAIN03e8.bin

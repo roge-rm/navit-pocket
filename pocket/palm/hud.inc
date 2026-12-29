@@ -21,17 +21,38 @@ static void tripBar(App *a, Coord top) {
     drawIcon(a,7,a->w-12,top+11,a->pressed==menu);
     fill(BAR,top,w,BAR,NAVY);
     if (a->connected && g->valid) {
+        Boolean route=a->guidanceOn && a->pathCount;
+        Boolean arrival=route && !a->mode;
+        Boolean speed=a->mode==1;
         FontID prior=FntSetFont(stdFont);
-        RGBColorType mint={0,188,227,229},old;
+        RGBColorType mint={0,157,211,216},old;
         WinSetTextColorRGB(&mint,&old);
-        fitted(BAR,top+5,w/2,LANG("Speed","Vitesse"));
-        fitted(a->w/2,top+5,w/2,LANG("Course","Cap"));
+        fitted(BAR,top+5,w/2,route ? LANG("Remaining","Restant") : LANG("Speed","Vitesse"));
+        fitted(a->w/2,top+5,w/2,arrival ? LANG("Arrival","Arriv\351e") :
+               route && speed ? LANG("Speed","Vitesse") : LANG("Course","Cap"));
         WinSetTextColorRGB(&old,NULL);
         FntSetFont(prior);
-        StrPrintF(buf,"%d km/h",g->speed);
-        fitted(BAR,top+16,w/2,g->speed==65535 ? "--" : buf);
-        StrPrintF(buf,"%d\260",g->course);
-        fitted(a->w/2,top+16,w/2,g->course==65535 ? "--" : buf);
+        if (route) {
+            if (a->cue==offRoute) StrCopy(buf,"--");
+            else distanceText(a,buf,a->remaining);
+        } else if (g->speed==65535) StrCopy(buf,"--");
+        else StrPrintF(buf,"%d km/h",g->speed);
+        fitted(BAR,top+16,w/2,buf);
+        if (arrival) {
+            if (a->cue==offRoute) StrCopy(buf,"--");
+            else {
+                DateTimeType eta;
+                /* A car weight of 600/speed gives 10,000 weighted metres per minute. */
+                UInt32 seconds=(a->travelCost/1000)*6+(a->travelCost%1000)*6/1000;
+                TimSecondsToDateTime(TimGetSeconds()+seconds,&eta);
+                StrPrintF(buf,"%02d:%02d",eta.hour,eta.minute);
+            }
+        } else if (route && speed) {
+            if (g->speed==65535) StrCopy(buf,"--");
+            else StrPrintF(buf,"%d km/h",g->speed);
+        } else if (g->course==65535) StrCopy(buf,"--");
+        else StrPrintF(buf,"%d\260",g->course);
+        fitted(a->w/2,top+16,w/2,buf);
     } else fitted(BAR,top+11,w,a->connected || a->linkError ? "GPS" : modeName(a));
 }
 

@@ -407,7 +407,8 @@ static Word route(Request *r) {
     Snap stops[8];
     Point *path = (Point *)swap(r->path);
     unsigned count = swap(r->pointCount), i, used = 1;
-    Word metres = 0, fraction = 512;
+    unsigned char *weights = (unsigned char *)swap(r->weights);
+    Word metres = 0, fraction = 512, travelCost = 0;
     int err;
     r->pathCount = r->distance = 0;
     g.turns = (Turns *)swap(r->turns);
@@ -440,8 +441,17 @@ static Word route(Request *r) {
             if (used == 4096) return 32;
             path[used].x = swap(swap(r->originX)+p->x);
             path[used].y = swap(swap(r->originY)-p->y);
+            if (weights) {
+                /* Recover the road weight from the winning edge without ARM division. */
+                Junction *prev = junction(&g,p->previous);
+                unsigned length = lengthOf(p,prev), weight = 0, bit;
+                for (bit=32; bit; bit>>=1)
+                    if (length*(weight+bit)<=p->cost-prev->cost) weight+=bit;
+                weights[used] = weight;
+                fraction += length*groundScale(swap(r->originY)-p->y);
+                travelCost += (fraction>>10)*weight;
+            } else fraction += lengthOf(p,junction(&g,p->previous))*groundScale(swap(r->originY)-p->y);
             used++;
-            fraction += lengthOf(p,junction(&g,p->previous))*groundScale(swap(r->originY)-p->y);
             metres += fraction>>10;
             fraction &= 1023;
             id = p->previous;
@@ -449,6 +459,11 @@ static Word route(Request *r) {
         r->legEnd[i] = swap(used-1);
         for (k=0; k<(used-first)/2; k++) {
             Point tmp = path[first+k];
+            if (weights) {
+                unsigned char w = weights[first+k];
+                weights[first+k] = weights[used-1-k];
+                weights[used-1-k] = w;
+            }
             path[first+k] = path[used-1-k];
             path[used-1-k] = tmp;
         }
@@ -466,5 +481,6 @@ static Word route(Request *r) {
     }
     r->pathCount = swap(used);
     r->distance = swap(metres);
+    r->travelCost = swap(travelCost);
     return 0;
 }

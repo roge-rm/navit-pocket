@@ -62,9 +62,9 @@ Drag the map to look around. Dragging or tapping the right edge shows **+** and 
 | On the map | Palm OS | Windows Mobile |
 |---|---|---|
 | Add a stop or clear the route | [Bottom left](docs/palm.md#try-a-route) | [Bottom left](docs/navigation.md#plan-a-trip) |
-| Change travel mode | **Route** → current mode | **Menu** → signpost |
+| Change travel mode | **Menu** → signpost | **Menu** → signpost |
 | Check reception | **Menu** → [**GPS**](docs/palm.md#bluetooth-gps) | **Menu** → [**GPS**](docs/navigation.md#set-up-gps) |
-| Quit | **Menu** → **Quit** | **Menu** → power symbol |
+| Quit | **Menu** → power symbol | **Menu** → power symbol |
 
 Tap the three lines at the bottom right for **Menu**. On Windows Mobile you can also [remove a point](docs/navigation.md#use-the-map) or [repeat a search](docs/navigation.md#find-a-place).
 
@@ -76,13 +76,13 @@ Windows Mobile also has spoken directions, [GPX recording and playback](docs/nav
 
 | Main menu | Nearby | Turn guidance |
 |:---:|:---:|:---:|
-| <img src="docs/navit-pocket-palm-menu.png" alt="Palm main menu with Search, Nearby, Favourites, History, GPS and Settings" width="160"> | <img src="docs/navit-pocket-palm-nearby.png" alt="Places near Calgary Airport with distances in metres" width="160"> | <img src="docs/navit-pocket-palm-turn.png" alt="Right turn in 300 metres with speed and course" width="160"> |
+| <img src="docs/navit-pocket-palm-menu.png" alt="Palm main menu with Search, Nearby, Favourites, History, GPS and Settings" width="160"> | <img src="docs/navit-pocket-palm-nearby.png" alt="Places near Calgary Airport with distances in metres" width="160"> | <img src="docs/navit-pocket-palm-turn.png" alt="Right turn in 300 metres with 5.1 km remaining and estimated arrival time" width="160"> |
 
 ### Windows Mobile 5
 
 | Main menu | Nearby | Turn guidance |
 |:---:|:---:|:---:|
-| <img src="docs/navit-pocket-menu.png" alt="Windows Mobile main menu with map, travel, compass and quit shortcuts" width="160"> | <img src="docs/navit-pocket-nearby.png" alt="Nearby places with search and category buttons" width="160"> | <img src="docs/navit-pocket-route.png" alt="Night route with the next turn, remaining distance and arrival time" width="160"> |
+| <img src="docs/navit-pocket-menu.png" alt="Windows Mobile main menu with map, travel, compass and quit shortcuts" width="160"> | <img src="docs/navit-pocket-nearby.png" alt="Nearby places with search and category buttons" width="160"> | <img src="docs/navit-pocket-route.png" alt="Day route with the next turn, remaining distance and arrival time" width="160"> |
 
 ## Build from source
 

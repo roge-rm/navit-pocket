@@ -605,8 +605,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
         InvalidateRect(hwnd, NULL, FALSE);
         if (fullscr) {
             HWND hwndSip = FindWindow(L"MS_SIPBUTTON", NULL);
-            // deactivate the SIP button
-            ShowWindow(hwndSip, SW_HIDE);
+            /* A picker can leave the keyboard open when we hide its toggle. */
+            if (gra_priv && gra_priv->hCoreDll && GetForegroundWindow() == hwnd) {
+                BOOL (WINAPI *show_input)(DWORD) =
+                    (BOOL (WINAPI *)(DWORD))GetProcAddress(gra_priv->hCoreDll, L"SipShowIM");
+                if (show_input)
+                    show_input(0); /* SIPF_OFF */
+            }
+            if (hwndSip)
+                ShowWindow(hwndSip, SW_HIDE);
         }
         break;
     case WM_KILLFOCUS:

@@ -8,8 +8,6 @@
 
 Drag the map with the stylus to look around. Dragging or tapping the right edge shows **+** and **−** for four seconds. The first tap on the edge only shows the buttons. Use the up and down keys to zoom at any time on the map. To keep the buttons on screen, choose **Menu** → **Settings** → **Zoom buttons** → **Always show**.
 
-On Pocket PC 2003, the keyboard button can cover the menu after Bluetooth pairing. Tap a place on the map, then tap the house at the top of **Map Point** to open the main menu.
-
 Tap **Follow GPS** to recentre. If the receiver has no fix, Navit follows the next position it gets.
 
 | Control | What it does |

@@ -55,8 +55,8 @@ static void addPlace(Request *r, PlaceState *p, Word kind, const char *name) {
     if (!*name || (swap(r->task) == SEARCH_AREA && matchName(name,r->query) == 3)) return;
     for (i=0; name[i]; i++) hash = hash*33 + (unsigned char)name[i];
     hash &= 8191;
-    while (r->placeHash[hash]) {
-        out = placeAt(r,r->placeHash[hash]-1);
+    while (r->scratch.placeHash[hash]) {
+        out = placeAt(r,r->scratch.placeHash[hash]-1);
         if (out->kind == kind && samePlace(name,out->name)) {
             long x = swap(out->x), y = swap(out->y);
             /* Keep separate branches of a business. Use the nearest vertex for named streets. */
@@ -80,7 +80,7 @@ static void addPlace(Request *r, PlaceState *p, Word kind, const char *name) {
     out->kind = kind;
     for (i=0; i<54 && name[i]; i++) out->name[i] = name[i];
     out->name[i] = 0;
-    r->placeHash[hash] = count+1;
+    r->scratch.placeHash[hash] = count+1;
     r->placeCount = swap(count+1);
 }
 

@@ -23,13 +23,17 @@ To update, quit Navit and replace just `Navit.prc`. Favourites, history and sett
 
 Drag to pan or tap the right edge to show the zoom buttons. Tap **+** or **−** to zoom or use the up and down keys. The buttons hide after four seconds. Tap **Zoom** under **Menu** → **Settings** to keep them on screen.
 
-The bottom bar opens **Route** on the left and **Menu** on the right. Tap the centre to change travel mode or check a connected receiver. **Menu** → **Settings** lets you change language, rotate the screen, show the keyboard or return to the starting view. Display options depend on the Palm OS input area API.
+The top row of **Menu** opens the map, travel modes and route, then has the power button to quit.
+
+The bottom bar opens **Route** on the left and **Menu** on the right. Tap the centre to change travel mode or check a connected receiver. **Menu** → **Settings** lets you change language, rotate the screen, show the keyboard or return to the starting view. Tap **Night map** for darker colours or **Day map** to switch back. Navit remembers the setting. Rotation and the on-screen keyboard depend on the handheld.
 
 ## Bluetooth GPS
 
 1. Open **Menu** → **GPS** → **Connect**. Choose a Bluetooth serial receiver that sends NMEA. In Frond choose **Frond GPS**, enter 1234 and add it to the trusted devices.
 2. Tap **Follow GPS**. Pick a destination and tap **Go here**, or follow an existing route. Drag the map to look around and tap **Follow GPS** again to return.
 3. After sleep, reconnect to the trusted receiver and tap **Follow GPS**. To stop using the receiver, tap **Disconnect**.
+
+During guidance the bottom bar shows the distance left, including later stops. Driving shows the estimated arrival time on the handheld clock, based on road type. Cycling shows speed and walking shows course.
 
 The GPS screen shows speed, course and satellites used when available. The map holds the last position in grey when the receiver loses its fix or goes quiet for four seconds. Turn prompts come from the shape of the route, so bends can produce prompts too.
 

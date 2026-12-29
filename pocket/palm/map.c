@@ -66,7 +66,8 @@ static int segment(Request *r, Line *out, int x, int y, int u, int v, Word type)
     } else {
         if (x < cx-32767 || x > cx+32767 || u < cx-32767 || u > cx+32767 ||
             y < cy-32767 || y > cy+32767 || v < cy-32767 || v > cy+32767) return 0;
-        out->colour = layer == 3 ? 0xe4c4 : layer == 2 ? 0x52ab : layer == 1 ? 0x7c30 : 0x9d34;
+        out->colour = layer == 3 ? (carCost(type)<=10 ? 0xf4c5 : 0xfe0b) :
+                      layer == 2 ? 0x52ab : layer == 1 ? 0x8493 : 0xa556;
     }
     out->x = x-cx;
     out->y = cy-y;
@@ -86,6 +87,11 @@ static int reserveBytes(Request *r, Word *slot, Word size) {
     Word bytes = swap(size);
     if (!*slot && r->allocate)
         *slot = swap(r->allocate(r->emulator,0x013,&bytes,0x10000004UL));
+    /* Keep roads and places available if the heap runs short during decoding. */
+    if (!*slot && size==BLOCK && r->areas && swap(r->op)==DECODE) {
+        *slot=r->areas;
+        r->areas=r->areaUsed=0;
+    }
     if (!*slot) r->exhausted = 1;
     return *slot != 0;
 }
@@ -101,10 +107,18 @@ static int reserveBlock(Request *r, Word *slot) {
 #include "access.inc"
 #include "find.inc"
 
+typedef struct {
+    Pixel *bits;
+    int width, height, dx, dy, shift;
+} View;
+
+#include "areas.inc"
+
 /* Each tile keeps its inflate window and partial record across VFS reads. */
 typedef struct {
     z_stream z;
     PlaceState place;
+    AreaState area;
     Word first;
     int turn[8];
     Word allocated, checksum, bytes, partial, shift;
@@ -212,6 +226,8 @@ static int consume(Request *r, Stream *s, Byte *buf, Word size) {
             }
         }
         placeWord(r,&s->place,s->pos,s->len,s->type,s->coords,w);
+        if (r->areas && s->type>=type_area && (s->pos==2 || (s->pos>2 && s->area.kind)))
+            areaWord(r,&s->area,&s->place,s->pos,s->len,s->type,s->coords,w);
         if (r->exhausted) return 1;
         if (++s->pos == s->len) {
             if (used > s->first) {
@@ -265,31 +281,40 @@ static int decode(Request *r) {
     return 0;
 }
 
-typedef struct {
-    Pixel *bits;
-    int width, height, dx, dy, shift;
-} View;
-
-static void draw(View *view, Line *l) {
+static void draw(View *view, Line *l, int radius, Pixel ink) {
     int x = ((l->x+view->dx) >> view->shift) + view->width/2;
     int y = ((l->y+view->dy) >> view->shift) + view->height/2;
     int u = ((l->u+view->dx) >> view->shift) + view->width/2;
     int v = ((l->v+view->dy) >> view->shift) + view->height/2;
     int sx = x < u ? 1 : -1, sy = y < v ? 1 : -1;
     int dx = (u-x)*sx, dy = (y-v)*sy, e = dx+dy;
-    int radius = (l->layer & 3) >= 2;
-    Pixel colour = l->colour << 8 | l->colour >> 8;
-    if ((x < -1 && u < -1) || (x > view->width && u > view->width) ||
-        (y < -1 && v < -1) || (y > view->height && v > view->height)) return;
+    Pixel colour = ink << 8 | ink >> 8;
+    if ((x < -radius && u < -radius) || (x > view->width+radius && u > view->width+radius) ||
+        (y < -radius && v < -radius) || (y > view->height+radius && v > view->height+radius)) return;
+    /* Only paint the leading edges of overlapping strokes. */
+    int lastX=x, lastY=y;
     for (;;) {
         int i, j, twice = 2*e;
         if (!radius) {
             if ((unsigned)x < view->width && (unsigned)y < view->height)
                 view->bits[y*view->width+x] = colour;
-        } else for (j=y-radius; j<=y+radius; j++)
-            for (i=x-radius; i<=x+radius; i++)
-                if ((unsigned)i < view->width && (unsigned)j < view->height)
-                    view->bits[j*view->width+i] = colour;
+        } else {
+            if (x!=lastX) {
+                i=x+sx*radius;
+                if ((unsigned)i<view->width)
+                    for (j=y-radius;j<=y+radius;j++)
+                        if ((unsigned)j<view->height) view->bits[j*view->width+i]=colour;
+            }
+            if (y!=lastY || x==lastX) {
+                int start=y!=lastY ? y+sy*radius : y-radius;
+                int end=y!=lastY ? start : y+radius;
+                for (j=start;j<=end;j++)
+                    if ((unsigned)j<view->height)
+                        for (i=x-radius;i<=x+radius;i++)
+                            if ((unsigned)i<view->width) view->bits[j*view->width+i]=colour;
+            }
+            lastX=x; lastY=y;
+        }
         if (x == u && y == v) break;
         if (twice >= dy) { e += dy; x += sx; }
         if (twice <= dx) { e += dx; y += sy; }
@@ -312,7 +337,8 @@ Word entry(void *emulator, Request *r, void *callback) {
     view.dx = swap(r->originX)-swap(r->x);
     view.dy = swap(r->y)-swap(r->originY);
     view.shift = swap(r->shift);
-    for (i=0; i<view.width*view.height; i++) view.bits[i] = 0xbdf7;
+    for (i=0; i<view.width*view.height; i++) view.bits[i] = r->night ? 0x4719 : 0xbdf7;
+    if (r->areas && r->areaUsed) drawAreas(r,&view);
     if (r->regional) {
         /* Downshift only for display. Keep full coordinates in the graph. */
         View wide = view;
@@ -331,23 +357,61 @@ Word entry(void *emulator, Request *r, void *callback) {
                 u < -32767 || u > 32767 || v < -32767 || v > 32767) continue;
             line.x = x; line.y = y; line.u = u; line.v = v;
             line.layer = 1;
-            line.colour = (road.layer & 3) == 3 ? 0xe4c4 : 0x9d34;
-            draw(&wide,&line);
+            line.colour = (road.layer & 3) == 3 ? (r->night ? 0xf509 : 0xe4c4) :
+                          (r->night ? 0x7492 : 0x9d34);
+            draw(&wide,&line,0,line.colour);
         }
     } else {
-        for (layer=0; layer<4; layer++)
-            for (i=0; i<n; i+=LINES_PER_BLOCK) {
-                Line *line = lineAt(r,i);
-                Word j, end = n-i < LINES_PER_BLOCK ? n-i : LINES_PER_BLOCK;
-                for (j=0; j<end; j++,line++)
-                    if ((line->layer & 3) == layer) draw(&view,line);
+        int left=-view.dx-((view.width/2+4)<<view.shift);
+        int right=-view.dx+((view.width/2+4)<<view.shift);
+        int top=-view.dy-((view.height/2+4)<<view.shift);
+        int bottom=-view.dy+((view.height/2+4)<<view.shift);
+        struct RoadBox *boxes=r->scratch.draw.boxes;
+        /* Groups of 128 consecutive segments stay within one line block. */
+        if (!r->indexed) {
+            for (i=0;i<n;i+=128) {
+                struct RoadBox *box=boxes+(i>>7);
+                Line *l=lineAt(r,i);
+                Word j;
+                box->left=box->top=32767;
+                box->right=box->bottom=-32767;
+                box->layers=0;
+                for (j=i;j<n && j<i+128;j++,l++) {
+                    if (l->x<box->left) box->left=l->x;
+                    if (l->u<box->left) box->left=l->u;
+                    if (l->y<box->top) box->top=l->y;
+                    if (l->v<box->top) box->top=l->v;
+                    if (l->x>box->right) box->right=l->x;
+                    if (l->u>box->right) box->right=l->u;
+                    if (l->y>box->bottom) box->bottom=l->y;
+                    if (l->v>box->bottom) box->bottom=l->v;
+                    box->layers|=1<<(l->layer&3);
+                }
             }
+            r->indexed=1;
+        }
+        for (layer=0;layer<5;layer++) {
+            static const Pixel dark[]={0x3a29,0x532e,0x84d4,0x3925,0xf529};
+            int kind=layer==4 ? 3 : layer;
+            int radius=layer==2 || (layer==1 && view.shift<=2);
+            if (layer>=3) radius=(layer==3 ? 2 : 1)+(view.shift<=3);
+            for (i=0;i<n;i+=128) {
+                struct RoadBox *box=boxes+(i>>7);
+                Line *line;
+                Word j;
+                if (!(box->layers & (1<<kind)) || box->right<left || box->left>right ||
+                    box->bottom<top || box->top>bottom) continue;
+                line=lineAt(r,i);
+                for (j=i;j<n && j<i+128;j++,line++)
+                    if ((line->layer&3)==kind) draw(&view,line,radius,r->night ? dark[layer] : layer==3 ? 0xa426 : line->colour);
+            }
+        }
     }
     if (r->pathCount) {
         Point *path = (Point *)swap(r->path);
         Line leg;
-        leg.colour = 0x097e;
-        leg.layer = 3;
+        leg.colour = r->night ? 0x2e9f : 0x0b1b;
+
         view.shift = 0;
         for (i=1; i<swap(r->pathCount); i++) {
             int x = swap(path[i-1].x)-swap(r->x), y = swap(r->y)-swap(path[i-1].y);
@@ -358,7 +422,7 @@ Word entry(void *emulator, Request *r, void *callback) {
                 u < -32767 || u > 32767 || v < -32767 || v > 32767) continue;
             leg.x = x; leg.y = y; leg.u = u; leg.v = v;
             view.dx = view.dy = 0;
-            draw(&view,&leg);
+            draw(&view,&leg,2,leg.colour);
         }
     }
     return 0;

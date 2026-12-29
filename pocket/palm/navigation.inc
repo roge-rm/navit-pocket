@@ -148,12 +148,19 @@ static Coord listBottom(App *a) {
     return a->h-BAR-(a->opened == maps ? 40 : 0);
 }
 
-static UInt16 pageSize(App *a) {
-    return (listBottom(a)-BAR)/21;
+static void distanceText(App *a, Char *buf, UInt32 metres) {
+    if (metres<1000) StrPrintF(buf,"%ld m",metres);
+    else if (metres>=9950) StrPrintF(buf,"%ld km",(metres+500)/1000);
+    else StrPrintF(buf,LANG("%ld.%ld km","%ld,%ld km"),(metres+50)/1000,(metres+50)/100%10);
 }
 
-static void reading(Coord top, Coord w, Coord h, const Char *label, const Char *value, Boolean pressed) {
+static UInt16 pageSize(App *a) {
+    return (listBottom(a)-BAR)/(a->opened==nearby ? 32 : 21);
+}
+
+static void reading(App *a, Coord top, Coord w, Coord h, const Char *label, const Char *value, Boolean pressed) {
     RGBColorType mint={0,169,230,222},old;
+    Coord left=a->opened==nearby ? 20 : 6;
     Coord end=w-6-FntCharsWidth(value,StrLen(value));
     UInt16 n=StrLen(label);
     fill(0,top,w,h-1,pressed ? 0x146c80UL : NAVY);
@@ -161,9 +168,11 @@ static void reading(Coord top, Coord w, Coord h, const Char *label, const Char *
     WinPaintChars(value,StrLen(value),end,top+(h-FntLineHeight())/2);
     WinSetTextColorRGB(&old,NULL);
     FntSetFont(stdFont);
-    while (n && FntCharsWidth(label,n)>end-12) n--;
-    WinPaintChars(label,n,6,top+(h-FntLineHeight())/2);
-    if (label[n]) WinPaintChars("...",3,end-6,top+(h-FntLineHeight())/2);
+    if (a->opened==nearby) drawIcon(a,16,10,top+h/2,pressed);
+    if (FntCharsWidth(label,n)>end-left-4)
+        while (n && FntCharsWidth(label,n)>end-left-4-FntCharsWidth("...",3)) n--;
+    WinPaintChars(label,n,left,top+(h-FntLineHeight())/2);
+    if (label[n]) WinPaintChars("...",3,left+FntCharsWidth(label,n),top+(h-FntLineHeight())/2);
     FntSetFont(boldFont);
 }
 
@@ -182,7 +191,7 @@ static void gpsRows(App *a,Panel *p) {
             const Char *value=i==0 ? "Bluetooth" : i==1 ? gpsStatus(a) :
                 !g->valid ? "--" : i==2 ? (g->sats ? sats : "--") :
                 i==3 ? (g->speed!=65535 ? speed : "--") : (g->course!=65535 ? course : "--");
-            reading(BAR+i*height/5,a->w,(i+1)*height/5-i*height/5,label,value,false);
+            reading(a,BAR+i*height/5,a->w,(i+1)*height/5-i*height/5,label,value,false);
         }
     }
     cell(a,p,gpsLink,NULL,0,a->h-BAR,a->connected ? a->w/2 : a->w,BAR);
@@ -207,8 +216,8 @@ static void listPanel(App *a, Panel *p) {
             StrPrintF(label,"%d. %s",index+1,place->name);
         else if (a->opened == nearby) {
             Coord end=BAR+(bottom-BAR)*(i+1)/page;
-            StrPrintF(label,"%ld m",a->view->metres[index]);
-            if (p->draw) reading(top,a->w,end-top,place->name,label,a->pressed==rowBase+index);
+            distanceText(a,label,a->view->metres[index]);
+            if (p->draw) reading(a,top,a->w,end-top,place->name,label,a->pressed==rowBase+index);
             if (p->y>=top && p->y<end) p->hit=rowBase+index;
             continue;
         } else StrCopy(label,place->name);
@@ -222,9 +231,16 @@ static void listPanel(App *a, Panel *p) {
         FntSetFont(boldFont);
     }
     bottom = a->h-BAR;
+    if (a->opened == nearby) {
+        Coord left=a->offsetRow ? a->w/4 : 0;
+        Coord right=a->offsetRow+page<n ? 3*a->w/4 : a->w;
+        if (left) cell(a,p,prevPage,NULL,0,bottom,left,BAR);
+        cell(a,p,search,NULL,left,bottom,right-left,BAR);
+        if (right<a->w) cell(a,p,nextPage,NULL,right,bottom,a->w-right,BAR);
+        return;
+    }
     if (a->offsetRow) cell(a,p,prevPage,NULL,0,bottom,a->w/5,BAR);
-    if (a->opened == nearby) cell(a,p,search,NULL,a->w/5,bottom,a->w*3/5,BAR);
-    else if (a->opened == results && !a->expanded && a->query[0]) {
+    if (a->opened == results && !a->expanded && a->query[0]) {
         cell(a,p,returnPage,NULL,a->w/5,bottom,a->w/4,BAR);
         cell(a,p,wider,NULL,a->w*9/20,bottom,a->w*7/20,BAR);
     } else cell(a,p,returnPage,NULL,a->w/5,bottom,a->w*3/5,BAR);
@@ -268,21 +284,28 @@ static const Char *notice(App *a) {
 
 static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
     Panel p;
+    static const UInt8 mainIcons[]={0,1,2,3,4,5}, settingsIcons[]={22,23,24,0,25,26};
+    static const UInt8 modes[]={17,18,19}, routeIcons[]={0,21,13,14,4,20};
+    const UInt8 *icons=NULL;
     UInt16 ids[10], n = 0, i, columns = 2, lines;
-    const Char *heading = caption(a,a->opened);
+    const Char *heading = caption(a,a->opened), *warning;
     Char summary[76];
-    Coord side=a->french ? 39 : 31;
+    Coord side=BAR, height=a->h-BAR;
     Boolean toolbar=a->opened==menu || a->opened==settings || a->opened==trip ||
         a->opened==gpsPanel || a->opened==nearby || a->opened==chooseMode || a->opened==chooseStop;
     p.draw = draw; p.x = x; p.y = y; p.hit = idle;
     switch (a->opened) {
     case menu:
-        heading = "Navit Pocket";
+        icons=mainIcons;
         ids[n++] = search; ids[n++] = nearby;
         ids[n++] = favourites; ids[n++] = history;
         ids[n++] = gpsPanel; ids[n++] = settings;
         break;
     case settings:
+        icons=settingsIcons;
+        height-=BAR;
+        cell(a,&p,lightOption,a->night ? LANG("Day map","Carte de jour") : LANG("Night map","Carte de nuit"),
+             0,a->h-BAR,a->w,BAR);
         ids[n++] = language; ids[n++] = maps;
         ids[n++] = centre; ids[n++] = zoomOption;
         if (a->pins >= pinAPIVersion1_1) { ids[n++] = rotate; ids[n++] = area; }
@@ -291,10 +314,12 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
         gpsRows(a,&p);
         break;
     case chooseMode:
+        icons=modes;
         heading=LANG("Travel mode","Transport");
         ids[n++]=driveMode; ids[n++]=rideMode; ids[n++]=walkMode;
         break;
     case chooseStop:
+        icons=mainIcons;
         ids[n++]=search; ids[n++]=nearby;
         ids[n++]=favourites; ids[n++]=history;
         break;
@@ -351,27 +376,44 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
         ids[n++] = returnPage;
         break;
     case trip:
+        icons=routeIcons;
         if (a->count > 1) heading = a->itinerary[a->count-1].name;
         ids[n++]=chooseStop; ids[n++]=stops;
         ids[n++]=chooseMode; ids[n++]=calculate;
         ids[n++]=gpsPanel; ids[n++]=clearRoute;
         break;
     }
-    if (notice(a)) heading = notice(a);
-    if (draw) {
+    warning=notice(a);
+    if (warning) heading=warning;
+    if (a->opened==menu) {
+        static const UInt16 shortcuts[]={back,chooseMode,trip,quit};
+        if (draw) {
+            fill(0,0,a->w,BAR,NAVY);
+            for (i=0;i<4;i++) {
+                Boolean down=a->pressed==shortcuts[i];
+                if (warning && (i==1 || i==2)) continue;
+                if (down) fill(i*a->w/4,0,a->w/4,BAR,0x146c80UL);
+                drawIcon(a,12+i,(2*i+1)*a->w/8,BAR/2,down);
+            }
+            if (warning) fitted(a->w/4,BAR/2,a->w/2,warning);
+        }
+        if (y>=0 && y<BAR && x>=0 && x<a->w) {
+            i=x*4/a->w;
+            if (!warning || i==0 || i==3) p.hit=shortcuts[i];
+        }
+        toolbar=false;
+    } else if (draw) {
         fill(0,0,a->w,BAR,TEAL);
         if (!toolbar) fitted(0,BAR/2,a->w,heading);
         else fitted(side,BAR/2,a->w-2*side,heading);
     }
     if (toolbar) {
-        UInt16 left=a->opened==menu ? back : returnPage, right=a->opened==menu ? quit : back;
+        UInt16 left=returnPage, right=back;
         if (draw) {
-            FntSetFont(stdFont);
-            fill(0,0,side,BAR,a->pressed==left ? NAVY : TEAL);
-            fitted(0,BAR/2,side,caption(a,left));
-            fill(a->w-side,0,side,BAR,a->pressed==right ? NAVY : TEAL);
-            fitted(a->w-side,BAR/2,side,caption(a,right));
-            FntSetFont(boldFont);
+            fill(0,0,side,BAR,a->pressed==left ? 0x146c80UL : TEAL);
+            drawIcon(a,27,side/2,BAR/2,a->pressed==left);
+            fill(a->w-side,0,side,BAR,a->pressed==right ? 0x146c80UL : TEAL);
+            drawIcon(a,28,a->w-side/2-1,BAR/2,a->pressed==right);
         }
         if (y>=0 && y<BAR) p.hit=x<side ? left : x>=a->w-side ? right : idle;
     }
@@ -379,22 +421,23 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
     if (a->w>a->h && (n==6 || n==3)) columns=3;
     lines = (n+columns-1)/columns;
     for (i=0; i<n; i++) {
-        Coord top = BAR+(a->h-BAR)*(i/columns)/lines;
-        Coord bottom = BAR+(a->h-BAR)*(i/columns+1)/lines;
+        Coord top = BAR+height*(i/columns)/lines;
+        Coord bottom = BAR+height*(i/columns+1)/lines;
         Coord left = (i%columns)*a->w/columns;
         Coord w = (i+1==n ? a->w : (i%columns+1)*a->w/columns)-left;
         Coord cx=left+w/2, cy=(top+bottom)/2;
-        if (draw && (a->opened==menu || (ids[i]==calculate && a->distance) || ids[i]==zoomOption)) {
+        if (draw && icons) {
             Boolean pressed=a->pressed==ids[i];
             fill(left,top,w-1,bottom-top-1,pressed ? 0x146c80UL : NAVY);
-            if (a->opened==menu) {
-                drawIcon(a,i,cx,cy-6,pressed);
-                fitted(left,cy+9,w,caption(a,ids[i]));
+            if (ids[i]!=zoomOption && !(ids[i]==calculate && a->distance)) {
+                drawIcon(a,icons[i],cx,cy-6,pressed);
+                FntSetFont(stdFont);
+                fitted(left,cy+11,w,caption(a,ids[i]));
+                FntSetFont(boldFont);
             } else {
                 fitted(left,cy-6,w,ids[i]==zoomOption ? "Zoom" : caption(a,calculate));
                 if (ids[i]==zoomOption) StrCopy(summary,caption(a,zoomOption));
-                else if (a->distance >= 10000) StrPrintF(summary,"%ld km",(a->distance+500)/1000);
-                else StrPrintF(summary,"%ld m",a->distance);
+                else distanceText(a,summary,a->distance);
                 FntSetFont(stdFont);
                 fitted(left,cy+6,w,summary);
                 FntSetFont(boldFont);
@@ -510,6 +553,7 @@ static void calculatePath(App *a, Request *r) {
     paint(a);
     a->pathCount = a->distance = 0;
     r->op = ROUTE;
+    r->weights = (UInt32)(a->path+4096);
     r->pointCount = a->count;
     r->mode = a->mode;
     r->path = (UInt32)a->path;
@@ -539,6 +583,8 @@ static void calculatePath(App *a, Request *r) {
     a->distance = r->distance;
     a->gap = r->gap;
     if (a->guidanceOn) {
+        a->remaining=r->distance;
+        a->travelCost=r->travelCost;
         a->progress=a->missed=a->cue=a->ahead=0;
         a->nextStop=1;
         MemMove(a->legEnd,r->legEnd,sizeof(a->legEnd));
@@ -647,7 +693,7 @@ static void navigate(App *a, UInt16 id) {
         a->adding=a->count>1;
         a->opened=chooseStop;
         break;
-    case chooseMode: a->opened=chooseMode; break;
+    case chooseMode: a->modeParent=a->opened; a->opened=chooseMode; break;
     case search: a->opened = keyboard; a->query[0] = 0; break;
     case erase: i = StrLen(a->query); if (i) a->query[i-1]=0; break;
     case space: append(a,' '); break;
@@ -669,7 +715,8 @@ static void navigate(App *a, UInt16 id) {
     case returnPage:
         if (a->opened == maps) a->opened = settings;
         else if (a->opened==gpsPanel) a->opened=a->gpsParent;
-        else if (a->opened==chooseMode || a->opened==chooseStop) { a->adding=false; a->opened=trip; }
+        else if (a->opened==chooseMode) a->opened=a->modeParent;
+        else if (a->opened==chooseStop) { a->adding=false; a->opened=trip; }
         else if (a->adding && (a->opened==keyboard || a->opened==nearby || a->opened==history || a->opened==favourites)) a->opened=chooseStop;
         else if (a->opened == waiting && a->mapLoad) {
             closeMap(a);
@@ -814,7 +861,7 @@ static void markers(App *a) {
     Char s[48];
     Request *r = a->view;
     if (r->regional && r->shift > 5) townsOnRoute(a);
-    for (i=0; i<a->count; i++) {
+    for (i=a->guidanceOn ? 1 : 0; i<a->count; i++) {
         Int32 x = a->w/2 + ((a->itinerary[i].x-r->x)>>(r->shift+1));
         Int32 y = (a->h-BAR)/2 + ((r->y-a->itinerary[i].y)>>(r->shift+1));
         if (x<5 || x>a->w-5 || y<6 || y>a->h-BAR-6) continue;
@@ -837,9 +884,8 @@ static void markers(App *a) {
     }
     if (!a->distance || a->file || a->error || a->guidanceOn) return;
     fill(0,0,a->w,17,TEAL);
-    if (a->distance >= 10000)
-        StrPrintF(s,"%s   %ld km",modeName(a),(a->distance+500)/1000);
-    else StrPrintF(s,"%s   %ld m",modeName(a),a->distance);
+    StrPrintF(s,"%s   ",modeName(a));
+    distanceText(a,s+StrLen(s),a->distance);
     text(a->w/2,8,s);
     if (a->gap >= 30) {
         fill(0,17,a->w,15,NAVY);

@@ -46,7 +46,7 @@ enum { idle, pan, minus, plus, centre, menu, back, language, rotate, area, quit,
        savePlace, forget, showPlace, setStart, setEnd, addStop, removeStop, clearRoute,
        earlier, later, changeMode, calculate, prevPage, nextPage, erase, space, submit,
        returnPage, wider, waiting, towns, searchHere, maps, gpsPanel, gpsLink, followGPS,
-       zoomOption, chooseMode, driveMode, rideMode, walkMode, chooseStop, keyBase=100, rowBase=200 };
+       lightOption, zoomOption, chooseMode, driveMode, rideMode, walkMode, chooseStop, keyBase=100, rowBase=200 };
 
 enum { readHome=1, readTowns, locateTown, readyMap };
 
@@ -69,14 +69,15 @@ typedef struct {
     FormType *form;
     Coord w, h, downX, downY, dx, dy;
     UInt16 pressed, overview, gpsParent;
-    Boolean pinned, zoomShown, edgeTap, dragged, adding;
+    Boolean night, pinned, zoomShown, edgeTap, dragged, adding;
     UInt32 zoomTick;
     BitmapType *icon;
     BitmapTypeV3 *small;
-    MemHandle artwork;
+    MemHandle artwork, latitude;
+    const long *north;
     UInt16 *icons;
     Boolean french, loaded, done, square;
-    UInt16 opened, source, offsetRow, stopIndex, count, mode, routeError;
+    UInt16 opened, modeParent, source, offsetRow, stopIndex, count, mode, routeError;
     Place selected, itinerary[8], matches[RESULTS];
     UInt16 matchCount;
     Boolean expanded;
@@ -86,7 +87,7 @@ typedef struct {
     Place home, pendingCentre;
     Book saved, recent;
     Point *path;
-    UInt32 pathCount, gap, distance;
+    UInt32 pathCount, gap, distance, remaining, travelCost;
     Receiver gps;
     UInt16 port, linkError;
     Boolean connected, follow, sleeping;
@@ -94,7 +95,6 @@ typedef struct {
     UInt16 missed, nextStop;
     Boolean guidanceOn, pendingGPS;
     Char query[32];
-    UInt16 pad; /* ARM reads both requests on four-byte boundaries. */
     Request a, b;
 } App;
 typedef char AlignedRequests[(sizeof(App)%4 || sizeof(Request)%4) ? -1 : 1];
@@ -125,6 +125,13 @@ static Boolean readAt(App *a, UInt32 pos, void *buf, UInt32 len) {
 
 static void trim(Request *r, UInt32 lines) {
     UInt16 i;
+    /* The optional geometry is read-only once the view is complete. */
+    if (lines && r->areas && r->areaUsed)
+        MemPtrResize((void *)r->areas,r->areaUsed*sizeof(Int16));
+    else if (r->areas) {
+        MemPtrFree((void *)r->areas);
+        r->areas=r->areaUsed=0;
+    }
     for (i=(lines+LINES_PER_BLOCK-1)/LINES_PER_BLOCK; i<CACHE_BLOCKS; i++) {
         if (r->cache[i]) MemPtrFree((void *)r->cache[i]);
         r->cache[i] = 0;
@@ -183,12 +190,14 @@ static UInt32 openMap(App *a) {
             if (!t->extra[0]) return 1;
         }
     }
+    r->indexed = 0;
     r->placeCount = 0;
-    MemSet(r->placeHash,sizeof(r->placeHash),0);
+    MemSet(r->scratch.placeHash,sizeof(r->scratch.placeHash),0);
     if (r->task != ROUTE_AREA || r->regional) {
         r->places[0] = (UInt32)MemPtrNew(BLOCK);
         if (!r->places[0]) return 1;
     }
+    if (!r->task) r->areas=(UInt32)MemPtrNew(BLOCK);
     SAMPLE();
     while (iter != vfsIteratorStop && !VFSVolumeEnumerate(&vol, &iter)) {
         a->file = regionFile(vol,a->mapLoad ? a->pending : a->region);
@@ -275,11 +284,9 @@ static void text(Coord x, Coord y, const Char *s) {
 
 static const Char *title(App *a, UInt16 id) {
     switch (id) {
-    case back: return LANG("Map","Carte");
     case language: return LANG("Fran\347ais","English");
     case rotate: return LANG("Rotate","Pivoter");
     case area: return a->square ? LANG("Full screen","Plein \351cran") : LANG("Keyboard","Clavier");
-    case quit: return LANG("Quit","Quitter");
     case centre: return LANG("Map centre","Centre");
     case trip: return LANG("Route","Trajet");
     case retry: return LANG("Retry","R\351essayer");
@@ -296,21 +303,22 @@ static const Char *title(App *a, UInt16 id) {
 static void paint(App *a) {
     RGBColorType white = {0,255,255,255};
     Coord y = a->h-BAR;
+    UInt32 background=a->night ? 0x182838UL : 0xe4eeefUL;
     WinPushDrawState();
     WinSetTextColorRGB(&white,NULL);
     FntSetFont(boldFont);
     if (a->opened) {
         fill(0,0,a->w,a->h,TEAL);
     } else {
-        if (!a->loaded) fill(0,0,a->w,y,0xe4eeefUL);
+        if (!a->loaded) fill(0,0,a->w,y,background);
         else {
             RectangleType clip;
             RctSetRectangle(&clip,0,0,a->w,y);
             WinSetClip(&clip);
-            if (a->dx > 0) fill(0,0,a->dx,y,0xe4eeefUL);
-            if (a->dx < 0) fill(a->w+a->dx,0,-a->dx,y,0xe4eeefUL);
-            if (a->dy > 0) fill(0,0,a->w,a->dy,0xe4eeefUL);
-            if (a->dy < 0) fill(0,y+a->dy,a->w,-a->dy,0xe4eeefUL);
+            if (a->dx > 0) fill(0,0,a->dx,y,background);
+            if (a->dx < 0) fill(a->w+a->dx,0,-a->dx,y,background);
+            if (a->dy > 0) fill(0,0,a->w,a->dy,background);
+            if (a->dy < 0) fill(0,y+a->dy,a->w,-a->dy,background);
             WinDrawBitmap((BitmapType *)a->screen,a->dx,a->dy);
             WinResetClip();
         }
@@ -366,6 +374,7 @@ static void render(App *a) {
         r->pixels = (UInt32)BmpGetBits(a->bitmap);
         r->path = (UInt32)a->path;
         r->pathCount = a->pathCount;
+        r->night = a->night;
         r->op = REDRAW;
         PceNativeCall(a->fn,r);
     }
@@ -428,6 +437,10 @@ static void action(App *a, UInt16 id) {
     switch (id) {
     case back: a->routeError = 0; a->opened = idle; break;
     case retry: break;
+    case lightOption:
+        a->night=!a->night;
+        PrefSetAppPreferences('rmrf',21,1,&a->night,sizeof(Boolean),true);
+        break;
     case zoomOption:
         a->pinned=!a->pinned;
         a->zoomShown=false;
@@ -497,7 +510,7 @@ static void pollGPS(App *a) {
     err=SrmReceiveCheck(a->port,&n);
     if (!err && n) {
         n=SrmReceive(a->port,buf,n>sizeof(buf)?sizeof(buf):n,0,&err);
-        for (i=0;!err && i<n;i++) if (readFix(&a->gps,buf[i])) {
+        for (i=0;!err && i<n;i++) if (readFix(&a->gps,a->north,buf[i])) {
             a->lastFix=now;
             changed=true;
         }
@@ -673,14 +686,19 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     PrefGetAppPreferences('rmrf',15,&a->french,&len,true);
     len=sizeof(Boolean);
     PrefGetAppPreferences('rmrf',20,&a->pinned,&len,true);
+    len=sizeof(Boolean);
+    PrefGetAppPreferences('rmrf',21,&a->night,&len,true);
     restore(a);
-    a->path = MemPtrNew(4096UL*sizeof(Point));
+    a->path = MemPtrNew(4096UL*(sizeof(Point)+1));
     a->fn = loadCode(&a->image);
     a->a.input = a->b.input = (UInt32)MemPtrNew(BLOCK);
     a->a.tile = a->b.tile = (UInt32)MemPtrNew(BLOCK);
     a->a.arena = a->b.arena = (UInt32)MemPtrNew(BLOCK);
     if (!a->path || !a->fn || !a->a.input || !a->a.tile || !a->a.arena) goto done;
-    if (!loadArt(a)) goto done;
+    a->latitude=DmGetResource('npYt',1000);
+    if (!a->latitude || MemHandleSize(a->latitude)!=343UL*sizeof(long)) goto done;
+    a->north=MemHandleLock(a->latitude);
+    if (!a->north || !loadArt(a)) goto done;
     /* Some launchers use an indexed palette even on a 16-bit screen. */
     if (!WinScreenMode(winScreenModeGet,NULL,NULL,&previousDepth,NULL) && previousDepth < 16)
         changedDepth = !WinScreenMode(winScreenModeSet,NULL,NULL,&colourDepth,NULL);
@@ -722,6 +740,8 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     }
     FrmCloseAllForms();
 done:
+    if (a->north) MemHandleUnlock(a->latitude);
+    if (a->latitude) DmReleaseResource(a->latitude);
     if (a->small) BmpDelete((BitmapType *)a->small);
     if (a->icon) BmpDelete(a->icon);
     if (a->icons) MemHandleUnlock(a->artwork);

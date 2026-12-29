@@ -19,6 +19,22 @@ static unsigned bend(int x, int y, int u, int v) {
     return straightAhead;
 }
 
+/* Include later stops, even when the next turn belongs to the current leg. */
+static void tripLeft(Request *r, Point *path, unsigned next, int x, int y) {
+    unsigned char *weights=(unsigned char *)swap(r->weights);
+    unsigned i, metres=0, cost=0, fraction=512;
+    for (i=next;i<swap(r->pathCount);i++) {
+        int u=(int)swap(path[i].x), v=(int)swap(path[i].y);
+        fraction+=spanLength(u-x,v-y)*groundScale(v);
+        metres+=fraction>>10;
+        if (weights) cost+=(fraction>>10)*weights[i];
+        fraction&=1023;
+        x=u; y=v;
+    }
+    r->remaining=swap(metres);
+    r->travelCost=swap(cost);
+}
+
 static unsigned guidance(Request *r) {
     Point *path=(Point *)swap(r->path);
     unsigned i, count=swap(r->pathCount), first=swap(r->progress), best=~0U, match=0;
@@ -28,6 +44,7 @@ static unsigned guidance(Request *r) {
     /* A return leg may run alongside the current one. */
     count=swap(r->legLimit)+1;
     if (first==count-1) {
+        tripLeft(r,path,count,swap(path[first].x),swap(path[first].y));
         r->instruction=swap(atEnd);
         r->ahead=0;
         return 0;
@@ -54,6 +71,7 @@ static unsigned guidance(Request *r) {
         return 0;
     }
     r->progress=swap(match-1);
+    tripLeft(r,path,match,x,y);
     dist=spanLength((int)swap(path[match].x)-x,(int)swap(path[match].y)-y);
     for (i=match;i+1<count;i++) {
         int ax=(int)swap(path[i].x), ay=(int)swap(path[i].y);
