@@ -17,7 +17,11 @@ typedef struct {
 } Line;
 
 static Word swap(Word n) {
+#ifdef NP_NATIVE_WORDS
+    return n;
+#else
     return n >> 24 | ((n >> 8) & 0xff00) | ((n << 8) & 0xff0000) | n << 24;
+#endif
 }
 
 void *memcpy(void *to, const void *from, size_t n) {
@@ -288,11 +292,11 @@ static void draw(View *view, Line *l, int radius, Pixel ink) {
     int v = ((l->v+view->dy) >> view->shift) + view->height/2;
     int sx = x < u ? 1 : -1, sy = y < v ? 1 : -1;
     int dx = (u-x)*sx, dy = (y-v)*sy, e = dx+dy;
+    int lastX=x, lastY=y;
     Pixel colour = ink << 8 | ink >> 8;
     if ((x < -radius && u < -radius) || (x > view->width+radius && u > view->width+radius) ||
         (y < -radius && v < -radius) || (y > view->height+radius && v > view->height+radius)) return;
     /* Only paint the leading edges of overlapping strokes. */
-    int lastX=x, lastY=y;
     for (;;) {
         int i, j, twice = 2*e;
         if (!radius) {

@@ -1,0 +1,5 @@
+#include <eikon.rh>
+NAME NVTP
+RESOURCE RSS_SIGNATURE {}
+RESOURCE TBUF { buf="Navit Pocket"; }
+RESOURCE EIK_APP_INFO {}

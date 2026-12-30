@@ -13,7 +13,7 @@ Build with JDK 21. Extract the Windows Mobile runtime ZIP into `build/java-kit`.
 Run this from the source directory to build an app with its own Java runtime.
 
 ```sh
-bash pocket/java/package.sh build/java-kit build/java-app v0.16.0
+bash pocket/java/package.sh build/java-kit build/java-app v0.17.0
 ```
 
 Open the app inside `build/java-app`. The **Navit Pocket Java Map Builder** workflow builds app bundles for Linux x64, Windows x64 and Apple silicon. It builds Monaco, checks the exported card images and uploads the bundles that pass.
@@ -43,8 +43,8 @@ In the Python Map Builder, choose `build/pocket-runtime` as **Pocket runtime** w
 To make the portable ZIP and the standalone handheld installer, run these commands after staging the runtime.
 
 ```sh
-python3 pocket/package_runtime.py build/pocket-runtime build/ce/navit-update.exe build/navit-pocket-0.16.0-runtime.zip
-sh pocket/build_setup.sh build/navit-pocket-0.16.0-runtime.zip build/Navit-Pocket-0.16.0-Setup.exe
+python3 pocket/package_runtime.py build/pocket-runtime build/ce/navit-update.exe build/navit-pocket-0.17.0-runtime.zip
+sh pocket/build_setup.sh build/navit-pocket-0.17.0-runtime.zip build/Navit-Pocket-0.17.0-Setup.exe
 ```
 
 ## Python Map Builder
@@ -57,3 +57,14 @@ cmake -S upstream -B build/host -G Ninja -DSAMPLE_MAP=OFF \
 cmake --build build/host --target maptool -j4
 python3 pocket/map_builder.py --maptool build/host/navit/maptool/maptool
 ```
+
+## Series 80
+
+Use the Nokia Series 80 Platform 2.0 C++ SDK for the 9300 and 9500, with its GCC tools and ARMI libraries. For a Linux build, use a dedicated 32-bit Wine prefix with the SDK at `C:\epoc32`. Install Python 3 with Pillow, ImageMagick and rsvg-convert.
+
+```sh
+export WINEPREFIX=/path/to/series80-prefix
+bash pocket/s80/build.sh
+```
+
+The script stages the sources under `C:\build`, builds the ARM application, icon and resources and verifies the files in `C:\build\s80\Navit.sis`. The SIS uses a development UID. [Install it on Series 80](series80.md).

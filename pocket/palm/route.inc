@@ -187,9 +187,9 @@ static int makeNetwork(Network *g, Request *r, Snap *stops, unsigned count) {
     }
     for (j=0; j<count; j++) if (stops[j].line == ~0U) return 33;
     for (i=0; i<n; i++) {
-        readRoad(r,i,l);
         unsigned from, to, start, first = g->edges;
         int err;
+        readRoad(r,i,l);
         if (!allowed(l,g->mode)) continue;
         start = from = nodeFor(g,l->x,l->y);
         to = nodeFor(g,l->u,l->v);

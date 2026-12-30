@@ -67,7 +67,7 @@ typedef struct {
 /* Both compilers must agree on the offsets after the scratch buffer. */
 typedef char ScratchFits[(sizeof(((Request *)0)->scratch)==16384) ? 1 : -1];
 
-#ifndef PALM_ARM
+#if !defined(PALM_ARM) || defined(NP_NATIVE_WORDS)
 /* Longer trips need the same detour space regardless of where the map was panned. */
 static int cachedTrip(Request *v, long left, long right, long bottom, long top) {
     long limit;

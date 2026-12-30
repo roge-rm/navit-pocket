@@ -1,0 +1,14 @@
+TARGET Navit.app
+TARGETTYPE app
+UID 0x100039CE 0x0e4e5054
+TARGETPATH \system\apps\Navit
+SOURCEPATH .
+SOURCE Navit.cpp ui.c engine.c gps.c icons.c
+RESOURCE Navit.rss
+SOURCEPATH ..\zlib
+SOURCE inflate.c inffast.c inftrees.c crc32.c adler32.c
+USERINCLUDE . ..\zlib
+SYSTEMINCLUDE \epoc32\include \epoc32\include\libc
+MACRO NO_GZIP
+MACRO NO_ERRNO_H
+LIBRARY euser.lib apparc.lib cone.lib eikcore.lib efsrv.lib fbscli.lib bitgdi.lib gdi.lib ws32.lib esock.lib btextnotifiers.lib sdpagent.lib sdpdatabase.lib bluetooth.lib

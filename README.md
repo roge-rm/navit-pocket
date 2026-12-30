@@ -1,6 +1,6 @@
 # Navit Pocket
 
-Offline GPS navigation for Palm OS 5, Windows Mobile and Pocket PC. Search for an address, find a place nearby or plan a trip by car, by bike or on foot.
+Offline GPS navigation for Palm OS 5, Windows Mobile and Pocket PC. An unsigned developer preview is available for Nokia Series 80. Search for an address, find a place nearby or plan a trip by car, by bike or on foot.
 
 <p align="center">
   <img src="docs/navit-pocket-landscape.png" alt="Night driving near Calgary Airport, keeping right in 1.6 km with 13 km remaining" width="320">
@@ -12,13 +12,19 @@ Offline GPS navigation for Palm OS 5, Windows Mobile and Pocket PC. Search for a
 
 ## Quick start
 
-Both versions use the same maps. If you already have `navit/maps/map.bin` on your SD card, you can keep it.
+All versions use the same maps. If you already have `navit/maps/map.bin` on your SD card, you can keep it.
 
 ### Palm OS 5
 
 1. Download [Navit.prc](https://github.com/roge-rm/navit-pocket/releases/latest/download/Navit.prc) and copy it to `PALM/Launcher` on your SD card.
 2. Extract a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest) and drag its `maps` folder into `navit` at the root of the card. Create the folders if needed.
 3. In Applications, choose the card and open **Navit**. You can [plan a trip or connect a Bluetooth receiver](docs/palm.md).
+
+### Nokia Series 80
+
+1. Copy [Navit.sis](https://github.com/roge-rm/navit-pocket/releases/download/v0.17.0/Navit.sis) to an MMC. This developer preview is unsigned and uses a test UID.
+2. Put the map at `Navit/maps/map.bin` on the card. Open the SIS in **Office** → **File manager** and add Navit Pocket to **Desk**.
+3. Press **Esc** on the map for the menu. See the [Series 80 guide](docs/series80.md) for keyboard controls and Bluetooth GPS.
 
 ### Windows Mobile and Pocket PC
 
@@ -34,9 +40,12 @@ Already have a map? Use the [handheld installer](docs/install.md#install-on-the-
 | Handheld | Storage | GPS |
 |---|---|---|
 | Palm OS 5 | SD card | Bluetooth |
+| Nokia 9300i and 9500 (preview) | MMC or phone memory | Bluetooth |
 | Windows Mobile or Pocket PC 2003 | Internal storage or SD card | Built-in or Bluetooth on a COM port |
 
-You need an ARM handheld with a colour touchscreen. You can browse maps and plan trips without a GPS receiver. For live directions, use a receiver that sends NMEA.
+The Palm and Windows Mobile versions use a touchscreen. The [Series 80 version](docs/series80.md#keyboard) uses the keyboard and the four buttons beside the screen. You can browse maps and plan trips without a GPS receiver. For live directions, use a receiver that sends NMEA.
+
+I tested the Series 80 build in Frond on the Nokia 9300i and 9500 with a virtual Bluetooth GPS receiver. I haven’t tested either phone on hardware.
 
 I tested Bluetooth navigation in Frond on a Palm T\|X and opened maps from a FAT16 card on a Treo 650 GSM and Zire 72. I haven’t tested on Palm hardware.
 
@@ -57,7 +66,7 @@ On Windows, save card images on an NTFS drive. The Linux package is built on Ubu
 
 ## Controls
 
-Drag the map to look around. Dragging or tapping the right edge shows **+** and **−** for four seconds. The up and down keys also zoom.
+On Palm and Windows Mobile, drag the map to look around. Dragging or tapping the right edge shows **+** and **−** for four seconds. The up and down keys also zoom.
 
 | On the map | Palm OS | Windows Mobile |
 |---|---|---|
@@ -86,7 +95,7 @@ Windows Mobile also has spoken directions, [GPX recording and playback](docs/nav
 
 ## Build from source
 
-The [build guide](docs/build.md) covers both handheld apps, the Windows Mobile installer and the Java and Python map builders.
+The [build guide](docs/build.md) covers all three handheld apps, the Windows Mobile installer and the Java and Python map builders.
 
 ## Licence and credits
 
