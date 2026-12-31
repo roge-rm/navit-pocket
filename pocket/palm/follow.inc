@@ -1,6 +1,6 @@
 static void routeFromGPS(App *a) {
     a->pendingGPS=false;
-    if (a->file || a->error || !a->loaded) { a->opened=trip; a->routeError=1; return; }
+    if (loading(a) || a->error || !a->loaded) { a->opened=trip; a->routeError=1; return; }
     if (a->nextStop>1 && a->nextStop<a->count) {
         a->count-=a->nextStop-1;
         MemMove(a->itinerary+1,a->itinerary+a->nextStop,(a->count-1)*sizeof(Place));
@@ -18,9 +18,9 @@ static void routeFromGPS(App *a) {
     if (a->routeError) a->guidanceOn=false;
 }
 
-static void trackRoute(App *a) {
+/* Match the last fix to the route and work out the next instruction. */
+static Boolean followRoute(App *a) {
     Request *r=a->view;
-    if (!a->pathCount) { a->guidanceOn=false; return; }
     r->op=GUIDE;
     r->weights=(UInt32)(a->path+4096);
     r->path=(UInt32)a->path;
@@ -28,7 +28,7 @@ static void trackRoute(App *a) {
     r->legLimit=a->legEnd[a->nextStop];
     r->fix=a->gps.pos;
     r->progress=a->progress;
-    if (PceNativeCall(a->fn,r)) { a->guidanceOn=false; return; }
+    if (PceNativeCall(a->fn,r)) { a->guidanceOn=false; return false; }
     a->progress=r->progress;
     a->cue=r->instruction;
     a->remaining=r->remaining;
@@ -40,11 +40,48 @@ static void trackRoute(App *a) {
         a->cue=straightAhead;
         a->ahead=0;
     }
+    return true;
+}
+
+static void trackRoute(App *a) {
+    if (!a->pathCount) { a->guidanceOn=false; return; }
+    if (!followRoute(a)) return;
     if (a->cue!=offRoute) a->missed=0;
     else if (++a->missed>=3 && TimGetTicks()-a->lastRoute>=5*SysTicksPerSecond()) {
         MARK('R',a->missed);
         routeFromGPS(a);
     }
+}
+
+/* On a long route, read the tiles a reroute from here would need every 3 km or so.
+ * They stay in the store. */
+static Boolean prepareRoute(App *a) {
+    Int32 dx=a->gps.pos.x-a->readyX, dy=a->gps.pos.y-a->readyY;
+    Int32 left=a->gps.pos.x, right=left, bottom=a->gps.pos.y, top=bottom, span;
+    Place first;
+    UInt16 i;
+    UInt32 err;
+    if (!a->store || !a->guidanceOn || !a->pathCount || !a->regional || !a->gps.valid || a->nextStop>=a->count ||
+        (dx<0 ? -dx : dx)+(dy<0 ? -dy : dy) < 5000) return false;
+    a->readyX=a->gps.pos.x;
+    a->readyY=a->gps.pos.y;
+    for (i=a->nextStop; i<a->count; i++) {
+        Place *p=a->itinerary+i;
+        if (p->x<left) left=p->x;
+        if (p->x>right) right=p->x;
+        if (p->y<bottom) bottom=p->y;
+        if (p->y>top) top=p->y;
+    }
+    span=right-left>top-bottom ? right-left : top-bottom;
+    if (span<=11000 || span>950000) return false;
+    first=a->itinerary[a->nextStop-1];
+    a->itinerary[a->nextStop-1].x=a->gps.pos.x;
+    a->itinerary[a->nextStop-1].y=a->gps.pos.y;
+    err=openArea(a,ROUTE_AREA,(left+right)/2,(bottom+top)/2,span/2+24000);
+    a->itinerary[a->nextStop-1]=first;
+    if (err) closeMap(a);
+    else a->quiet=true;
+    return !err;
 }
 
 static void drawGPS(App *a) {
@@ -65,7 +102,7 @@ static void drawGPS(App *a) {
         text(a->w/2,BAR/2,gpsStatus(a));
         return;
     }
-    if (!a->guidanceOn || !a->pathCount || a->file || a->error) return;
+    if (!a->guidanceOn || !a->pathCount || loading(a) || a->error) return;
     s=a->cue==turnLeft ? LANG("Turn left","Tournez \340 gauche") :
       a->cue==turnRight ? LANG("Turn right","Tournez \340 droite") :
       a->cue==turnBack ? LANG("U-turn","Demi-tour") :

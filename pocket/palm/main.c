@@ -67,13 +67,14 @@ typedef struct {
 
 typedef struct {
 #ifdef PALM_BENCH
-    UInt32 initialFree, lowFree, reads, readBytes, readClock, blitClock;
+    UInt32 initialFree, lowFree, lowLargest, reads, readBytes, readClock, blitClock;
     Mark *marks;
     Char *feed;
     UInt32 feedSize, feedPos, feedStart, routeTick;
-    UInt16 markCount, routes, feeding, spare;
+    UInt16 markCount, routes, feeding, pad;
 #endif
-    Request *view, *next;
+    /* The spare is the last view, or the one for the other zoom levels. */
+    Request *view, *next, *spare, *third;
     NativeFuncType *fn;
     UInt8 *image;
     FileRef file;
@@ -111,7 +112,9 @@ typedef struct {
     UInt32 lastPoll, lastFix, progress, cue, ahead, legEnd[8], lastRoute;
     UInt16 missed, nextStop;
     Boolean guidanceOn, pendingGPS;
-    UInt32 painted;
+    UInt16 quiet, idleStop;
+    UInt32 touched, painted, regional;
+    Int32 readyX, readyY;
     Char query[32];
     Request a, b;
 } App;
@@ -122,13 +125,18 @@ typedef char AlignedRequests[(sizeof(App)%4 || sizeof(Request)%4) ? -1 : 1];
 static void listMaps(App *a) MORE;
 static void changeMap(App *a, UInt16 stage, UInt32 err) MORE;
 static void navigate(App *a, UInt16 id) MORE;
+static Boolean prepareRoute(App *a) MORE;
 static void remember(Book *b, UInt16 id, Place *p, Boolean remove) MORE;
+
+/* A quiet load fills the spare in idle time. */
+#define loading(a) ((a)->file && !(a)->quiet)
 
 #ifdef PALM_BENCH
 static UInt32 sampleHeap(App *a) {
     UInt32 bytes, largest;
     MemHeapFreeBytes(0,&bytes,&largest);
     if (bytes<a->lowFree) a->lowFree=bytes;
+    if (largest<a->lowLargest) a->lowLargest=largest;
     return bytes;
 }
 #define SAMPLE() sampleHeap(a)
@@ -192,6 +200,7 @@ static void freeTurns(Request *r) {
 static void closeMap(App *a) {
     if (a->file) VFSFileClose(a->file);
     a->file = 0;
+    a->quiet = false;
     trim(a->next,0);
     trimPlaces(a->next,0);
     freeTurns(a->next);
@@ -199,6 +208,23 @@ static void closeMap(App *a) {
     a->next->task = 0;
     a->next->regional = 0;
     a->next->townStart = 0;
+}
+
+static Boolean dropSpare(App *a) {
+    Boolean used = a->spare && a->spare->lines;
+    if (!a->spare) return false;
+    trim(a->spare,0);
+    trimPlaces(a->spare,0);
+    freeTurns(a->spare);
+    a->spare->lines = a->spare->regional = 0;
+    return used;
+}
+
+/* The route search needs more room than the spare view leaves. */
+static void makeRoom(App *a) {
+    UInt32 bytes, largest;
+    MemHeapFreeBytes(0,&bytes,&largest);
+    if (bytes < 2200000UL) dropSpare(a);
 }
 
 static FileRef regionFile(UInt16 vol, const Char *name);
@@ -224,11 +250,12 @@ static void dropStore(App *a) {
     a->store->native[0] = 0;
 }
 
-/* Kept tiles make way when the heap is full. */
+/* Kept tiles and the spare view make way when the heap is full. */
 static UInt32 grab(App *a, UInt32 size) {
     void *p = MemPtrNew(size);
     if (!p) {
         dropStore(a);
+        dropSpare(a);
         p = MemPtrNew(size);
     }
     return (UInt32)p;
@@ -465,8 +492,8 @@ static void paint(App *a) {
             markers(a);
             drawGPS(a);
         }
-        if (a->file || a->error || (a->loaded && !a->view->lines)) {
-            const Char *s = a->file ? LANG("Loading map...","Chargement...") :
+        if (loading(a) || a->error || (a->loaded && !a->view->lines)) {
+            const Char *s = loading(a) ? LANG("Loading map...","Chargement...") :
                 a->error == 1 ? LANG("Low memory","M\351moire basse") :
                 a->error == 2 ? LANG("Map missing","Carte absente") :
                 a->error ? LANG("Map error","Erreur de carte") : LANG("No roads","Aucune route");
@@ -515,17 +542,94 @@ static void render(App *a) {
     paint(a);
 }
 
-static Boolean covers(App *a, Request *cache) {
+static UInt32 reopen(App *a) MORE;
+static UInt32 loadView(App *a, UInt16 shift) MORE;
+static Int32 idleView(App *a) MORE;
+static void idleDone(App *a, UInt32 err) MORE;
+
+/* Start a load again without the spare view after the heap ran out. */
+static UInt32 reopen(App *a) {
+    Request *r = a->next;
+    UInt32 task = r->task, regional = r->regional, start = r->townStart;
+    closeMap(a);
+    r->task = task;
+    r->regional = regional;
+    r->townStart = start;
+    return openMap(a);
+}
+
+static Boolean coversAt(App *a, Request *cache, UInt16 shift) {
     Request *v = a->view;
     Int32 dx = v->x-cache->originX, dy = v->y-cache->originY;
-    return !cache->regional && (v->shift == 5) == (cache->radius > 5000) &&
-        (dx<0 ? -dx : dx) + ((UInt32)a->w<<v->shift) <= cache->radius &&
-        (dy<0 ? -dy : dy) + ((UInt32)(a->h-BAR)<<v->shift) <= cache->radius;
+    return !cache->regional && (shift == 5) == (cache->radius > 5000) &&
+        (dx<0 ? -dx : dx) + ((UInt32)a->w<<shift) <= cache->radius &&
+        (dy<0 ? -dy : dy) + ((UInt32)(a->h-BAR)<<shift) <= cache->radius;
+}
+
+static Boolean covers(App *a, Request *cache) {
+    return coversAt(a,cache,a->view->shift);
+}
+
+/* Show another view of the map at the same place. */
+static void swapView(App *a, Request **other) {
+    Request *old = a->view;
+    a->view = *other;
+    *other = old;
+    a->view->x = old->x;
+    a->view->y = old->y;
+    a->view->shift = old->shift;
+}
+
+static UInt32 loadView(App *a, UInt16 shift) {
+    Request *v = a->view, *r = a->next;
+    r->originX = v->x;
+    r->originY = v->y;
+    r->radius = shift == 5 ? 8800 : shift <= 3 ? 2000 : 4608;
+    return openMap(a);
+}
+
+/* Once nothing has been touched for half a second, read the view for the other zoom levels.
+ * Returns the ticks left until then, or -1. */
+static Int32 idleView(App *a) {
+    UInt16 other = a->view->shift == 5 || a->view->radius < 4608 ? 4 : 5;
+    UInt32 still = TimGetTicks()-a->touched, delay = SysTicksPerSecond()/2;
+    if (!a->spare || !a->loaded || a->file || a->opened == waiting || a->pressed || a->error || a->idleStop ||
+        a->next->task || a->mapLoad || a->view->regional || a->view->shift > 5) return -1;
+    if (a->spare->lines && coversAt(a,a->spare,other)) return prepareRoute(a) ? 0 : -1;
+    if (still < delay) return delay-still;
+    if (loadView(a,other)) {
+        closeMap(a);
+        a->idleStop = true;
+        return -1;
+    }
+    a->quiet = true;
+    return 0;
+}
+
+/* Keep a finished idle view, or give up until the next normal load. */
+static void idleDone(App *a, UInt32 err) {
+    Request *r = a->next;
+    if (r->task) {
+        MARK('j',a->index);
+        closeMap(a);
+        return;
+    }
+    if (err || !r->lines) a->idleStop = true;
+    else {
+        trim(r,r->lines);
+        trimPlaces(r,r->placeCount);
+        a->next = a->spare;
+        a->spare = r;
+        MARK('i',r->radius);
+    }
+    closeMap(a);
+    a->next->lines = 0;
 }
 
 static void update(App *a) {
     Request *v = a->view, *r = a->next;
-    if (r->task || a->mapLoad) { paint(a); return; }
+    if (a->quiet && r->task && !covers(a,v)) closeMap(a);
+    if ((r->task && !a->quiet) || a->mapLoad) { paint(a); return; }
     if (!a->loaded) {
         airport(&a->pendingCentre);
         changeMap(a,readHome,0);
@@ -534,14 +638,19 @@ static void update(App *a) {
     }
     a->error = 0;
     if (v->shift > 5 && v->regional) { closeMap(a); render(a); return; }
-    if (a->loaded && covers(a,v)) closeMap(a);
-    else if (!a->file || !covers(a,r)) {
+    if (a->loaded && covers(a,v)) {
+        if (!a->quiet) closeMap(a);
+    } else if (a->spare && a->spare->lines && covers(a,a->spare)) {
         closeMap(a);
-        r->originX = v->x;
-        r->originY = v->y;
-        r->radius = v->shift == 5 ? 8800 : v->shift <= 3 ? 2000 : 4608;
-        a->error = openMap(a);
-        if (a->error) closeMap(a);
+        swapView(a,&a->spare);
+        if (a->spare->regional) dropSpare(a);
+    } else {
+        if (!a->file || !covers(a,r)) {
+            closeMap(a);
+            a->error = loadView(a,v->shift);
+            if (a->error) closeMap(a);
+        }
+        a->quiet = a->idleStop = false;
     }
     render(a);
 }
@@ -563,6 +672,7 @@ static void resize(App *a) {
     a->bitmap = BmpCreate(2*a->w,2*(a->h-BAR),16,NULL,&err);
     if (!a->bitmap) {
         dropStore(a);
+        dropSpare(a);
         a->bitmap = BmpCreate(2*a->w,2*(a->h-BAR),16,NULL,&err);
     }
     if (a->bitmap) a->screen = BmpCreateBitmapV3(a->bitmap,kDensityDouble,BmpGetBits(a->bitmap),NULL);
@@ -675,7 +785,7 @@ static void pollGPS(App *a) {
     if (!changed) return;
     if (a->opened==gpsPanel) paint(a);
     else if (!a->opened && a->loaded) {
-        if (a->gps.valid && !a->file && a->count>1) {
+        if (a->gps.valid && !loading(a) && a->count>1) {
             if (a->pendingGPS) routeFromGPS(a);
             else if (a->guidanceOn) trackRoute(a);
         }
@@ -702,6 +812,10 @@ static void eventLoop(App *a) {
                 if (!a->opened) paint(a);
             } else if (wait<0 || delay-elapsed<(UInt32)wait) wait=delay-elapsed;
         }
+        {
+            Int32 idleWait=idleView(a);
+            if (idleWait>=0 && (wait<0 || idleWait<wait)) wait=idleWait;
+        }
 #ifdef PALM_BENCH
         routeSaved(a,&wait);
 #endif
@@ -712,10 +826,11 @@ static void eventLoop(App *a) {
         }
         if (e.eType==keyDownEvent && e.data.keyDown.chr==vchrLateWakeup && a->sleeping) {
             a->sleeping=false;
-            if (!a->next->task && !a->mapLoad) { a->gpsParent=idle; a->opened=gpsPanel; }
+            if ((!a->next->task || a->quiet) && !a->mapLoad) { a->gpsParent=idle; a->opened=gpsPanel; }
             paint(a);
         }
         if (e.eType == appStopEvent) break;
+        if (e.eType != nilEvent) a->touched=TimGetTicks();
 #ifdef PALM_BENCH
         markEvent(a,&e);
         if (e.eType==keyDownEvent && e.data.keyDown.chr==vchrHard2) { benchRedraw(a); continue; }
@@ -766,6 +881,12 @@ static void eventLoop(App *a) {
             else paint(a);
         } else if (e.eType == nilEvent && a->file && !a->pressed) {
             UInt32 err = step(a);
+            if (a->quiet) {
+                if (err || a->index == a->next->count) idleDone(a,err);
+                continue;
+            }
+            a->touched=TimGetTicks();
+            if (err == 1 && dropSpare(a) && !(err = reopen(a))) continue;
             if (a->mapLoad) {
                 if (err || a->index == a->next->count) {
                     MARK('l',a->index);
@@ -789,17 +910,18 @@ static void eventLoop(App *a) {
             if (a->error || a->index == a->next->count) {
                 if (!a->error) {
                     Request *old = a->view;
-                    a->view = a->next;
-                    a->next = old;
-                    a->view->x = old->x;
-                    a->view->y = old->y;
-                    a->view->shift = old->shift;
+                    swapView(a,&a->next);
                     trim(a->view,a->view->lines);
                     trimPlaces(a->view,a->view->placeCount);
                     if (a->routeError == 1) a->routeError = 0;
                     if (a->opened == results || a->opened == nearby)
                         findLocal(a,a->opened == nearby);
                     a->loaded = true;
+                    /* Zooming back is quicker with the old view at hand. */
+                    if (a->spare && old->lines && !old->regional && (old->radius>5000) != (a->view->radius>5000)) {
+                        a->next = a->spare;
+                        a->spare = old;
+                    }
                 }
                 closeMap(a);
                 MARK('l',a->error);
@@ -835,6 +957,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     if (!a) return memErrNotEnoughSpace;
     MemSet(a,sizeof(App),0);
 #ifdef PALM_BENCH
+    a->lowLargest=~0UL;
     a->initialFree=a->lowFree=sampleHeap(a);
 #endif
     a->view = &a->a;
@@ -853,6 +976,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     a->store = MemPtrNew(sizeof(Store));
     if (a->store) MemSet(a->store,sizeof(Store),0);
     a->a.store = a->b.store = (UInt32)a->store;
+    a->spare = a->third = MemPtrNew(sizeof(Request));
+    if (a->third) {
+        MemSet(a->third,sizeof(Request),0);
+        a->third->store = (UInt32)a->store;
+    }
     a->fn = loadCode(&a->image);
 #ifdef PALM_BENCH
     if (!a->fn) goto done;
@@ -862,6 +990,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     a->a.input = a->b.input = (UInt32)MemPtrNew(BLOCK);
     a->a.tile = a->b.tile = (UInt32)MemPtrNew(BLOCK);
     a->a.arena = a->b.arena = (UInt32)MemPtrNew(BLOCK);
+    if (a->third) {
+        a->third->input = a->a.input;
+        a->third->tile = a->a.tile;
+        a->third->arena = a->a.arena;
+    }
     if (!a->path || !a->tiles || !a->fn || !a->a.input || !a->a.tile || !a->a.arena) goto done;
     a->latitude=DmGetResource('npYt',1000);
     if (!a->latitude || MemHandleSize(a->latitude)!=343UL*sizeof(long)) goto done;
@@ -928,7 +1061,9 @@ done:
     release(a->a.tile);
     release(a->a.arena);
     release((UInt32)a->image);
+    dropSpare(a);
     dropStore(a);
+    release((UInt32)a->third);
     if (a->store) MemPtrFree(a->store);
 #ifdef PALM_BENCH
     if (a->marks) benchWrite(a);

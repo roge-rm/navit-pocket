@@ -1,6 +1,7 @@
 /* Lists and trip points are copied out of the tile cache before it is replaced. */
 static void paint(App *a);
 static void update(App *a);
+static Boolean followRoute(App *a);
 
 static void loadBook(Book *book, UInt16 id) {
     UInt16 len = sizeof(Book), i;
@@ -458,6 +459,7 @@ static void selectPoint(App *a) {
     a->selected.y = v->y - (Int32)(a->downY-(a->h-BAR)/2)*(2L<<v->shift);
     a->selected.kind = 0;
     StrPrintF(a->selected.name,LANG("Map point %ld","Point %ld"),TimGetSeconds()%10000UL);
+    if (a->quiet) closeMap(a);
     if (a->loaded && !a->file && !a->error && !v->regional) {
         Int32 x = v->x, y = v->y;
         v->x = a->selected.x;
@@ -500,7 +502,7 @@ static void collect(App *a, Request *v, Boolean businesses) {
     a->offsetRow = 0;
 }
 
-static void startArea(App *a, UInt32 task, Int32 x, Int32 y, UInt32 radius) {
+static UInt32 openArea(App *a, UInt32 task, Int32 x, Int32 y, UInt32 radius) {
     Request *r = a->next;
     r->task = task;
     r->originX = r->x = x;
@@ -517,7 +519,14 @@ static void startArea(App *a, UInt32 task, Int32 x, Int32 y, UInt32 radius) {
             r->points[i].y = a->itinerary[i].y;
         }
     }
-    if (openMap(a)) {
+    return openMap(a);
+}
+
+static void startArea(App *a, UInt32 task, Int32 x, Int32 y, UInt32 radius) {
+    if (a->quiet) closeMap(a);
+    /* A long route may need the room. */
+    if (task == ROUTE_AREA && radius > 10000) dropSpare(a);
+    if (openArea(a,task,x,y,radius)) {
         closeMap(a);
         a->routeError = 6;
     } else a->opened = waiting;
@@ -565,6 +574,7 @@ static void calculatePath(App *a, Request *r) {
     r->work[24]=r->input;
     r->work[25]=r->tile;
     r->work[26]=r->arena;
+    makeRoom(a);
     MARK('g',r->lines);
     a->routeError = PceNativeCall(a->fn,r);
     MARK('h',a->routeError);
@@ -577,6 +587,9 @@ static void calculatePath(App *a, Request *r) {
     if (a->routeError) return;
     a->pathCount = r->pathCount;
     a->distance = r->distance;
+    a->regional = r->regional;
+    a->readyX = a->itinerary[0].x;
+    a->readyY = a->itinerary[0].y;
     a->gap = r->gap;
 #ifdef PALM_BENCH
     a->routeTick=TimGetTicks();
@@ -595,6 +608,8 @@ static void calculatePath(App *a, Request *r) {
     if (!r->regional && a->view->shift > 5) a->view->shift = 5;
     remember(&a->recent,17,&a->itinerary[a->count-1],false);
     a->opened = idle;
+    /* Show the first instruction with the route. */
+    if (a->guidanceOn && a->gps.valid) followRoute(a);
 }
 
 static void preview(App *a) {
@@ -602,6 +617,7 @@ static void preview(App *a) {
     Int32 left, right, top, bottom, x, y, span;
     UInt16 i;
     if (a->count < 2) { a->routeError = 3; return; }
+    if (a->quiet) closeMap(a);
     if (a->error || a->file || !a->loaded) { a->routeError = a->error ? 6 : 1; return; }
     left = right = a->itinerary[0].x;
     top = bottom = a->itinerary[0].y;
@@ -800,7 +816,7 @@ static void navigate(App *a, UInt16 id) {
         v->shift=3;
         if (a->gps.valid) {
             v->x=a->gps.pos.x; v->y=a->gps.pos.y;
-            if (a->pendingGPS && !a->file) routeFromGPS(a);
+            if (a->pendingGPS && !loading(a)) routeFromGPS(a);
         }
         return;
     case gpsPanel: a->gpsParent=a->opened; a->opened=gpsPanel; return;
@@ -882,7 +898,7 @@ static void markers(App *a) {
         StrPrintF(s,"%d",i+1);
         text(x,y,s);
     }
-    if (!a->distance || a->file || a->error || a->guidanceOn) return;
+    if (!a->distance || loading(a) || a->error || a->guidanceOn) return;
     fill(0,0,a->w,17,TEAL);
     StrPrintF(s,"%s   ",modeName(a));
     distanceText(a,s+StrLen(s),a->distance);

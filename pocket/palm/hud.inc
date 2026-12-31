@@ -74,7 +74,7 @@ static UInt16 controls(App *a, Boolean draw, Coord x, Coord y) {
         }
         if (x>=a->w-22 && y>=top-46 && y<top-2) return y<top-24 ? plus : minus;
     }
-    if (y<BAR && !a->gps.valid && (a->connected || a->linkError) && !a->file && !a->error)
+    if (y<BAR && !a->gps.valid && (a->connected || a->linkError) && !loading(a) && !a->error)
         return gpsPanel;
     return pan;
 }

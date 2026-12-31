@@ -44,7 +44,7 @@ static void mark(App *a, UInt16 id, UInt32 value) {
 static void markPhases(App *a) {
     UInt32 now=benchNow(a);
     UInt16 i;
-    for (i=0; i<PHASES; i++) markAt(a,200+i,now,a->a.spent[i]+a->b.spent[i]);
+    for (i=0; i<PHASES; i++) markAt(a,200+i,now,a->a.spent[i]+a->b.spent[i]+(a->third ? a->third->spent[i] : 0));
     markAt(a,250,now,a->readClock);
     markAt(a,251,now,a->reads);
     markAt(a,252,now,a->readBytes);
@@ -52,7 +52,7 @@ static void markPhases(App *a) {
 }
 
 static UInt32 screenState(App *a) {
-    return a->opened | (a->file ? 0x100UL : 0) | (a->loaded ? 0x200UL : 0) | (a->error ? 0x400UL : 0) |
+    return a->opened | (loading(a) ? 0x100UL : 0) | (a->loaded ? 0x200UL : 0) | (a->error ? 0x400UL : 0) |
         (a->pathCount ? 0x800UL : 0) | (a->guidanceOn ? 0x1000UL : 0) | (a->ahead ? 0x2000UL : 0) |
         (a->gps.valid ? 0x4000UL : 0) | (UInt32)a->pressed<<16;
 }
@@ -165,6 +165,7 @@ static void benchWrite(App *a) {
     FileRef f;
     mark(a,'H',a->initialFree);
     mark(a,'L',a->lowFree);
+    mark(a,'B',a->lowLargest);
     f=benchFile("/Navit/bench.bin",true);
     if (!f) return;
     head[0]=0x4e504231UL; head[1]=SysTicksPerSecond(); head[2]=a->markCount; head[3]=sizeof(Mark);

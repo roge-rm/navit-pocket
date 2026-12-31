@@ -66,6 +66,7 @@ static void airport(Place *p) {
 static void changeMap(App *a, UInt16 stage, UInt32 err) {
     Request *r = a->next;
     if (stage == readHome) {
+        if (a->quiet) closeMap(a);
         a->seedCount = a->seedIndex = 0;
         if (a->pending[0]) stage = readTowns;
     }
@@ -88,6 +89,7 @@ static void changeMap(App *a, UInt16 stage, UInt32 err) {
         } else if (!err) err = 2;
     }
     if (!err && stage == readyMap) {
+        dropSpare(a);
         a->next = a->view;
         a->view = r;
         r->x = r->originX;

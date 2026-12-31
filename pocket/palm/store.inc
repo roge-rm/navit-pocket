@@ -170,7 +170,8 @@ static void storeBegin(Request *r) {
     Word id, i;
     if (!k) return;
     k->open = NO_TILE;
-    if ((r->task && swap(r->task) != ROUTE_AREA) || !((Store *)swap(r->store))->limit) return;
+    /* The wide view would push out the tiles near the driver. */
+    if ((r->task && swap(r->task) != ROUTE_AREA) || (!r->task && swap(r->radius) > 6400) || !((Store *)swap(r->store))->limit) return;
     if (!swap(r->index)) k->load = (k->load+1) & 65535;
     useCover(r,k,&l);
     id = swap(r->refs[swap(r->index)]);
