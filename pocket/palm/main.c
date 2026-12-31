@@ -111,6 +111,7 @@ typedef struct {
     UInt32 lastPoll, lastFix, progress, cue, ahead, legEnd[8], lastRoute;
     UInt16 missed, nextStop;
     Boolean guidanceOn, pendingGPS;
+    UInt32 painted;
     Char query[32];
     Request a, b;
 } App;
@@ -477,6 +478,24 @@ static void paint(App *a) {
     controls(a,true,-1,-1);
     WinPopDrawState();
     MARK_STATE('q');
+    a->painted = TimGetTicks();
+}
+
+/* Update the tile count now and then. */
+static void progress(App *a) {
+    if (!a->left && TimGetTicks()-a->painted >= SysTicksPerSecond()/3) paint(a);
+}
+
+/* A press only changes the controls. */
+static void paintControls(App *a) {
+    RGBColorType white = {0,255,255,255};
+    MARK_STATE('p');
+    WinPushDrawState();
+    WinSetTextColorRGB(&white,NULL);
+    FntSetFont(boldFont);
+    controls(a,true,-1,-1);
+    WinPopDrawState();
+    MARK_STATE('q');
 }
 
 static void render(App *a) {
@@ -624,7 +643,7 @@ static void pollGPS(App *a) {
     Char buf[384];
     Point old=a->gps.pos;
     Boolean changed=false, wasValid=a->gps.valid;
-    if (!a->connected || now-a->lastPoll < rate/5) return;
+    if (!a->connected || now-a->lastPoll < rate/20) return;
     a->lastPoll=now;
 #ifdef PALM_BENCH
     if (!a->feeding)
@@ -675,7 +694,7 @@ static void eventLoop(App *a) {
     while (!a->done) {
         Int32 wait;
         if (!a->pressed) pollGPS(a);
-        wait=a->connected ? SysTicksPerSecond()/5 : evtWaitForever;
+        wait=a->connected ? SysTicksPerSecond()/20 : evtWaitForever;
         if (a->zoomShown && !a->pressed && !a->pinned) {
             UInt32 elapsed=TimGetTicks()-a->zoomTick, delay=4UL*SysTicksPerSecond();
             if (elapsed>=delay) {
@@ -724,10 +743,10 @@ static void eventLoop(App *a) {
             a->pressed = controls(a,false,e.screenX,e.screenY);
             a->dragged=false;
             a->edgeTap=a->pressed==pan && !a->zoomShown && !a->pinned && e.screenX>=a->w-22;
-            if (a->pressed!=pan || a->edgeTap) {
+            if (a->edgeTap || a->opened==waiting) {
                 if (a->edgeTap) revealZoom(a);
                 paint(a);
-            }
+            } else if (a->pressed!=pan) paintControls(a);
         } else if (e.eType == penMoveEvent && a->pressed == pan) {
             a->dx = e.screenX-a->downX;
             a->dy = e.screenY-a->downY;
@@ -753,7 +772,7 @@ static void eventLoop(App *a) {
                     changeMap(a,a->mapLoad,err);
                     render(a);
                     MARK_PHASES();
-                } else if (!a->left && !(a->index % 8)) paint(a);
+                } else progress(a);
                 continue;
             }
             if (a->next->task) {
@@ -763,7 +782,7 @@ static void eventLoop(App *a) {
                     if (!a->opened) update(a);
                     else paint(a);
                     MARK_PHASES();
-                } else if (!a->left && !(a->index % 8)) paint(a);
+                } else progress(a);
                 continue;
             }
             a->error = err;

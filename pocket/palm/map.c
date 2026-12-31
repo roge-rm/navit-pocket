@@ -117,6 +117,7 @@ typedef struct {
 } View;
 
 #include "areas.inc"
+#include "icon.inc"
 
 /* Each tile keeps its inflate window and the end of the last block across VFS reads. */
 typedef struct {
@@ -284,6 +285,11 @@ Word entry(void *emulator, Request *r, void *callback) {
     if (swap(r->op) == ROUTE) return route(r);
     if (swap(r->op) == DECODE) return decode(r);
     if (swap(r->op) == FETCH) return fetchTiles(r);
+    if (swap(r->op) == ICON) {
+        if (r->art) drawArt(r);
+        else drawZoom(r);
+        return 0;
+    }
     view.bits = (Pixel *)swap(r->pixels);
     view.width = swap(r->width);
     view.height = swap(r->height);

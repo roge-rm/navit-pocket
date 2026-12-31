@@ -1,4 +1,4 @@
-#define TILE 40
+#define TILE ICON_SIZE
 
 static Boolean loadArt(App *a) {
     Err err;
@@ -11,34 +11,30 @@ static Boolean loadArt(App *a) {
     return a->small!=NULL;
 }
 
-static void drawIcon(App *a, UInt16 index, Coord x, Coord y, Boolean pressed) {
-    UInt16 *dst=BmpGetBits(a->icon), i;
-    UInt8 *src=(UInt8 *)(a->icons+256)+(UInt32)index*TILE*TILE;
-    for (i=0;i<TILE*TILE;i++)
-        dst[i]=pressed && src[i]==src[0] ? 0x1370 : a->icons[src[i]];
+static void showIcon(App *a, Coord x, Coord y, UInt32 look) {
+    Request *r=a->view;
+    r->op=ICON;
+    r->icon=(UInt32)BmpGetBits(a->icon);
+    r->look=look;
+    PceNativeCall(a->fn,r);
     WinDrawBitmap((BitmapType *)a->small,x-TILE/4,y-TILE/4);
 }
 
-/* Blend over the cached road bitmap without changing it. */
+static void drawIcon(App *a, UInt16 index, Coord x, Coord y, Boolean pressed) {
+    Request *r=a->view;
+    r->art=(UInt32)(a->icons+256)+(UInt32)index*TILE*TILE;
+    r->under=(UInt32)a->icons;
+    showIcon(a,x,y,pressed ? iconPressed : 0);
+}
+
 static void zoomDisc(App *a, UInt16 id, Coord cx, Coord cy, Boolean disabled) {
-    UInt16 *dst=BmpGetBits(a->icon), *base=BmpGetBits(a->bitmap);
-    Coord x,y;
-    for (y=-TILE/2;y<TILE/2;y++) {
-        Coord row=(cy-a->dy)*2+y;
-        for (x=-TILE/2;x<TILE/2;x++) {
-            Coord col=(cx-a->dx)*2+x;
-            Int16 d=(2*x+1)*(2*x+1)+(2*y+1)*(2*y+1);
-            UInt16 pixel=a->night ? 0x1947 : 0xf7bd;
-            if (a->loaded && col>=0 && row>=0 && col<2*a->w && row<2*(a->h-BAR))
-                pixel=base[(UInt32)row*2*a->w+col];
-            if (d<=24*24) {
-                pixel=a->pressed==id ? 0x0370 : ((pixel>>2)&0x39e7)+0x0907;
-                if ((y>=-1 && y<1 && x>=-6 && x<6) ||
-                    (id==plus && x>=-1 && x<1 && y>=-6 && y<6))
-                    pixel=disabled ? 0x8c91 : 0xffff;
-            } else if (d<=26*26) pixel=0xffff;
-            *dst++=pixel;
-        }
-    }
-    WinDrawBitmap((BitmapType *)a->small,cx-TILE/4,cy-TILE/4);
+    Request *r=a->view;
+    r->art=0;
+    r->under=a->loaded ? (UInt32)BmpGetBits(a->bitmap) : 0;
+    r->width=2*a->w;
+    r->height=2*(a->h-BAR);
+    r->night=a->night;
+    r->column=2*(cx-a->dx);
+    r->row=2*(cy-a->dy);
+    showIcon(a,cx,cy,(a->pressed==id ? iconPressed : 0) | (id==plus ? iconPlus : 0) | (disabled ? iconDisabled : 0));
 }

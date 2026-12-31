@@ -14,6 +14,9 @@
 #define ROUTE 4
 #define GUIDE 5
 #define FETCH 6
+#define ICON 7
+#define ICON_SIZE 40
+enum { iconPressed=1, iconPlus=2, iconDisabled=4 };
 #define STORE_BLOCKS 16
 #define STORE_WORDS 2048
 #include "bench.h"
@@ -69,6 +72,9 @@ typedef struct {
     unsigned long indexed, night;
     /* Tile being read, room to keep around the area, and tiles after it that are in the store. */
     unsigned long store, index, slack, held[MAX_TILES/32];
+    /* Icon pixels, its art or 0 for a zoom button, the palette or map bitmap, and the button's place in that. */
+    unsigned long icon, art, under, look;
+    long column, row;
     /* Native-only fields, valid during one ARM call. */
     void *emulator;
     unsigned long (*allocate)(void *, unsigned long, void *, unsigned long);
