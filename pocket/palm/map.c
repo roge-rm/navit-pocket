@@ -84,6 +84,7 @@ static Line *lineAt(Request *r, Word i) {
 
 static int matchName(const char *, const char *);
 /* Call MemPtrNew through PACE. Store the pointer in 68K byte order for cleanup. */
+static Word storeBlock(Request *);
 static int reserveBytes(Request *r, Word *slot, Word size) {
     Word bytes = swap(size);
     if (!*slot && r->allocate)
@@ -93,6 +94,7 @@ static int reserveBytes(Request *r, Word *slot, Word size) {
         *slot=r->areas;
         r->areas=r->areaUsed=0;
     }
+    if (!*slot && size<=BLOCK) *slot = storeBlock(r);
     if (!*slot) r->exhausted = 1;
     return *slot != 0;
 }
@@ -138,30 +140,37 @@ voidpf zcalloc(voidpf opaque, uInt n, uInt size) {
 
 void zcfree(voidpf opaque, voidpf p) {}
 
+/* Regional routes keep more turn rules in unused road blocks. */
+static void linkTurns(Request *r) {
+    int i;
+    if (r->regional && r->turns)
+        for (i=0; i<3; i++) ((Turns *)swap(r->turns))->extra[i] = r->cache[REGIONAL_BLOCKS+i];
+}
+
 #include "records.inc"
 
 static int consume(Request *r, Stream *s, Word size) {
     Byte *out = (Byte *)swap(r->tile);
     Word *words = (Word *)out, n, used = 0;
     Load l;
+    Kit *kit = kitOf(r);
     int err = 0;
     if (size > swap(r->size)-s->bytes) return 15;
     s->bytes += size;
     s->checksum = crc32(s->checksum, out+s->held, size);
     size += s->held;
     startLoad(r,&l);
-    if (r->regional && r->turns)
-        for (n=0; n<3; n++) ((Turns *)swap(r->turns))->extra[n] = r->cache[REGIONAL_BLOCKS+n];
+    linkTurns(r);
     n = size>>2;
     while (used < n) {
         Word len = words[used]+1;
         if (s->pos || len > BLOCK/4) {
             /* Only an item longer than the whole buffer is read in parts. */
-            used += readWords(r,s,&l,words+used,n-used,&err);
+            used += readWords(r,s,kit,&l,words+used,n-used,&err);
         } else {
             if (len < 3 || len > swap(r->size)/4) return 16;
             if (len > n-used) break;
-            err = readRecord(r,s,&l,words+used,len);
+            err = readRecord(r,s,kit,&l,words+used,len);
             used += len;
         }
         if (err) return err;
@@ -188,6 +197,7 @@ static int decode(Request *r) {
         z->zfree = zcfree;
         z->opaque = s;
         if (swap(r->method) == 8 && inflateInit2(z, -15) != Z_OK) return 11;
+        storeBegin(r);
     }
     z->next_in = (Byte *)swap(r->input);
     z->avail_in = swap(r->packed);
@@ -218,7 +228,8 @@ static int decode(Request *r) {
     } else return 13;
     if (r->end && (s->pos || s->held || s->bytes != swap(r->size) ||
                    s->checksum != swap(r->crc))) return 14;
-    return 0;
+    if (r->end) storeEnd(r);
+    return r->exhausted;
 }
 
 static void draw(View *view, Line *l, int radius, Pixel ink) {
@@ -272,6 +283,7 @@ Word entry(void *emulator, Request *r, void *callback) {
     if (swap(r->op) == FIND) return findPlaces(r);
     if (swap(r->op) == ROUTE) return route(r);
     if (swap(r->op) == DECODE) return decode(r);
+    if (swap(r->op) == FETCH) return fetchTiles(r);
     view.bits = (Pixel *)swap(r->pixels);
     view.width = swap(r->width);
     view.height = swap(r->height);

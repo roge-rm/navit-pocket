@@ -24,10 +24,6 @@ static void benchRoute(App *a) FAR;
 static void benchWrite(App *a) FAR;
 static void benchRedraw(App *a) FAR;
 static Boolean benchReceive(App *a, UInt32 now) FAR;
-static void listMaps(App *a) FAR;
-static void changeMap(App *a, UInt16 stage, UInt32 err) FAR;
-static void navigate(App *a, UInt16 id) FAR;
-static void remember(Book *b, UInt16 id, Place *p, Boolean remove) FAR;
 
 static UInt32 benchNow(App *a) {
     return TimGetTicks();

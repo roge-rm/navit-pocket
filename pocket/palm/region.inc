@@ -1,6 +1,6 @@
 /* Limits of the area being loaded in native byte order, and how far it has come. */
 typedef struct {
-    int cx, cy, radius, points, px[8], py[8], west, east, south, north;
+    int cx, cy, radius, points, px[8], py[8], west, east, south, north, slack;
     Word task, access, used, count;
 } Load;
 
@@ -13,6 +13,7 @@ static void startLoad(Request *r, Load *l) {
     l->access = 256U << swap(r->mode);
     l->used = swap(r->lines);
     l->count = swap(r->count);
+    l->slack = 0;
     l->points = r->regional ? swap(r->pointCount) : 0;
     l->west = l->south = 20015087;
     l->east = l->north = -20015087;
@@ -33,13 +34,15 @@ static int boxDetail(const Load *l, int left, int bottom, int right, int top) {
         int dx = left > px ? left-px : px-right;
         int dy = bottom > py ? bottom-py : py-top;
         int d = dx > dy ? dx : dy;
+        if (!i) d -= l->slack;
         if (d <= 1500) return 18;
         if (d <= 6000) detail = 9;
         else if (d <= 12000 && detail < 8) detail = 8;
     }
     if (detail >= 0) return detail;
-    return left <= l->east+24000 && right >= l->west-24000 &&
-           bottom <= l->north+24000 && top >= l->south-24000 ? 6 : -1;
+    i = 24000+l->slack;
+    return left <= l->east+i && right >= l->west-i &&
+           bottom <= l->north+i && top >= l->south-i ? 6 : -1;
 }
 
 /* The detail a road type needs before it is kept. */

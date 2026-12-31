@@ -79,6 +79,8 @@ typedef struct {
     FileRef file;
     UInt32 position, dir, total, index, offset, left, known, pins, error;
     Tile *tiles;
+    Store *store;
+    UInt32 storeDir, storeTotal;
     BitmapType *bitmap;
     BitmapTypeV3 *screen;
     FormType *form;
@@ -113,6 +115,13 @@ typedef struct {
     Request a, b;
 } App;
 typedef char AlignedRequests[(sizeof(App)%4 || sizeof(Request)%4) ? -1 : 1];
+
+/* One code resource holds 32 KB, so these go in a second one. */
+#define MORE __attribute__((section("more")))
+static void listMaps(App *a) MORE;
+static void changeMap(App *a, UInt16 stage, UInt32 err) MORE;
+static void navigate(App *a, UInt16 id) MORE;
+static void remember(Book *b, UInt16 id, Place *p, Boolean remove) MORE;
 
 #ifdef PALM_BENCH
 static UInt32 sampleHeap(App *a) {
@@ -193,6 +202,37 @@ static void closeMap(App *a) {
 
 static FileRef regionFile(UInt16 vol, const Char *name);
 
+/* The store grows into what the area and its graph leave free. */
+static void storeLimit(App *a) {
+    UInt32 bytes, largest, keep = a->next->regional ? 2200000UL : 1300000UL;
+    UInt16 i, n = 0;
+    if (!a->store) return;
+    MemHeapFreeBytes(0,&bytes,&largest);
+    for (i=0; i<STORE_BLOCKS; i++) if (a->store->blocks[i]) n++;
+    if (bytes > keep) n += (bytes-keep)/BLOCK;
+    a->store->limit = n > STORE_BLOCKS ? STORE_BLOCKS : n;
+}
+
+static void dropStore(App *a) {
+    UInt16 i;
+    if (!a->store) return;
+    for (i=0; i<STORE_BLOCKS; i++) {
+        if (a->store->blocks[i]) MemPtrFree((void *)a->store->blocks[i]);
+        a->store->blocks[i] = 0;
+    }
+    a->store->native[0] = 0;
+}
+
+/* Kept tiles make way when the heap is full. */
+static UInt32 grab(App *a, UInt32 size) {
+    void *p = MemPtrNew(size);
+    if (!p) {
+        dropStore(a);
+        p = MemPtrNew(size);
+    }
+    return (UInt32)p;
+}
+
 static UInt32 openMap(App *a) {
     UInt8 h[98];
     UInt32 size, iter = vfsIteratorStart;
@@ -202,15 +242,15 @@ static UInt32 openMap(App *a) {
     if (!r->task || r->task == ROUTE_AREA) {
         for (i=0; i<CACHE_BLOCKS; i++) {
             if (i && (!r->regional || i<REGIONAL_BLOCKS)) continue;
-            r->cache[i] = (UInt32)MemPtrNew(BLOCK);
+            r->cache[i] = grab(a,BLOCK);
             if (!r->cache[i]) return 1;
         }
-        r->turns = (UInt32)MemPtrNew(sizeof(Turns));
+        r->turns = grab(a,sizeof(Turns));
         if (!r->turns) return 1;
         MemSet((void *)r->turns,sizeof(Turns),0);
         if (!r->regional && r->radius <= 6400) {
             Turns *t = (Turns *)r->turns;
-            t->extra[0] = (UInt32)MemPtrNew(BLOCK);
+            t->extra[0] = grab(a,BLOCK);
             if (!t->extra[0]) return 1;
         }
     }
@@ -218,10 +258,10 @@ static UInt32 openMap(App *a) {
     r->placeCount = 0;
     MemSet(r->scratch.placeHash,sizeof(r->scratch.placeHash),0);
     if (r->task != ROUTE_AREA || r->regional) {
-        r->places[0] = (UInt32)MemPtrNew(BLOCK);
+        r->places[0] = grab(a,BLOCK);
         if (!r->places[0]) return 1;
     }
-    if (!r->task) r->areas=(UInt32)MemPtrNew(BLOCK);
+    if (!r->task) r->areas=grab(a,BLOCK);
     SAMPLE();
     while (iter != vfsIteratorStop && !VFSVolumeEnumerate(&vol, &iter)) {
         a->file = regionFile(vol,a->mapLoad ? a->pending : a->region);
@@ -235,6 +275,15 @@ static UInt32 openMap(App *a) {
     a->dir = le32(h+48);
     a->total = le32(h+32);
     if (!a->total || a->dir > size || a->total > (size-a->dir)/72) return 22;
+    if (a->store && (a->dir != a->storeDir || a->total != a->storeTotal)) {
+        a->store->native[0] = 0;
+        a->storeDir = a->dir;
+        a->storeTotal = a->total;
+    }
+    r->mode = a->mode;
+    r->slack = !r->task ? 4608 : r->regional ? 4000 : 3616;
+    MemSet(r->held,sizeof(r->held),0);
+    storeLimit(a);
     r->refs[0] = a->total-1;
     r->count = 1;
     r->lines = a->index = a->left = a->known = 0;
@@ -244,13 +293,15 @@ static UInt32 openMap(App *a) {
 /* Read the directory entries of the tiles queued so far. Neighbours share one read. */
 static Boolean readDirectory(App *a) {
     Request *r = a->next;
-    UInt16 order[32], n = 0, i, j;
-    UInt8 *page = (UInt8 *)r->tile;
-    for (; n<32 && a->known<r->count; a->known++) {
-        UInt32 id = r->refs[a->known];
+    UInt16 order[32], n = 0, i, j, k;
+    UInt8 *page = (UInt8 *)r->tile, *held = (UInt8 *)r->held;
+    for (; a->known<r->count; a->known++) a->tiles[a->known].packed = 0;
+    for (k=a->index; n<32 && k<r->count; k++) {
+        UInt32 id = r->refs[k];
+        if (a->tiles[k].packed || (k!=a->index && (held[k>>3] & (1<<(k&7))))) continue;
         if (id >= a->total) return false;
         for (i=n++; i && r->refs[order[i-1]]>id; i--) order[i] = order[i-1];
-        order[i] = a->known;
+        order[i] = k;
     }
     for (i=0; i<n; i=j) {
         UInt32 first = r->refs[order[i]], last = first, name = first+1 == a->total ? 5 : 14;
@@ -284,8 +335,16 @@ static UInt32 step(App *a) {
     UInt32 err, size, skip = 0;
     Boolean first = !a->left;
     if (first) {
-        Tile *t = a->tiles+a->index;
-        if (a->index >= a->known && !readDirectory(a)) return 23;
+        Tile *t;
+        r->index = a->index;
+        if (r->store && r->task == ROUTE_AREA) {
+            r->op = FETCH;
+            err = PceNativeCall(a->fn, r);
+            a->index = r->index;
+            if (err || a->index == r->count) return err;
+        }
+        t = a->tiles+a->index;
+        if ((a->index >= a->known || !t->packed) && !readDirectory(a)) return 23;
         a->offset = t->offset;
         a->left = t->packed;
         r->size = t->size;
@@ -483,6 +542,10 @@ static void resize(App *a) {
     if (a->bitmap) BmpDelete(a->bitmap);
     a->screen = NULL;
     a->bitmap = BmpCreate(2*a->w,2*(a->h-BAR),16,NULL,&err);
+    if (!a->bitmap) {
+        dropStore(a);
+        a->bitmap = BmpCreate(2*a->w,2*(a->h-BAR),16,NULL,&err);
+    }
     if (a->bitmap) a->screen = BmpCreateBitmapV3(a->bitmap,kDensityDouble,BmpGetBits(a->bitmap),NULL);
     if (!a->screen) { a->error = 1; a->done = true; }
     else update(a);
@@ -768,6 +831,9 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     restore(a);
     a->path = MemPtrNew(4096UL*(sizeof(Point)+1));
     a->tiles = MemPtrNew(MAX_TILES*sizeof(Tile));
+    a->store = MemPtrNew(sizeof(Store));
+    if (a->store) MemSet(a->store,sizeof(Store),0);
+    a->a.store = a->b.store = (UInt32)a->store;
     a->fn = loadCode(&a->image);
 #ifdef PALM_BENCH
     if (!a->fn) goto done;
@@ -843,6 +909,8 @@ done:
     release(a->a.tile);
     release(a->a.arena);
     release((UInt32)a->image);
+    dropStore(a);
+    if (a->store) MemPtrFree(a->store);
 #ifdef PALM_BENCH
     if (a->marks) benchWrite(a);
     release((UInt32)a->marks);

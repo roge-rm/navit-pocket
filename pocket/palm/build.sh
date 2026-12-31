@@ -24,14 +24,10 @@ with open("npYt03e8.bin", "wb") as out:
 TABLE
 python3 "$src/art.py"
 pilrc -q launcher.rcp
-pack=(Navit.prc "Navit Pocket" rmrf)
-parts=()
-if [[ ${PALM_BENCH:-0} == 1 ]]; then
-    printf 'application { "Navit Pocket" rmrf }\nmultiple code { "bench" }\n' > bench.def
-    m68k-palmos-multigen bench.def
-    m68k-palmos-gcc -c bench-sections.s
-    parts=(bench-sections.o bench-sections.ld)
-    pack=(-o Navit.prc bench.def)
-fi
-m68k-palmos-gcc -Os -Wall -Wno-unknown-pragmas "${flags[@]}" -L"$sdk/lib/m68k-palmos-coff" "$src/main.c" "${parts[@]}" -o launcher
-build-prc "${pack[@]}" launcher armc03e8.bin npRL03e8.bin npUI03e8.bin npYt03e8.bin tAIB03e8.bin tAIB03e9.bin tver0001.bin tAIN03e8.bin
+sections='"more"'
+if [[ ${PALM_BENCH:-0} == 1 ]]; then sections+=' "bench"'; fi
+printf 'application { "Navit Pocket" rmrf }\nmultiple code { %s }\n' "$sections" > navit.def
+m68k-palmos-multigen navit.def
+m68k-palmos-gcc -c navit-sections.s
+m68k-palmos-gcc -Os -Wall -Wno-unknown-pragmas "${flags[@]}" -L"$sdk/lib/m68k-palmos-coff" "$src/main.c" navit-sections.o navit-sections.ld -o launcher
+build-prc -o Navit.prc navit.def launcher armc03e8.bin npRL03e8.bin npUI03e8.bin npYt03e8.bin tAIB03e8.bin tAIB03e9.bin tver0001.bin tAIN03e8.bin

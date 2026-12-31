@@ -13,6 +13,9 @@
 #define FIND 3
 #define ROUTE 4
 #define GUIDE 5
+#define FETCH 6
+#define STORE_BLOCKS 16
+#define STORE_WORDS 2048
 #include "bench.h"
 enum { straightAhead, turnLeft, turnRight, turnBack, atEnd, offRoute };
 #define RESULTS 40
@@ -38,6 +41,11 @@ typedef struct {
     char name[55];
 } Place;
 
+/* Tiles kept for later routes. The launcher owns the blocks and says how many there can be. */
+typedef struct {
+    unsigned long blocks[STORE_BLOCKS], limit, native[STORE_WORDS];
+} Store;
+
 typedef struct {
     unsigned long width, height, shift, radius, task, regional, townStart;
     long x, y, originX, originY;
@@ -59,6 +67,8 @@ typedef struct {
         } draw;
     } scratch;
     unsigned long indexed, night;
+    /* Tile being read, room to keep around the area, and tiles after it that are in the store. */
+    unsigned long store, index, slack, held[MAX_TILES/32];
     /* Native-only fields, valid during one ARM call. */
     void *emulator;
     unsigned long (*allocate)(void *, unsigned long, void *, unsigned long);

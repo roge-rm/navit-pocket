@@ -107,8 +107,10 @@ static Word roadFlags(const Word *w, Word pos, Word len, int *found) {
     return flags;
 }
 
+#include "store.inc"
+
 /* An item longer than the inflate buffer arrives in parts. Returns the words used. */
-static Word readWords(Request *r, Stream *s, Load *l, const Word *data, Word n, int *err) {
+static Word readWords(Request *r, Stream *s, Kit *kit, Load *l, const Word *data, Word n, int *err) {
     Word used = 0;
     while (used < n) {
         Word w = data[used++];
@@ -118,6 +120,8 @@ static Word readWords(Request *r, Stream *s, Load *l, const Word *data, Word n, 
             s->len = w+1;
         } else if (s->pos == 1) {
             s->type = w;
+            /* Too long to keep. */
+            if (kit && (roadLayer(w) >= 0 || w == type_submap || w == type_countryindex)) kit->open = NO_TILE;
         } else if (s->pos == 2) {
             if ((w & 1) || w > s->len-3) { *err = 16; break; }
             s->coords = w;
@@ -160,27 +164,35 @@ static Word readWords(Request *r, Stream *s, Load *l, const Word *data, Word n, 
     return used;
 }
 
-static int readRecord(Request *r, Stream *s, Load *l, const Word *w, Word len) {
+static int readRecord(Request *r, Stream *s, Kit *kit, Load *l, const Word *w, Word len) {
     Word type = w[1], coords = w[2];
     if ((coords & 1) || coords > len-3) return 16;
+    if (kit && kit->open == NO_TILE) kit = 0;
     if (l->task == TOWN_INDEX || type == type_countryindex) {
         int err = 0;
-        if (l->task == TOWN_INDEX || r->regional) readWords(r,s,l,w,len,&err);
+        if (l->task == TOWN_INDEX || r->regional) readWords(r,s,0,l,w,len,&err);
+        if (kit) storeRecord(r,kit,w,len,keptItem,0);
         return err;
     }
     if (type >= type_line && type < type_area) {
         if (type == type_street_turn_restriction_no || type == type_street_turn_restriction_only) {
-            if (coords == 6 || coords == 8) return addTurn(r,l,(const int *)w+3,coords,type);
-        } else if (r->cache[0] && coords >= 4 && roadLayer(type) >= 0) {
+            if (coords != 6 && coords != 8) return 0;
+            if (kit) storeRecord(r,kit,w,3+coords,type == type_street_turn_restriction_only ? keptOnly : keptNo,coords);
+            return addTurn(r,l,(const int *)w+3,coords,type);
+        } else if ((kit || r->cache[0]) && coords >= 4 && roadLayer(type) >= 0) {
             int found, err;
             Word flags = roadFlags(w,3+coords,len,&found), access = roadAccess(type,flags,found);
+            if (kit && (access & kit->access)) storeRoad(r,kit,(const int *)w+3,coords/2,type,access);
             if ((l->task != ROUTE_AREA || (access & l->access)) &&
                 (err = addRoads(r,l,(const int *)w+3,coords/2,type,access))) return err;
         }
     } else if (type == type_submap) {
         if (coords != 4 || len != 14) return 17;
+        if (kit) storeRecord(r,kit,w,len,keptSubmap,2);
         return addSubmap(r,l,w);
     } else if (r->areas && type >= type_area) areaRecord(r,w,len);
+    else if (kit && type >= type_town_label_5e4 && type <= type_town_label_1e7 && coords)
+        storeRecord(r,kit,w,len,keptItem,coords);
     if (r->places[0]) placeRecord(r,l,&s->place,w,len);
     return 0;
 }
