@@ -72,6 +72,64 @@ static void areaWord(Request *r, AreaState *a, PlaceState *p, Word pos, Word len
     }
 }
 
+/* The same for a whole item. Most areas are rejected by their bounds before any point is stored. */
+static void areaRecord(Request *r, const Word *w, Word len) {
+    int radius=swap(r->radius), step=radius<=2000 ? 4 : radius<=4608 ? 20 : 32;
+    int cx=swap(r->originX), cy=swap(r->originY), kind=surface(w[1]);
+    int start=swap(r->areaUsed), end=start+6, ring=end;
+    int left=32767, right=-32767, top=32767, bottom=-32767;
+    short *buf=(short *)swap(r->areas), *h=buf+start;
+    Word pos=3, stop=3+w[2];
+    if (!kind || w[2]<6) return;
+    for (;pos<stop;pos+=2) {
+        int x=(int)w[pos]-cx, y=cy-(int)w[pos+1];
+        if (x<left) left=x;
+        if (x>right) right=x;
+        if (y<top) top=y;
+        if (y>bottom) bottom=y;
+    }
+    if (left< -32767 || right>32767 || top< -32767 || bottom>32767 ||
+        left>radius || right< -radius || top>radius || bottom< -radius ||
+        right-left<2*step || bottom-top<2*step) return;
+    left=top=32767;
+    right=bottom=-32767;
+    pos=3;
+    for (;;) {
+        int lastX=0, lastY=0;
+        for (;pos<stop;pos+=2) {
+            int x=(int)w[pos]-cx, y=cy-(int)w[pos+1];
+            if (end+2>(int)(BLOCK/2) || x< -32767 || x>32767 || y< -32767 || y>32767) return;
+            if (end==ring || x-lastX>=step || lastX-x>=step || y-lastY>=step || lastY-y>=step) {
+                buf[end++]=lastX=x; buf[end++]=lastY=y;
+                if (x<left) left=x;
+                if (x>right) right=x;
+                if (y<top) top=y;
+                if (y>bottom) bottom=y;
+            }
+        }
+        /* Find the next inner ring among the attributes. */
+        for (;;) {
+            Word n;
+            if (pos+1>=len) goto done;
+            n=w[pos];
+            stop=n && n<len-pos ? pos+1+n : len;
+            if (w[pos+1]==place_attr_poly_hole && stop>pos+2) break;
+            pos=stop;
+        }
+        if (end+2>(int)(BLOCK/2) || stop-pos-3!=2*w[pos+2] || w[pos+2]<3 || end-ring<6) return;
+        buf[end++]=RING_BREAK;
+        buf[end++]=0;
+        ring=end;
+        pos+=3;
+    }
+done:
+    if (end-ring<6 || left>radius || right< -radius || top>radius || bottom< -radius ||
+        right-left<2*step || bottom-top<2*step) return;
+    h[0]=end-start; h[1]=kind;
+    h[2]=left; h[3]=top; h[4]=right; h[5]=bottom;
+    r->areaUsed=swap(end);
+}
+
 /* The Palm ARM target has no integer divide. The slope is in 1/256 pixel units. */
 static int slope(int dx, unsigned dy) {
     unsigned n=(dx<0 ? -dx : dx)*256U, bit=1, q=0;

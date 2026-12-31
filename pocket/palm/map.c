@@ -33,9 +33,35 @@ Word benchClock(void);
 #endif
 #endif
 
+/* Tiles are copied in and out of the inflate window, so move words where the ends allow it. */
 void *memcpy(void *to, const void *from, size_t n) {
     unsigned char *p = to;
     const unsigned char *q = from;
+    if (n >= 16) {
+        Word *out;
+        while ((Word)p & 3) { *p++ = *q++; n--; }
+        out = (Word *)p;
+        if (!((Word)q & 3)) {
+            const Word *in = (const Word *)q;
+            for (; n >= 16; n -= 16, out += 4, in += 4) {
+                Word a = in[0], b = in[1], c = in[2], d = in[3];
+                out[0] = a; out[1] = b; out[2] = c; out[3] = d;
+            }
+            q = (const unsigned char *)in;
+        } else {
+            unsigned low = ((Word)q & 3)*8, high = 32-low;
+            const Word *in = (const Word *)(q-((Word)q & 3));
+            Word held = *in++;
+            for (; n >= 12; n -= 8, out += 2, in += 2) {
+                Word a = in[0], b = in[1];
+                out[0] = held>>low | a<<high;
+                out[1] = a>>low | b<<high;
+                held = b;
+            }
+            q = (const unsigned char *)in-high/8;
+        }
+        p = (unsigned char *)out;
+    }
     while (n--) *p++ = *q++;
     return to;
 }
@@ -50,44 +76,6 @@ static unsigned carCost(Word type) {
     if (type == type_street_3_city || type == type_ramp) return 15;
     if (type == type_street_2_city || type == type_track_paved) return 20;
     return 60;
-}
-
-#include "region.inc"
-
-static int segment(Request *r, Line *out, int x, int y, int u, int v, Word type) {
-    int layer, cx = swap(r->originX), cy = swap(r->originY), radius = swap(r->radius);
-    if ((x < cx-radius && u < cx-radius) || (x > cx+radius && u > cx+radius) ||
-        (y < cy-radius && v < cy-radius) || (y > cy+radius && v > cy+radius)) return 0;
-    if (type == type_aeroway_runway || type == type_aeroway_taxiway)
-        layer = type == type_aeroway_runway ? 2 : 0;
-    else if ((type >= type_street_0 && type <= type_roundabout) || type == type_street_service)
-        layer = (type >= type_street_3_city && type <= type_highway_city) ||
-                (type >= type_street_3_land && type <= type_ramp) ? 3 : 1;
-    else if (type == type_street_nopass || type == type_street_pedestrian ||
-             type == type_living_street || type == type_street_parking_lane ||
-             (type >= type_bridleway && type <= type_track_grass) || type == type_path)
-        layer = 0;
-    else return 0;
-    if (!r->task && radius > 5000 && layer < 2) return 0;
-    if (r->regional) {
-        if (!regionalRoad(r,type,x,y,u,v)) return 0;
-        if (x < cx-524288 || x >= cx+524288 || u < cx-524288 || u >= cx+524288 ||
-            y <= cy-524288 || y > cy+524288 || v <= cy-524288 || v > cy+524288 ||
-            x-u > 46339 || u-x > 46339 || y-v > 46339 || v-y > 46339) return 0;
-        out->colour = (((unsigned)(x-cx)>>16)&15) | (((unsigned)(cy-y)>>12)&240)
-                    | (((unsigned)(u-cx)>>8)&3840) | (((unsigned)(cy-v)>>4)&61440);
-    } else {
-        if (x < cx-32767 || x > cx+32767 || u < cx-32767 || u > cx+32767 ||
-            y < cy-32767 || y > cy+32767 || v < cy-32767 || v > cy+32767) return 0;
-        out->colour = layer == 3 ? (carCost(type)<=10 ? 0xf4c5 : 0xfe0b) :
-                      layer == 2 ? 0x52ab : layer == 1 ? 0x8493 : 0xa556;
-    }
-    out->x = x-cx;
-    out->y = cy-y;
-    out->u = u-cx;
-    out->v = cy-v;
-    out->layer = layer | (carCost(type)<<2);
-    return 1;
 }
 
 static Line *lineAt(Request *r, Word i) {
@@ -113,6 +101,7 @@ static int reserveBlock(Request *r, Word *slot) {
     return reserveBytes(r,slot,BLOCK);
 }
 
+#include "region.inc"
 #include "places.inc"
 #include "distance.inc"
 #include "guide.inc"
@@ -127,16 +116,14 @@ typedef struct {
 
 #include "areas.inc"
 
-/* Each tile keeps its inflate window and partial record across VFS reads. */
+/* Each tile keeps its inflate window and the end of the last block across VFS reads. */
 typedef struct {
     z_stream z;
     PlaceState place;
     AreaState area;
-    Word first;
-    int turn[8];
-    Word allocated, checksum, bytes, partial, shift;
+    Word first, allocated, checksum, bytes, held;
     Word pos, len, type, coords, sub[14];
-    int x, y, u;
+    int x, y, u, turn[8];
 } Stream;
 
 voidpf zcalloc(voidpf opaque, uInt n, uInt size) {
@@ -151,109 +138,39 @@ voidpf zcalloc(voidpf opaque, uInt n, uInt size) {
 
 void zcfree(voidpf opaque, voidpf p) {}
 
-static int consume(Request *r, Stream *s, Byte *buf, Word size) {
-    int cx = swap(r->originX), cy = swap(r->originY), radius = swap(r->radius);
-    Word used = swap(r->lines), count = swap(r->count);
-    if (r->regional && r->turns) {
-        int i;
-        Turns *t = (Turns *)swap(r->turns);
-        for (i=0; i<3; i++) t->extra[i] = r->cache[REGIONAL_BLOCKS+i];
-    }
+#include "records.inc"
+
+static int consume(Request *r, Stream *s, Word size) {
+    Byte *out = (Byte *)swap(r->tile);
+    Word *words = (Word *)out, n, used = 0;
+    Load l;
+    int err = 0;
     if (size > swap(r->size)-s->bytes) return 15;
     s->bytes += size;
-    s->checksum = crc32(s->checksum, buf, size);
-    while (size) {
-        Word w;
-        if (!s->shift && size >= 4 && !((Word)buf & 3)) {
-            w = *(Word *)buf;
-            buf += 4;
-            size -= 4;
+    s->checksum = crc32(s->checksum, out+s->held, size);
+    size += s->held;
+    startLoad(r,&l);
+    if (r->regional && r->turns)
+        for (n=0; n<3; n++) ((Turns *)swap(r->turns))->extra[n] = r->cache[REGIONAL_BLOCKS+n];
+    n = size>>2;
+    while (used < n) {
+        Word len = words[used]+1;
+        if (s->pos || len > BLOCK/4) {
+            /* Only an item longer than the whole buffer is read in parts. */
+            used += readWords(r,s,&l,words+used,n-used,&err);
         } else {
-            s->partial |= (Word)*buf++ << s->shift;
-            size--;
-            s->shift += 8;
-            if (s->shift < 32) continue;
-            w = s->partial;
-            s->partial = s->shift = 0;
+            if (len < 3 || len > swap(r->size)/4) return 16;
+            if (len > n-used) break;
+            err = readRecord(r,s,&l,words+used,len);
+            used += len;
         }
-        if (!s->pos) {
-            if (w < 2 || w >= swap(r->size)/4) return 16;
-            s->first = used;
-            s->len = w+1;
-        } else if (s->pos == 1) {
-            s->type = w;
-        } else if (s->pos == 2) {
-            if ((w & 1) || w > s->len-3) return 16;
-            s->coords = w;
-        } else if (swap(r->task) == TOWN_INDEX || (r->regional && s->type == type_countryindex)) {
-            /* Country records point either to town tiles or another directory. */
-            PlaceState *p = &s->place;
-            if (s->type == type_countryindex && s->pos == p->attr+2 &&
-                p->key == place_attr_zipfile_ref) {
-                Word i;
-                for (i=0; i<count && swap(r->refs[i]) != w; i++) {}
-                if (i == count) {
-                    if (count == MAX_TILES) return 18;
-                    r->refs[count++] = swap(w);
-                }
-            }
-        } else if (s->type == type_submap) {
-            if (s->coords != 4 || s->len != 14) return 17;
-            s->sub[s->pos] = w;
-            if (s->pos == 12 && (!r->regional || (int)(s->sub[9]&65535) <=
-                roadDetail(r,s->sub[3],s->sub[4],s->sub[5],s->sub[6])) && (r->task || radius <= 5000 || (s->sub[9] & 0xffff) <= 9) &&
-                (int)s->sub[3] <= cx+radius && (int)s->sub[5] >= cx-radius &&
-                (int)s->sub[4] <= cy+radius && (int)s->sub[6] >= cy-radius) {
-                if (s->sub[11] != 0x20009 || count == MAX_TILES) return 18;
-                r->refs[count++] = swap(w);
-            }
-        } else if ((s->type == type_street_turn_restriction_no ||
-                    s->type == type_street_turn_restriction_only) &&
-                   (s->coords == 6 || s->coords == 8) && s->pos < 3+s->coords) {
-            s->turn[s->pos-3] = w;
-            if (s->pos == s->coords+2 && r->turns && (r->task || radius <= 5000)) {
-                Word k;
-                for (k=0; k<s->coords; k+=2) {
-                    if (!r->regional && (s->turn[k] < cx-32767 || s->turn[k] > cx+32767 ||
-                        s->turn[k+1] < cy-32767 || s->turn[k+1] > cy+32767)) break;
-                    s->turn[k] -= cx;
-                    s->turn[k+1] = cy-s->turn[k+1];
-                }
-                if (k == s->coords && s->turn[k-4] >= -radius && s->turn[k-4] <= radius &&
-                    s->turn[k-3] >= -radius && s->turn[k-3] <= radius &&
-                    (!r->regional || roadDetail(r,cx+s->turn[k-4],cy-s->turn[k-3],
-                                                  cx+s->turn[k-4],cy-s->turn[k-3]) >= 0) &&
-                    !recordTurn((Turns *)swap(r->turns),s->turn,k/2,
-                                                   s->type == type_street_turn_restriction_only)) return 20;
-            }
-        } else if (s->type >= type_line && s->type < type_area && s->pos < 3+s->coords) {
-            if (s->pos & 1) s->u = w;
-            else {
-                if (s->pos > 4 && r->cache[0]) {
-                    if (used == (r->regional ? REGIONAL_BLOCKS : CACHE_BLOCKS)*LINES_PER_BLOCK) return 19;
-                    if (!(used % LINES_PER_BLOCK) && !reserveBlock(r,&r->cache[used / LINES_PER_BLOCK])) return 1;
-                    used += segment(r, lineAt(r, used), s->x, s->y, s->u, w, s->type);
-                }
-                s->x = s->u;
-                s->y = w;
-            }
-        }
-        placeWord(r,&s->place,s->pos,s->len,s->type,s->coords,w);
-        if (r->areas && s->type>=type_area && (s->pos==2 || (s->pos>2 && s->area.kind)))
-            areaWord(r,&s->area,&s->place,s->pos,s->len,s->type,s->coords,w);
+        if (err) return err;
         if (r->exhausted) return 1;
-        if (++s->pos == s->len) {
-            if (used > s->first) {
-                Word i, access = roadAccess(s->type,s->place.flags,s->place.hasFlags);
-                if (swap(r->task) == ROUTE_AREA && !(access & (256U << swap(r->mode))))
-                    used = s->first;
-                else for (i=s->first; i<used; i++) lineAt(r,i)->layer |= access;
-            }
-            s->pos = 0;
-        }
     }
-    r->lines = swap(used);
-    r->count = swap(count);
+    s->held = size-4*used;
+    if (used) for (n=0; 4*n<s->held; n++) words[n] = words[used+n];
+    r->lines = swap(l.used);
+    r->count = swap(l.count);
     return 0;
 }
 
@@ -265,7 +182,7 @@ static int decode(Request *r) {
     PHASE_CLOCK
     if (r->begin) {
         Word i;
-        for (i=0; i<sizeof(*s); i++) ((Byte *)s)[i] = 0;
+        for (i=0; i<sizeof(*s)/4; i++) ((Word *)s)[i] = 0;
         s->allocated = sizeof(*s);
         z->zalloc = zcalloc;
         z->zfree = zcfree;
@@ -277,23 +194,29 @@ static int decode(Request *r) {
     if (swap(r->method) == 8) {
         int result;
         do {
-            z->next_out = out;
-            z->avail_out = BLOCK;
+            z->next_out = out+s->held;
+            z->avail_out = BLOCK-s->held;
             PHASE_START();
             result = inflate(z, Z_NO_FLUSH);
             PHASE_END(r,spentInflate);
             if (result != Z_OK && result != Z_STREAM_END) return 40-result;
-            err = consume(r, s, out, BLOCK-z->avail_out);
+            err = consume(r, s, BLOCK-s->held-z->avail_out);
             PHASE_END(r,spentRead);
             if (err) return err;
         } while (result != Z_STREAM_END && (z->avail_in || (r->end && !z->avail_out)));
         if (z->avail_in || (result == Z_STREAM_END) != !!r->end) return 13;
         if (r->end) inflateEnd(z);
     } else if (!r->method) {
-        err = consume(r, s, z->next_in, z->avail_in);
-        if (err) return err;
+        while (z->avail_in) {
+            Word n = BLOCK-s->held < z->avail_in ? BLOCK-s->held : z->avail_in;
+            memcpy(out+s->held,z->next_in,n);
+            z->next_in += n;
+            z->avail_in -= n;
+            err = consume(r, s, n);
+            if (err) return err;
+        }
     } else return 13;
-    if (r->end && (s->pos || s->shift || s->bytes != swap(r->size) ||
+    if (r->end && (s->pos || s->held || s->bytes != swap(r->size) ||
                    s->checksum != swap(r->crc))) return 14;
     return 0;
 }

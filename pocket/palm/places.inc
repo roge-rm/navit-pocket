@@ -163,6 +163,35 @@ static void placeText(PlaceState *p, Word w) {
     }
 }
 
+/* What to look for in an item. Kind stays 0 for those without a place. */
+static void placeKind(Request *r, PlaceState *p, Word type) {
+    if (!r->places[0]) return;
+    if (r->regional && (type < type_town_label_5e4 || type > type_town_label_1e7)) return;
+    if (type >= type_town_label && type <= type_district_label_1e7) {
+        p->kind = 4;
+        p->district = type >= type_district_label;
+        p->population = p->district ? 0 : type-type_town_label;
+    } else if (swap(r->task) == TOWN_INDEX) return;
+    else if ((type >= type_poi_lake && type < type_line) || type == type_poly_airport ||
+             type == type_poly_hospital || type == type_poly_park || type == type_poly_building ||
+             type == type_poly_university || type == type_poly_college) p->kind = 2;
+    else if ((type >= type_street_nopass && type <= type_roundabout) ||
+             type == type_street_service || type == type_street_pedestrian ||
+             type == type_living_street || type == type_cycleway ||
+             type == type_footway || type == type_path) p->kind = 1;
+}
+
+static char *placeField(PlaceState *p, Word key) {
+    switch (key) {
+    case place_attr_label: return p->label;
+    case place_attr_house_number: return p->number;
+    case place_attr_street_name: return p->street;
+    case place_attr_street_name_systematic: return p->ref;
+    case place_attr_town_name: case place_attr_district_name: return p->town;
+    default: return 0;
+    }
+}
+
 static void placeWord(Request *r, PlaceState *p, Word pos, Word len, Word type, Word coords, Word w) {
     if (pos == 0) {
         p->flags = p->hasFlags = p->kind = p->key = p->attr = 0;
@@ -171,20 +200,7 @@ static void placeWord(Request *r, PlaceState *p, Word pos, Word len, Word type, 
         p->street[0] = p->town[0] = p->label[0] = p->number[0] = p->ref[0] = 0;
     } else if (pos == 2) {
         p->next = 3+coords;
-        if (!r->places[0]) return;
-        if (r->regional && (type < type_town_label_5e4 || type > type_town_label_1e7)) return;
-        if (type >= type_town_label && type <= type_district_label_1e7) {
-            p->kind = 4;
-            p->district = type >= type_district_label;
-            p->population = p->district ? 0 : type-type_town_label;
-        } else if (swap(r->task) == TOWN_INDEX) return;
-        else if ((type >= type_poi_lake && type < type_line) || type == type_poly_airport ||
-                 type == type_poly_hospital || type == type_poly_park || type == type_poly_building ||
-                 type == type_poly_university || type == type_poly_college) p->kind = 2;
-        else if ((type >= type_street_nopass && type <= type_roundabout) ||
-                 type == type_street_service || type == type_street_pedestrian ||
-                 type == type_living_street || type == type_cycleway ||
-                 type == type_footway || type == type_path) p->kind = 1;
+        placeKind(r,p,type);
     } else if (pos < 3) return;
     else if (pos < 3+coords) {
         if (!p->kind) return;
@@ -206,14 +222,42 @@ static void placeWord(Request *r, PlaceState *p, Word pos, Word len, Word type, 
         p->key = w;
         if (p->best == ~0UL) return;
         p->length = p->prefix = 0;
-        if (w == place_attr_label) p->dst = p->label;
-        else if (w == place_attr_house_number) p->dst = p->number;
-        else if (w == place_attr_street_name) p->dst = p->street;
-        else if (w == place_attr_street_name_systematic) p->dst = p->ref;
-        else if (w == place_attr_town_name || w == place_attr_district_name) p->dst = p->town;
+        p->dst = placeField(p,w);
     } else if (p->key == place_attr_flags && pos == p->attr+2) {
         p->hasFlags = 1;
         p->flags = w;
     } else if (p->dst) placeText(p,w);
     if (pos+1 == len && p->kind) finishPlace(r,p);
+}
+
+/* Names are only read once the item is known to reach into the area. */
+static void placeRecord(Request *r, const Load *l, PlaceState *p, const Word *w, Word len) {
+    Word coords = w[2], pos, end;
+    p->kind = 0;
+    placeKind(r,p,w[1]);
+    if (!p->kind) return;
+    p->best = ~0UL;
+    for (pos=3; pos<3+coords; pos+=2) {
+        int x = w[pos], y = w[pos+1], dx = x-l->cx, dy = y-l->cy;
+        Word d;
+        if (r->regional) d = placeDistance(r,x,y);
+        else {
+            if (dx > l->radius || dx < -l->radius || dy > l->radius || dy < -l->radius) continue;
+            d = (Word)(dx*dx)+(Word)(dy*dy);
+        }
+        if (d < p->best) {
+            p->best = d;
+            p->x = x;
+            p->y = y;
+        }
+    }
+    if (p->best == ~0UL) return;
+    p->street[0] = p->town[0] = p->label[0] = p->number[0] = p->ref[0] = 0;
+    for (; pos+1<len; pos=end) {
+        end = w[pos] && w[pos] < len-pos ? pos+1+w[pos] : len;
+        p->dst = placeField(p,w[pos+1]);
+        p->length = p->prefix = 0;
+        for (pos+=2; pos<end && p->dst; pos++) placeText(p,w[pos]);
+    }
+    finishPlace(r,p);
 }

@@ -1,33 +1,67 @@
+/* Limits of the area being loaded in native byte order, and how far it has come. */
+typedef struct {
+    int cx, cy, radius, points, px[8], py[8], west, east, south, north;
+    Word task, access, used, count;
+} Load;
+
+static void startLoad(Request *r, Load *l) {
+    int i;
+    l->cx = swap(r->originX);
+    l->cy = swap(r->originY);
+    l->radius = swap(r->radius);
+    l->task = swap(r->task);
+    l->access = 256U << swap(r->mode);
+    l->used = swap(r->lines);
+    l->count = swap(r->count);
+    l->points = r->regional ? swap(r->pointCount) : 0;
+    l->west = l->south = 20015087;
+    l->east = l->north = -20015087;
+    for (i=0; i<l->points; i++) {
+        int px = l->px[i] = swap(r->points[i].x), py = l->py[i] = swap(r->points[i].y);
+        if (px < l->west) l->west = px;
+        if (px > l->east) l->east = px;
+        if (py < l->south) l->south = py;
+        if (py > l->north) l->north = py;
+    }
+}
+
 /* Keep local streets near the stops and larger roads between them. */
-static int roadDetail(Request *r, int x, int y, int u, int v) {
+static int boxDetail(const Load *l, int left, int bottom, int right, int top) {
     int i, detail = -1;
-    int left = x < u ? x : u, right = x > u ? x : u;
-    int bottom = y < v ? y : v, top = y > v ? y : v;
-    int west = 20015087, east = -20015087, south = west, north = east;
-    for (i=0; i<(int)swap(r->pointCount); i++) {
-        int px = swap(r->points[i].x), py = swap(r->points[i].y);
+    for (i=0; i<l->points; i++) {
+        int px = l->px[i], py = l->py[i];
         int dx = left > px ? left-px : px-right;
         int dy = bottom > py ? bottom-py : py-top;
         int d = dx > dy ? dx : dy;
         if (d <= 1500) return 18;
         if (d <= 6000) detail = 9;
         else if (d <= 12000 && detail < 8) detail = 8;
-        if (px < west) west = px;
-        if (px > east) east = px;
-        if (py < south) south = py;
-        if (py > north) north = py;
     }
     if (detail >= 0) return detail;
-    return left <= east+24000 && right >= west-24000 &&
-           bottom <= north+24000 && top >= south-24000 ? 6 : -1;
+    return left <= l->east+24000 && right >= l->west-24000 &&
+           bottom <= l->north+24000 && top >= l->south-24000 ? 6 : -1;
 }
 
-static int regionalRoad(Request *r, Word type, int x, int y, int u, int v) {
-    int level = roadDetail(r,x,y,u,v);
-    if (level < 0) return 0;
-    if (level == 18) return 1;
-    if (type == type_highway_land || type == type_highway_city || type == type_street_n_lanes || type == type_ramp) return 1;
-    if (level >= 8 && (type == type_street_4_city || type == type_street_4_land)) return 1;
-    return level >= 9 && (type == type_street_3_city || type == type_street_3_land ||
-                          type == type_street_2_city || type == type_street_2_land || type == type_roundabout);
+/* The detail a road type needs before it is kept. */
+static int roadLevel(Word type) {
+    switch (type) {
+    case type_highway_land: case type_highway_city: case type_street_n_lanes: case type_ramp: return 0;
+    case type_street_4_city: case type_street_4_land: return 8;
+    case type_street_3_city: case type_street_3_land: case type_street_2_city:
+    case type_street_2_land: case type_roundabout: return 9;
+    default: return 18;
+    }
+}
+
+/* Drawing order of the lines the map shows, or -1. */
+static int roadLayer(Word type) {
+    if (type == type_aeroway_runway) return 2;
+    if (type == type_aeroway_taxiway) return 0;
+    if ((type >= type_street_0 && type <= type_roundabout) || type == type_street_service)
+        return (type >= type_street_3_city && type <= type_highway_city) ||
+               (type >= type_street_3_land && type <= type_ramp) ? 3 : 1;
+    if (type == type_street_nopass || type == type_street_pedestrian ||
+        type == type_living_street || type == type_street_parking_lane ||
+        (type >= type_bridleway && type <= type_track_grass) || type == type_path) return 0;
+    return -1;
 }
