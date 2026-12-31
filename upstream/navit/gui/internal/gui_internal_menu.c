@@ -11,6 +11,7 @@
 #include "gui_internal_search.h"
 #include "gui_internal_widget.h"
 #include "navit_nls.h"
+#include "pocket_bench.h"
 #include "point.h"
 #include "xmlconfig.h"
 #include <glib.h>
@@ -321,6 +322,7 @@ void gui_internal_menu_render(struct gui_priv *this) {
     gui_internal_say(this, menu, 0);
     gui_internal_widget_pack(this, menu);
     gui_internal_widget_render(this, menu);
+    pocket_bench("menu_drawn", 0);
 }
 
 /**

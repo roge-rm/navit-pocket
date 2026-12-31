@@ -80,6 +80,7 @@
 #include "navit/search.h"
 #include "navit_nls.h"
 #include "plugin.h"
+#include "pocket_bench.h"
 #include "point.h"
 #include "route.h"
 #include "track.h"
@@ -2286,6 +2287,7 @@ void gui_internal_enter_setup(struct gui_priv *this) {
  * @param href The anchor of the HTML menu to display (or NULL to display the main menu)
  */
 void gui_internal_cmd_menu(struct gui_priv *this, int ignore, char *href) {
+    pocket_bench("menu_begin", 0);
     dbg(lvl_debug, "enter");
 #ifdef HAVE_API_WIN32_CE
     if (!this->root.children && (!href || this->mouse_button_clicked_on_map || !strcmp(href, "#Route")))
@@ -2602,6 +2604,7 @@ static void gui_internal_button(void *data, int pressed, int button, struct poin
             HWND window = graphics_get_data(gra, "wince_hwnd");
             if (window)
                 UpdateWindow(window);
+            pocket_bench("pressed", 1);
         }
 #endif
     } else {

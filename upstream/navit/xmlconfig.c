@@ -40,6 +40,7 @@
 #include "navit.h"
 #include "osd.h"
 #include "plugin.h"
+#include "pocket_bench.h"
 #include "point.h"
 #include "projection.h"
 #include "route.h"
@@ -652,6 +653,11 @@ static void start_element(xml_context *context, const gchar *element_name, const
     new->element = element_name;
     new->error = error;
     new->func = func;
+#ifdef POCKET_BENCH
+    /* Shows which part of navit.xml the launch is in. */
+    if (parent_name && (!g_ascii_strcasecmp(parent_name, "navit") || !g_ascii_strcasecmp(parent_name, "config")))
+        pocket_bench(func->name, 0);
+#endif
     new->object_func = NULL;
     *parent = new;
     if (!find_boolean(new, "enabled", 1, 0))

@@ -15,6 +15,11 @@ set(NAVIT_SRC announcement.c atom.c attr.c cache.c callback.c command.c config_.
 
 if(WINCE)
 	list(APPEND NAVIT_SRC splash_wince.c)
+	option(POCKET_BENCH "Log timings for pocket/dev/bench/wm.py" OFF)
+	if(POCKET_BENCH)
+		add_definitions(-DPOCKET_BENCH)
+		list(APPEND NAVIT_SRC pocket_bench.c)
+	endif()
 endif()
 
 if(NOT USE_PLUGINS)

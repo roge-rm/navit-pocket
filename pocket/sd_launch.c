@@ -11,6 +11,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR arguments, int
     WCHAR root[MAX_PATH], source[MAX_PATH], target[MAX_PATH], command[MAX_PATH + 24], *end;
     DWORD len, exit_code;
     PROCESS_INFORMATION process;
+#ifdef POCKET_BENCH
+    HANDLE shared = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 2 * sizeof(LARGE_INTEGER),
+                                       L"NavitPocketBench");
+    LARGE_INTEGER *times = MapViewOfFile(shared, FILE_MAP_WRITE, 0, 0, 0);
+    if (times)
+        QueryPerformanceCounter(&times[0]);
+#endif
 
     len = GetModuleFileNameW(NULL, root, MAX_PATH);
     if (!len || len >= MAX_PATH || !(end = wcsrchr(root, L'\\')))
@@ -29,6 +36,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR arguments, int
     if (!CopyFileW(source, target, TRUE))
         return launch_error(L"Could not copy Navit to temporary storage. Check navit-core.exe and free space.");
 
+#ifdef POCKET_BENCH
+    if (times)
+        QueryPerformanceCounter(&times[1]);
+#endif
     wsprintfW(command, L"--sd-root \"%s\"", root);
     if (!CreateProcessW(target, command, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &process)) {
         DeleteFileW(target);

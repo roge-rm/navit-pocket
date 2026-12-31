@@ -8,6 +8,7 @@
 #include "keys.h"
 #include "plugin.h"
 #include "point.h"
+#include "pocket_bench.h"
 #include "profile.h"
 #include "window.h"
 #include "xpm2bmp.h"
@@ -419,6 +420,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
             HDC hdc;
             profile(0, NULL);
             dbg(lvl_debug, "WM_PAINT");
+            pocket_bench(gra_priv->pan.x || gra_priv->pan.y ? "drag_begin" : "paint_begin", gra_priv->mode);
             overlay = gra_priv->overlays;
 
 #ifndef FAST_TRANSPARENCY
@@ -557,6 +559,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 #endif
             EndPaint(hwnd, &ps);
 #ifdef HAVE_API_WIN32_CE
+            pocket_bench(gra_priv->pan.x || gra_priv->pan.y ? "drag_end" : "paint_end",
+                         (ps.rcPaint.right - ps.rcPaint.left) * 10000 + ps.rcPaint.bottom - ps.rcPaint.top);
+#ifdef POCKET_BENCH
+            if (!pocket_bench_first_map && gra_priv->mode == draw_mode_end)
+                pocket_bench_first_map = GetTickCount();
+#endif
             if (check_bt_tray && fullscr)
                 restore_picker_focus(hwnd);
             if (gra_priv->mode == draw_mode_end)
@@ -1912,8 +1920,22 @@ static void event_win32_main_loop_run(void) {
 
     dbg(lvl_debug, "enter");
     while (GetMessage(&msg, 0, 0, 0)) {
+#ifdef POCKET_BENCH
+        DWORD started = GetTickCount();
+        if (msg.message == WM_LBUTTONDOWN || msg.message == WM_LBUTTONDBLCLK || msg.message == WM_KEYDOWN)
+            pocket_bench("down", started - msg.time);
+        else if (msg.message == WM_LBUTTONUP)
+            pocket_bench("up", started - msg.time);
+        else if (msg.message == WM_MOUSEMOVE)
+            pocket_bench("move", started - msg.time);
+#endif
         TranslateMessage(&msg); /*  Keyboard input.      */
         DispatchMessage(&msg);
+#ifdef POCKET_BENCH
+        started = GetTickCount() - started;
+        if (started >= 30)
+            pocket_bench("busy", started);
+#endif
     }
 }
 

@@ -25,6 +25,7 @@
 #include "item.h"
 #include "plugin.h"
 #include "vehicle.h"
+#include "pocket_bench.h"
 #include "splash_wince.h"
 #include <fcntl.h>
 #include <glib.h>
@@ -388,6 +389,8 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
             Sleep(20);
             continue;
         }
+        if (memchr(chunk_buffer, '\n', bytes_read))
+            pocket_bench("gps_line", bytes_read);
         g_mutex_lock(&priv->lock);
         if (bytes_read) {
             priv->link = POCKET_RECEIVING;
@@ -868,8 +871,10 @@ static void vehicle_wince_io(struct vehicle_priv *priv) {
         dbg(lvl_error, "Overflow. Most likely wrong baud rate or no nmea protocol\n");
         priv->buffer_pos = 0;
     }
-    if (rc)
+    if (rc) {
+        pocket_bench("gps_fix", 0);
         callback_list_call_attr_0(priv->cbl, attr_position_coord_geo);
+    }
 }
 
 static void vehicle_wince_enable_watch(struct vehicle_priv *priv) {

@@ -33,6 +33,7 @@
 #include "main.h"
 #include "navigation.h"
 #include "navit_nls.h"
+#include "pocket_bench.h"
 #include "route.h"
 #include "search.h"
 #include "track.h"
@@ -83,6 +84,7 @@ int main_real(int argc, char *const *argv) {
 
     GList *list = NULL, *li;
 #ifdef HAVE_API_WIN32_CE
+    pocket_bench_start();
     SetLastError(ERROR_SUCCESS);
     HANDLE map_lock = CreateMutexW(NULL, FALSE, NAVIT_MAP_UPDATE_LOCK);
     if (map_lock && GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -97,6 +99,7 @@ int main_real(int argc, char *const *argv) {
     }
     if (argc == 1)
         splash_wince_show();
+    pocket_bench("splash", 0);
 #endif
     main_argc = argc;
     main_argv = argv;
@@ -131,6 +134,7 @@ int main_real(int argc, char *const *argv) {
     linguistics_init();
     geom_init();
     traffic_init();
+    pocket_bench("modules", 0);
     config_file = NULL;
 #ifdef HAVE_GETOPT_H
     opterr = 0;  // don't bomb out on errors.
@@ -220,6 +224,7 @@ int main_real(int argc, char *const *argv) {
     if (!config) {
         dbg(lvl_error, _("Error: No configuration found in config file '%s'"), config_file);
     }
+    pocket_bench("config", 0);
     while (li) {
         g_free(li->data);
         li = g_list_next(li);
@@ -260,7 +265,9 @@ int main_real(int argc, char *const *argv) {
         }
     }
 #endif
+    pocket_bench("loop", 0);
     event_main_loop_run();
+    pocket_bench_save();
 #ifdef HAVE_API_WIN32_CE
     splash_wince_close();
 #endif

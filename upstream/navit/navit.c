@@ -43,6 +43,7 @@
 #include "param.h"
 #include "point.h"
 #include "popup.h"
+#include "pocket_bench.h"
 #include "profile.h"
 #include "projection.h"
 #include "route.h"
@@ -910,6 +911,7 @@ static void navit_scale(struct navit *this_, long scale, struct point *p, int dr
 #endif
     if (p)
         transform_reverse(this_->trans, p, &c1);
+    pocket_bench("zoom", scale);
     transform_set_scale(this_->trans, scale);
     if (p) {
         transform_reverse(this_->trans, p, &c2);
@@ -1816,6 +1818,7 @@ static void navit_mark_navigation_stopped(char *former_destination_file) {
  */
 void navit_set_destination(struct navit *this_, struct pcoord *c, const char *description, int async) {
     char *destination_file;
+    pocket_bench("destination", c != NULL);
     destination_file = bookmarks_get_destination_file(TRUE);
     if (c) {
         this_->destination = *c;
@@ -2348,6 +2351,42 @@ static void navit_clock_tick(struct navit *n) {
 }
 #endif
 
+#ifdef POCKET_BENCH
+void route_bench_dump(struct route *this_, FILE *file);
+void navigation_bench_dump(struct navigation *this_, FILE *file);
+int navigation_bench_ready(struct navigation *this_);
+
+/* Redraws the settled map six times after launch and three times after each new route, which it also saves. */
+static void navit_bench_tick(struct navit *this_) {
+    static int redraws = 6;
+    static unsigned long saved_path;
+    struct attr status;
+    if (!pocket_bench_first_map || GetTickCount() - pocket_bench_first_map < 5000)
+        return;
+    if (pocket_bench_path != saved_path && GetTickCount() - pocket_bench_path > 4000 && this_->route
+            && navigation_bench_ready(this_->navigation)
+            && route_get_attr(this_->route, attr_route_status, &status, NULL)
+            && (status.u.num == route_status_path_done_new || status.u.num == route_status_path_done_incremental)) {
+        char *path = pocket_bench_path_for("route");
+        FILE *file = path ? fopen(path, "w") : NULL;
+        g_free(path);
+        saved_path = pocket_bench_path;
+        if (file) {
+            route_bench_dump(this_->route, file);
+            navigation_bench_dump(this_->navigation, file);
+            fclose(file);
+        }
+        redraws = 3;
+        return;
+    }
+    if (redraws && this_->ready == 3) {
+        redraws--;
+        pocket_bench("redraw", redraws);
+        navit_draw(this_);
+    }
+}
+#endif
+
 int navit_init(struct navit *this_) {
     struct mapset *ms;
     struct map *map;
@@ -2361,6 +2400,7 @@ int navit_init(struct navit *this_) {
     this_->h = 0;
 
     dbg(lvl_info, "enter gui %p graphics %p", this_->gui, this_->gra);
+    pocket_bench("navit_init", 0);
 
     if (!this_->gui && !(this_->flags & 2)) {
         dbg(lvl_error, "FATAL: No GUI available.");
@@ -2382,6 +2422,7 @@ int navit_init(struct navit *this_) {
             "for explanations and solutions\n");
         exit(1);
     }
+    pocket_bench("gui_ready", 0);
     if (this_->speech && this_->navigation) {
         struct attr speech;
         speech.type = attr_speech;
@@ -2396,6 +2437,7 @@ int navit_init(struct navit *this_) {
     pocket_restore_light(this_);
     pocket_restore_zoom_buttons(this_);
 #endif
+    pocket_bench("vehicle_ready", 0);
     dbg(lvl_info, "Adding dynamic maps to mapset %p", this_->mapsets);
     if (this_->mapsets) {
         struct mapset_handle *msh;
@@ -2496,6 +2538,7 @@ int navit_init(struct navit *this_) {
         if (this_->route)
             navigation_set_route(this_->navigation, this_->route);
     }
+    pocket_bench("maps_ready", 0);
     dbg(lvl_info, "Setting Center");
     center_file = bookmarks_get_center_file(FALSE);
     bookmarks_set_center_from_file(this_->bookmarks, center_file);
@@ -2508,6 +2551,9 @@ int navit_init(struct navit *this_) {
     navit_clock_light(this_);
     this_->light_callback = callback_new_1(callback_cast(navit_clock_tick), this_);
     this_->light_timer = event_add_timeout(60000, 1, this_->light_callback);
+#ifdef POCKET_BENCH
+    event_add_timeout(1200, 1, callback_new_1(callback_cast(navit_bench_tick), this_));
+#endif
 #endif
     navit_set_cursors(this_);
 
@@ -3536,6 +3582,7 @@ static void navit_vehicle_draw(struct navit *this_, struct navit_vehicle *nv, st
         transform_point(this_->trans_cursor, pro, &nv->coord, &cursor_pnt);
     }
     vehicle_draw(nv->vehicle, this_->gra, &cursor_pnt, nv->dir - transform_get_yaw(this_->trans_cursor), nv->speed);
+    pocket_bench("marker", cursor_pnt.x * 10000 + cursor_pnt.y);
 }
 
 #ifdef HAVE_API_WIN32_CE

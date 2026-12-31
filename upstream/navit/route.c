@@ -97,6 +97,7 @@
 #include "navit_nls.h"
 #include "plugin.h"
 #include "point.h"
+#include "pocket_bench.h"
 #include "profile.h"
 #include "projection.h"
 #include "roadprofile.h"
@@ -734,6 +735,7 @@ static void route_path_update_done(struct route *this, int new_graph) {
     }
     route_status.u.num = route_status_building_path;
     route_set_attr(this, &route_status);
+    pocket_bench("path_begin", new_graph);
     prev_dst = route_previous_destination(this);
     if (this->link_path) {
         this->path2 = route_path_new(this->graph, NULL, prev_dst, this->current_dst, this->vehicleprofile);
@@ -747,6 +749,11 @@ static void route_path_update_done(struct route *this, int new_graph) {
             this->path2->next = oldpath->next;
         route_path_destroy(oldpath, !this->path2);
     }
+    pocket_bench("path_end", this->path2 ? this->path2->updated : -1);
+#ifdef POCKET_BENCH
+    if (!this->path2 || !this->path2->updated)
+        pocket_bench_path_changed();
+#endif
     if (this->path2) {
         route_path_totals(this);
         if (prev_dst != this->pos) {
@@ -790,6 +797,7 @@ static void route_path_update_done(struct route *this, int new_graph) {
  */
 static void route_path_update_flags(struct route *this, enum route_path_flags flags) {
     dbg(lvl_debug, "enter %d", flags);
+    pocket_bench("route_update", flags);
     this->flags = flags;
     if (!this->pos || !this->destinations) {
         dbg(lvl_debug, "destroy");
@@ -1136,6 +1144,7 @@ void route_set_destinations(struct route *this, struct pcoord *dst, int count, i
     callback_list_call_attr_1(this->cbl2, attr_destination, this);
     route_set_attr(this, &route_status);
     profile(1, "find_nearest_street");
+    pocket_bench("nearest_found", count);
 
     /* The graph has to be destroyed and set to NULL, otherwise route_path_update() doesn't work */
     route_graph_destroy(this->graph);
@@ -2316,6 +2325,7 @@ static void route_graph_compute_shortest_path(struct route_graph *graph, struct 
     struct route_graph_point *p_min;
     struct route_graph_segment *s = NULL;
 
+    pocket_bench("search_begin", graph->point_count);
     while (!route_graph_is_path_computed(graph) && (p_min = fh_extractmin(graph->heap))) {
         p_min->el = NULL;
         if (p_min->value > p_min->rhs)
@@ -2339,6 +2349,8 @@ static void route_graph_compute_shortest_path(struct route_graph *graph, struct 
             else if (route_value_seg(profile, NULL, s, 2) != INT_MAX)
                 route_graph_point_update(profile, s->start, graph);
     }
+    pocket_bench("search_end", 0);
+    pocket_bench_memory();
     if (cb)
         callback_call_0(cb);
 }
@@ -3334,8 +3346,12 @@ void route_graph_build_done(struct route_graph *rg, int cancel) {
     rg->mr = NULL;
     rg->h = NULL;
     rg->sel = NULL;
+    pocket_bench_flush();
+    pocket_bench("graph_read", cancel);
     if (!cancel) {
         route_graph_process_restrictions(rg);
+        pocket_bench("graph_end", rg->point_count);
+        pocket_bench_memory();
         if (rg->done_cb)
             callback_call_0(rg->done_cb);
     }
@@ -3345,25 +3361,44 @@ void route_graph_build_done(struct route_graph *rg, int cancel) {
 static void route_graph_build_idle(struct route_graph *rg, struct vehicleprofile *profile) {
     int count = 1000;
     struct item *item;
+#ifdef POCKET_BENCH
+    static unsigned nth;
+    bench_tick slice = pocket_bench_now(), sample;
+#endif
 
     while (count > 0) {
+#ifdef POCKET_BENCH
+        sample = ++nth % 257 ? 0 : pocket_bench_now();
+#endif
         for (;;) {
             item = map_rect_get_item(rg->mr);
             if (item)
                 break;
             if (!route_graph_build_next_map(rg)) {
+                pocket_bench_add(BENCH_GRAPH_SLICE, slice);
                 route_graph_build_done(rg, 0);
                 return;
             }
         }
+#ifdef POCKET_BENCH
+        if (sample) {
+            pocket_bench_add(BENCH_GRAPH_READ_SAMPLE, sample);
+            sample = pocket_bench_now();
+        }
+#endif
         if (item->type == type_traffic_distortion)
             route_graph_add_traffic_distortion(rg, profile, item, 0);
         else if (item->type == type_street_turn_restriction_no || item->type == type_street_turn_restriction_only)
             route_graph_add_turn_restriction(rg, item);
         else
             route_graph_add_street(rg, item, profile);
+#ifdef POCKET_BENCH
+        if (sample)
+            pocket_bench_add(BENCH_GRAPH_ADD_SAMPLE, sample);
+#endif
         count--;
     }
+    pocket_bench_add(BENCH_GRAPH_SLICE, slice);
 }
 
 /**
@@ -3422,6 +3457,8 @@ static void route_graph_update(struct route *this, struct callback *cb, int asyn
     int i = 0;
     GList *tmp;
 
+    pocket_bench_flush();
+    pocket_bench("graph_begin", async);
     route_status.type = attr_route_status;
     route_graph_destroy(this->graph);
     this->graph = NULL;
@@ -4393,6 +4430,7 @@ int route_set_attr(struct route *this_, struct attr *attr) {
             this_->calculation_start = GetTickCount();
 #endif
         this_->route_status = attr->u.num;
+        pocket_bench("route_status", attr->u.num);
         dbg(lvl_debug, "route_status set to: %ld", attr->u.num);
         dbg(lvl_debug, "attr_updated (0 or 1): %i", attr_updated);
         break;
@@ -4582,3 +4620,22 @@ struct object_func route_func = {
     (object_func_ref)navit_object_ref,
     (object_func_unref)navit_object_unref,
 };
+
+#ifdef POCKET_BENCH
+/* Everything a faster route must keep: totals, then each road in driving order with its shape. */
+void route_bench_dump(struct route *this_, FILE *file) {
+    struct route_path *path;
+    struct route_path_segment *seg;
+    unsigned i;
+    for (path = this_->path2; path; path = path->next) {
+        fprintf(file, "path length %d time %d\n", path->path_len, path->path_time);
+        for (seg = path->path; seg; seg = seg->next) {
+            fprintf(file, "road %x %x %x dir %d length %d", seg->data->item.type, seg->data->item.id_hi,
+                    seg->data->item.id_lo, seg->direction, seg->data->len);
+            for (i = 0; i < seg->ncoords; i++)
+                fprintf(file, " %x,%x", seg->c[i].x, seg->c[i].y);
+            fputc('\n', file);
+        }
+    }
+}
+#endif

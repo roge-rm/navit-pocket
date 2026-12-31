@@ -1,5 +1,6 @@
 #include "splash_wince.h"
 #include "config.h"
+#include "pocket_bench.h"
 #include "gui/win32/resources/resource.h"
 
 #include "libc.h"
@@ -140,6 +141,7 @@ void wince_opening_menu(void *window) {
     draw_splash_text(dc, &line, french() ? L"Ouverture du menu..." : L"Opening menu...",
                      16 * scale, FW_BOLD, RGB(239, 253, 253));
     ReleaseDC(hwnd, dc);
+    pocket_bench("pressed", 0);
     InvalidateRect(hwnd, &line, FALSE);
 }
 
@@ -163,6 +165,7 @@ void wince_control_pressed(void *window, int x, int y, int w, int h) {
         return;
     BitBlt(dc, bounds.left, bounds.top, w * s, h * s, dc, bounds.left, bounds.top, NOTSRCCOPY);
     ReleaseDC(hwnd, dc);
+    pocket_bench("pressed", 0);
     InvalidateRect(hwnd, &bounds, FALSE);
 }
 
@@ -200,6 +203,7 @@ void wince_zoom_pressed(void *window, int x, int y, int zoom_in) {
     if (brush)
         DeleteObject(brush);
     ReleaseDC(hwnd, dc);
+    pocket_bench("pressed", 0);
     InvalidateRect(hwnd, &bounds, FALSE);
 }
 

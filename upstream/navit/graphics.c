@@ -44,6 +44,7 @@
 #include "navit.h"
 #include "plugin.h"
 #include "point.h"
+#include "pocket_bench.h"
 #include "profile.h"
 #include "projection.h"
 #include "string.h"
@@ -3321,8 +3322,12 @@ static void xdisplay_draw_elements(struct graphics *gra, struct displaylist *dis
             dc->type = GPOINTER_TO_INT(types->data);
             entry = get_hash_entry(display_list, dc->type);
             if (entry && entry->di) {
+                BENCH_START(started);
                 displayitem_draw(entry->di, l, dc);
                 display_context_free(dc);
+                pocket_bench_add(e->type == element_polygon ? BENCH_POLYGON : e->type == element_polyline ? BENCH_LINE
+                                 : e->type == element_text ? BENCH_TEXT : e->type == element_icon ? BENCH_ICON : BENCH_OTHER,
+                                 started);
             }
             types = g_list_next(types);
         }
@@ -3676,6 +3681,8 @@ static void do_draw(struct displaylist *displaylist, int cancel, int flags) {
     callback_destroy(displaylist->idle_cb);
     displaylist->idle_cb = NULL;
     displaylist->busy = 0;
+    pocket_bench_flush();
+    pocket_bench("map_read", cancel);
     graphics_process_selection(displaylist->dc.gra, displaylist);
     profile(1, "draw\n");
     if (!cancel)
@@ -3711,6 +3718,7 @@ static void do_draw(struct displaylist *displaylist, int cancel, int flags) {
 void graphics_displaylist_draw(struct graphics *gra, struct displaylist *displaylist, struct transformation *trans,
                                struct layout *l, int flags) {
     int order = transform_get_order(trans);
+    pocket_bench("render_begin", order);
     if (displaylist->dc.trans && displaylist->dc.trans != trans)
         transform_destroy(displaylist->dc.trans);
     if (displaylist->dc.trans != trans)
@@ -3739,6 +3747,9 @@ void graphics_displaylist_draw(struct graphics *gra, struct displaylist *display
     if (!(flags & 4))
         graphics_draw_mode(gra, draw_mode_end);
     display_context_free(&displaylist->dc);
+    pocket_bench_flush();
+    pocket_bench("render_end", (int)transform_get_scale(trans));
+    pocket_bench_memory();
 }
 
 static void graphics_load_mapset(struct graphics *gra, struct displaylist *displaylist, struct mapset *mapset,
@@ -3752,6 +3763,8 @@ static void graphics_load_mapset(struct graphics *gra, struct displaylist *displ
             return;
         do_draw(displaylist, 1, flags);
     }
+    pocket_bench_flush();
+    pocket_bench("draw_begin", async);
     xdisplay_free(displaylist);
     dbg(lvl_debug, "order=%d", order);
 

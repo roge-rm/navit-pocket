@@ -30,6 +30,7 @@
 #include "navit.h"
 #include "navit_nls.h"
 #include "plugin.h"
+#include "pocket_bench.h"
 #include "profile.h"
 #include "projection.h"
 #include "route.h"
@@ -771,6 +772,7 @@ static void navigation_set_guidance_status(struct navigation *this_, enum nav_st
     if (this_->guidance_status != status) {
         struct attr attr = ATTR_INT(guidance_status, status);
         this_->guidance_status = status;
+        pocket_bench("guidance", status);
         if (this_->fix_lost)
             return;
         navit_object_callbacks((struct navit_object *)this_, &attr);
@@ -3736,6 +3738,7 @@ static void navigation_update_done(struct navigation *this_, int cancel) {
                 navigation_itm_new(this_, NULL);
                 make_maneuvers(this_, this_->route);
             }
+            pocket_bench("maneuvers", this_->cmd_first != NULL);
             calculate_dest_distance(this_, incr);
             profile(0, "end");
             navigation_call_callbacks(this_, FALSE);
@@ -4478,3 +4481,21 @@ struct object_func navigation_func = {
     (object_func_ref)navit_object_ref,
     (object_func_unref)navit_object_unref,
 };
+
+#ifdef POCKET_BENCH
+int navigation_bench_ready(struct navigation *this_) {
+    return this_->cmd_first != NULL;
+}
+
+void navigation_bench_dump(struct navigation *this_, FILE *file) {
+    struct navigation_command *cmd;
+    for (cmd = this_->cmd_first; cmd; cmd = cmd->next) {
+        struct navigation_way *way = &cmd->itm->way;
+        fprintf(file, "turn %s delta %d merge %d left %d at %x,%x road %x %x name %s ref %s\n",
+                cmd->maneuver ? item_to_name(cmd->maneuver->type) : "none", cmd->delta,
+                cmd->maneuver ? cmd->maneuver->merge_or_exit : 0, cmd->itm->dest_length, cmd->itm->start.x,
+                cmd->itm->start.y, way->item.id_hi, way->item.id_lo, way->name ? way->name : "-",
+                way->name_systematic ? way->name_systematic : "-");
+    }
+}
+#endif

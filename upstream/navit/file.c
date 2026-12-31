@@ -24,6 +24,7 @@
 #include "config.h"
 #include "debug.h"
 #include "file.h"
+#include "pocket_bench.h"
 #include "item.h"
 #include "types.h"
 #include "util.h"
@@ -581,6 +582,10 @@ unsigned char *file_data_read_method(struct file *file, long long offset, int si
     void *ret;
     char *buffer = 0;
     uLongf destLen = size_uncomp;
+#ifdef POCKET_BENCH
+    bench_tick started;
+    int read;
+#endif
 
     if (size < 0 || size_uncomp < 0)
         return NULL;
@@ -598,13 +603,29 @@ unsigned char *file_data_read_method(struct file *file, long long offset, int si
     if (!ret)
         return NULL;
     if (method == ZIP_COMPRESSION_STORED) {
+#ifdef POCKET_BENCH
+        started = pocket_bench_now();
+        read = file_read_at(file, offset, ret, size);
+        pocket_bench_add(BENCH_TILE_READ, started);
+        if (read)
+            return ret;
+#else
         if (file_read_at(file, offset, ret, size))
             return ret;
+#endif
         file_data_remove(file, ret);
         return NULL;
     }
     buffer = (char *)g_malloc(size);
+#ifdef POCKET_BENCH
+    started = pocket_bench_now();
+    read = buffer && file_read_at(file, offset, buffer, size);
+    pocket_bench_add(BENCH_TILE_READ, started);
+    started = pocket_bench_now();
+    if (!read) {
+#else
     if (!buffer || !file_read_at(file, offset, buffer, size)) {
+#endif
         file_data_remove(file, ret);
         ret = NULL;
     } else {
@@ -631,6 +652,7 @@ unsigned char *file_data_read_method(struct file *file, long long offset, int si
             ret = NULL;
             break;
         }
+        pocket_bench_add(BENCH_TILE_INFLATE, started);
     }
     g_free(buffer);
 
