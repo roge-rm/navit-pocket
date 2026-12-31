@@ -17,10 +17,69 @@ public:
     }
     ~CBtGps() {
         delete iClock;
+#ifdef PALM_BENCH
+        delete iFeeder;
+        delete iFeed;
+#endif
         CloseLink();
     }
+#ifdef PALM_BENCH
+    // A receiver on a schedule. Each line starts with its time in ms after connecting.
+    TBool StartFeed() {
+        if (!iFeed) return EFalse;
+        iFeedPos=0;
+        iFeedStart=User::FastCounter();
+        iFeedTick=User::TickCount();
+        iUi.btState=BtReading;
+        if (!iUi.pinned) iUi.paused=0;
+        iLast.UniversalTime();
+        iUi.btAge=0;
+        uiFix(&iUi,0,0,0,65535,-1);
+        Mem::FillZ(&iParser,sizeof(iParser));
+        iParser.sats=65535;
+        iClock->Start(1000000,1000000,TCallBack(Tick,this));
+        iFeeder->Start(15625,15625,TCallBack(Feed,this));
+        return ETrue;
+    }
+    static TInt Feed(TAny *ptr) { return ((CBtGps *)ptr)->Deliver(); }
+    TInt Deliver() {
+        while (iFeedPos<iFeed->Length()) {
+            TInt due=0,i=iFeedPos;
+            while ((*iFeed)[i]>='0' && (*iFeed)[i]<='9') due=due*10+(*iFeed)[i++]-'0';
+            if ((TInt)(User::TickCount()-iFeedTick)*1000/64<due) return 1;
+            benchMark('F',due);
+            while (i<iFeed->Length()) {
+                char c=(*iFeed)[i++];
+                if (gpsByte(&iUi,&iParser,c)) {
+                    iLast.UniversalTime();
+                    iUi.btAge=iRetries=0;
+                    iDirty=ETrue;
+                    benchMark('f',iUi.fixX);
+                }
+                if (c=='\n') break;
+            }
+            iFeedPos=i;
+        }
+        return 0;
+    }
+#endif
     void Load(RFs &fs) {
         RFile f;
+#ifdef PALM_BENCH
+        TInt size=0;
+        if (!f.Open(fs,_L("D:\\Navit\\bench.nmea"),EFileRead)) {
+            f.Size(size);
+            iFeed=HBufC8::New(size);
+            iFeeder=CPeriodic::New(EPriorityStandard);
+            if (iFeed) {
+                TPtr8 to(iFeed->Des());
+                f.Read(to);
+                iUi.btKnown=1;
+            }
+            f.Close();
+            return;
+        }
+#endif
         if (!f.Open(fs,_L("C:\\System\\Data\\NavitGps.dat"),EFileRead)) {
             TBuf8<6> addr;
             if (!f.Read(addr) && addr.Length()==6) {
@@ -81,7 +140,12 @@ public:
             iParams().SetUUID(TUUID(0x1101));
             iPicker.StartNotifierAndGetResponse(iStatus,KDeviceSelectionNotifierUid,iParams,iReply);
             SetActive();
-        } else if (action==BtConnect && iUi.btKnown) Discover();
+        } else if (action==BtConnect && iUi.btKnown) {
+#ifdef PALM_BENCH
+            if (StartFeed()) return;
+#endif
+            Discover();
+        }
     }
 private:
     CBtGps(UI &ui,TCallBack refresh):CActive(EPriorityStandard),iUi(ui),iRefresh(refresh) {
@@ -145,6 +209,9 @@ private:
     }
     void Stop(TInt err) {
         iClock->Cancel();
+#ifdef PALM_BENCH
+        if (iFeeder) iFeeder->Cancel();
+#endif
         CloseLink();
         iUi.btState=BtOff;
         iUi.btError=err;
@@ -326,5 +393,11 @@ private:
     Receiver iParser;
     TInt iTicks,iChannel,iResult,iDone,iRfcomm,iRetries;
     TBool iDirty,iChanged;
+#ifdef PALM_BENCH
+    HBufC8 *iFeed;
+    CPeriodic *iFeeder;
+    TInt iFeedPos;
+    TUint32 iFeedStart,iFeedTick;
+#endif
 };
 #endif

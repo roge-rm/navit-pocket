@@ -1,4 +1,7 @@
 static void disconnectGPS(App *a) {
+#ifdef PALM_BENCH
+    if (a->feeding) a->feeding=a->connected=false;
+#endif
     if (a->connected) SrmClose(a->port);
     a->connected=a->gps.valid=a->follow=false;
     a->gps.used=0;
@@ -22,6 +25,14 @@ static void connectGPS(App *a) {
     bt.u.client.u.uuidList.len=1;
     config.drvrDataP=&bt;
     config.drvrDataSize=sizeof(bt);
+#ifdef PALM_BENCH
+    if (a->feedSize) {
+        a->feeding=true;
+        a->feedPos=0;
+        a->feedStart=benchNow(a);
+        a->linkError=0;
+    } else
+#endif
     a->linkError=SrmExtOpen(sysFileCVirtRfComm,&config,sizeof(config),&a->port);
     if (a->pins && !a->square) {
         PINSetInputAreaState(pinInputAreaClosed);

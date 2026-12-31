@@ -13,6 +13,7 @@
 #define FIND 3
 #define ROUTE 4
 #define GUIDE 5
+#include "bench.h"
 enum { straightAhead, turnLeft, turnRight, turnBack, atEnd, offRoute };
 #define RESULTS 40
 #define PLACE_BLOCKS 8
@@ -62,6 +63,9 @@ typedef struct {
     void *emulator;
     unsigned long (*allocate)(void *, unsigned long, void *, unsigned long);
     unsigned long exhausted;
+#ifdef PALM_BENCH
+    unsigned long spent[PHASES];
+#endif
 } Request;
 
 /* Both compilers must agree on the offsets after the scratch buffer. */

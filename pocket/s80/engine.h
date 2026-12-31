@@ -28,6 +28,11 @@ int npRoute(Engine *e, long x, long y, long destX, long destY, int mode);
 /* One to seven stops including the final destination. */
 int npItinerary(Engine *,long x,long y,const UIPlace *stops,int count,int mode);
 int npNextStop(Engine *);
+#ifdef PALM_BENCH
+void benchMark(int id,unsigned long value);
+void npSpent(Engine *,unsigned long *spent);
+void npRouteData(Engine *,unsigned long *head,const void **path,const void **weights);
+#endif
 void npRewind(Engine *);
 void npClear(Engine *e);
 /* Straight, left, right, U-turn, arrival or off route. -1 without a route. */

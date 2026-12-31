@@ -55,9 +55,17 @@ typedef struct {
     Place entries[16];
 } Book;
 
+#ifdef PALM_BENCH
+typedef struct { UInt16 id; UInt32 clock, value; } Mark;
+#endif
+
 typedef struct {
 #ifdef PALM_BENCH
-    UInt32 startTick, firstTick, repeats, initialFree, lowFree, reads, seeks, routeTicks;
+    UInt32 initialFree, lowFree, reads, readBytes, readClock, blitClock;
+    Mark *marks;
+    Char *feed;
+    UInt32 feedSize, feedPos, feedStart, routeTick;
+    UInt16 markCount, routes, feeding, spare;
 #endif
     Request *view, *next;
     NativeFuncType *fn;
@@ -107,19 +115,28 @@ static UInt32 sampleHeap(App *a) {
     return bytes;
 }
 #define SAMPLE() sampleHeap(a)
+#include "bench.inc"
+#define MARK(id,value) mark(a,id,value)
+#define MARK_STATE(id) markState(a,id)
+#define MARK_PHASES() markPhases(a)
 #else
+#define MARK(id,value) ((void)0)
+#define MARK_STATE(id) ((void)0)
+#define MARK_PHASES() ((void)0)
 #define SAMPLE() ((void)0)
 #endif
 
 static Boolean readAt(App *a, UInt32 pos, void *buf, UInt32 len) {
     UInt32 got;
 #ifdef PALM_BENCH
-    a->reads++;
-    if (pos!=a->position) a->seeks++;
+    readStart(a,len);
 #endif
     if ((pos!=a->position && VFSFileSeek(a->file,vfsOriginBeginning,pos)) ||
         VFSFileRead(a->file,len,buf,&got) || got!=len) return false;
     a->position=pos+len;
+#ifdef PALM_BENCH
+    readEnd(a);
+#endif
     return true;
 }
 
@@ -304,6 +321,7 @@ static void paint(App *a) {
     RGBColorType white = {0,255,255,255};
     Coord y = a->h-BAR;
     UInt32 background=a->night ? 0x182838UL : 0xe4eeefUL;
+    MARK_STATE('p');
     WinPushDrawState();
     WinSetTextColorRGB(&white,NULL);
     FntSetFont(boldFont);
@@ -319,7 +337,11 @@ static void paint(App *a) {
             if (a->dx < 0) fill(a->w+a->dx,0,-a->dx,y,background);
             if (a->dy > 0) fill(0,0,a->w,a->dy,background);
             if (a->dy < 0) fill(0,y+a->dy,a->w,-a->dy,background);
+#ifdef PALM_BENCH
+            blitMap(a);
+#else
             WinDrawBitmap((BitmapType *)a->screen,a->dx,a->dy);
+#endif
             WinResetClip();
         }
         if (a->loaded && !a->dx && !a->dy) {
@@ -337,33 +359,8 @@ static void paint(App *a) {
 
     }
     controls(a,true,-1,-1);
-#ifdef PALM_BENCH
-    if (a->loaded && !a->opened && !a->file && !a->error) {
-        Char line[64];
-        Request *r=a->view;
-        if (!a->firstTick) {
-            UInt32 t=TimGetTicks();
-            UInt16 i;
-            a->firstTick=t-a->startTick;
-            for (i=0;i<10;i++) PceNativeCall(a->fn,r);
-            a->repeats=TimGetTicks()-t;
-        }
-        WinPushDrawState();
-        WinSetTextColor(255);
-        FntSetFont(stdFont);
-        fill(0,0,a->w,45,0xffffffUL);
-        StrPrintF(line,"T %ld x10 %ld route %ld",a->firstTick,a->repeats,a->routeTicks);
-        text(a->w/2,6,line);
-        StrPrintF(line,"K %ld %ld %ld",a->initialFree/1024,(a->initialFree-a->lowFree)/1024,(a->initialFree-sampleHeap(a))/1024);
-        text(a->w/2,17,line);
-        StrPrintF(line,"R %ld S %ld L %ld",a->reads,a->seeks,r->lines);
-        text(a->w/2,28,line);
-        StrPrintF(line,"D %ld t %ld",a->distance,TimGetTicks()-a->startTick);
-        text(a->w/2,39,line);
-        WinPopDrawState();
-    }
-#endif
     WinPopDrawState();
+    MARK_STATE('q');
 }
 
 static void render(App *a) {
@@ -376,7 +373,9 @@ static void render(App *a) {
         r->pathCount = a->pathCount;
         r->night = a->night;
         r->op = REDRAW;
+        MARK('r',r->shift);
         PceNativeCall(a->fn,r);
+        MARK('s',r->shift);
     }
     paint(a);
 }
@@ -507,7 +506,16 @@ static void pollGPS(App *a) {
     Boolean changed=false, wasValid=a->gps.valid;
     if (!a->connected || now-a->lastPoll < rate/5) return;
     a->lastPoll=now;
+#ifdef PALM_BENCH
+    if (!a->feeding)
+#endif
     err=SrmReceiveCheck(a->port,&n);
+#ifdef PALM_BENCH
+    if (a->feeding) {
+        err=n=0;
+        changed=benchReceive(a,now);
+    }
+#endif
     if (!err && n) {
         n=SrmReceive(a->port,buf,n>sizeof(buf)?sizeof(buf):n,0,&err);
         for (i=0;!err && i<n;i++) if (readFix(&a->gps,a->north,buf[i])) {
@@ -555,6 +563,9 @@ static void eventLoop(App *a) {
                 if (!a->opened) paint(a);
             } else if (wait<0 || delay-elapsed<(UInt32)wait) wait=delay-elapsed;
         }
+#ifdef PALM_BENCH
+        routeSaved(a,&wait);
+#endif
         EvtGetEvent(&e,a->file && !a->pressed ? 0 : wait);
         if (e.eType==keyDownEvent && e.data.keyDown.chr==vchrPowerOff && a->connected) {
             disconnectGPS(a);
@@ -566,6 +577,10 @@ static void eventLoop(App *a) {
             paint(a);
         }
         if (e.eType == appStopEvent) break;
+#ifdef PALM_BENCH
+        markEvent(a,&e);
+        if (e.eType==keyDownEvent && e.data.keyDown.chr==vchrHard2) { benchRedraw(a); continue; }
+#endif
         if (e.eType==keyDownEvent && !a->opened && !a->pressed) {
             UInt16 c=e.data.keyDown.chr;
             if (c==vchrPageUp || c==vchrRockerUp || c==vchrPageDown || c==vchrRockerDown) {
@@ -614,16 +629,20 @@ static void eventLoop(App *a) {
             UInt32 err = step(a);
             if (a->mapLoad) {
                 if (err || a->index == a->next->count) {
+                    MARK('l',a->index);
                     changeMap(a,a->mapLoad,err);
                     render(a);
+                    MARK_PHASES();
                 } else if (!a->left && !(a->index % 8)) paint(a);
                 continue;
             }
             if (a->next->task) {
                 if (err || a->index == a->next->count) {
+                    MARK('l',a->index);
                     finishArea(a,err);
                     if (!a->opened) update(a);
                     else paint(a);
+                    MARK_PHASES();
                 } else if (!a->left && !(a->index % 8)) paint(a);
                 continue;
             }
@@ -644,7 +663,9 @@ static void eventLoop(App *a) {
                     a->loaded = true;
                 }
                 closeMap(a);
+                MARK('l',a->error);
                 render(a);
+                MARK_PHASES();
             }
         } else if (e.eType == frmUpdateEvent || e.eType == winEnterEvent) paint(a);
     }
@@ -675,7 +696,6 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     if (!a) return memErrNotEnoughSpace;
     MemSet(a,sizeof(App),0);
 #ifdef PALM_BENCH
-    a->startTick=started;
     a->initialFree=a->lowFree=sampleHeap(a);
 #endif
     a->view = &a->a;
@@ -691,6 +711,11 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     restore(a);
     a->path = MemPtrNew(4096UL*(sizeof(Point)+1));
     a->fn = loadCode(&a->image);
+#ifdef PALM_BENCH
+    if (!a->fn) goto done;
+    launched(a,started);
+    if (!a->marks) goto done;
+#endif
     a->a.input = a->b.input = (UInt32)MemPtrNew(BLOCK);
     a->a.tile = a->b.tile = (UInt32)MemPtrNew(BLOCK);
     a->a.arena = a->b.arena = (UInt32)MemPtrNew(BLOCK);
@@ -759,6 +784,11 @@ done:
     release(a->a.tile);
     release(a->a.arena);
     release((UInt32)a->image);
+#ifdef PALM_BENCH
+    if (a->marks) benchWrite(a);
+    release((UInt32)a->marks);
+    release((UInt32)a->feed);
+#endif
     if (changedDepth) WinScreenMode(winScreenModeSet,NULL,NULL,&previousDepth,NULL);
     if (!a->form || !a->screen) { MemPtrFree(a); return memErrNotEnoughSpace; }
     MemPtrFree(a);

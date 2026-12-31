@@ -13,8 +13,14 @@
 #include "bt.h"
 
 static const TUid KNavitUid={0x0e4e5054};
+#ifdef PALM_BENCH
+#include "marks.h"
+#define MARK(id,value) benchMark(id,value)
+#else
+#define MARK(id,value) ((void)0)
 static void *allocate(unsigned long bytes) { return ((RHeap *)Dll::Tls())->Alloc(bytes); }
 static void release(void *block) { ((RHeap *)Dll::Tls())->Free(block); }
+#endif
 static int readAt(void *file,unsigned long pos,void *data,unsigned long bytes) {
     TPtr8 buffer((TUint8 *)data,0,bytes);
     return ((RFile *)file)->Read(pos,buffer)==KErrNone && buffer.Length()==(TInt)bytes;
@@ -57,13 +63,16 @@ extern "C" void label(void *ctx,int x,int y,int width,const char *text,unsigned 
 extern "C" int drawMap(void *ctx,Engine *e,long x,long y,int shift,int night) {
     Canvas *canvas=(Canvas *)ctx;
     CFbsBitmap *map=canvas->bitmap;
+    MARK('r',shift);
     int err=npDraw(e,canvas->pixels,536,200,x,y,shift,night);
+    MARK('s',shift);
     if (!err) {
         // Keep file reads and decompression outside the shared bitmap heap lock.
         map->LockHeap();
         Mem::Copy(map->DataAddress(),canvas->pixels,536*200*2);
         map->UnlockHeap();
         canvas->gc->BitBlt(TPoint(0,0),map);
+        MARK('c',0);
     }
     return err;
 }
@@ -81,7 +90,16 @@ public:
         User::LeaveIfError(iDevice->CreateContext(iGc));
         iHeap=UserHeap::ChunkHeap(NULL,262144,6*1024*1024);
         if (!iHeap) User::Leave(KErrNoMemory);
+#ifdef PALM_BENCH
+        Bench *b=new(ELeave) Bench;
+        Mem::FillZ(b,sizeof(*b));
+        b->heap=iHeap;
+        User::LeaveIfError(Dll::SetTls(b));
+        markAt('A',iStarted,0);
+        markTicks();
+#else
         User::LeaveIfError(Dll::SetTls(iHeap));
+#endif
         iPixels=(TUint16 *)iHeap->AllocL(536*200*2);
         iIdle=CIdle::NewL(CActive::EPriorityIdle);
         iTimer=CPeriodic::NewL(CActive::EPriorityLow);
@@ -138,6 +156,10 @@ public:
             prefs.Close();
         }
         iBt->Load(fs);
+#ifdef PALM_BENCH
+        benchPlaces(iUi);
+        iSaveAllowed=EFalse;
+#endif
         ScanRegions(this);
         TInt preferred=iUi.regionIndex;
         if (!OpenRegion(this,preferred)) {
@@ -147,7 +169,11 @@ public:
         iUi.x=iUi.homeX;
         iUi.y=iUi.homeY;
         iLoading=EFalse;
+        MARK('l',0);
         Refresh();
+#ifdef PALM_BENCH
+        markPhases(iUi.engine);
+#endif
     }
     static void Routing(void *ptr) {
         CNavitView *v=(CNavitView *)ptr;
@@ -197,6 +223,9 @@ public:
         npClose(iUi.engine);
         if (iHeap) {
             if (iPixels) iHeap->Free(iPixels);
+#ifdef PALM_BENCH
+            delete bench();
+#endif
             Dll::FreeTls();
             iHeap->Close();
         }
@@ -207,6 +236,9 @@ public:
         delete iBitmap;
     }
     void Save() {
+#ifdef PALM_BENCH
+        benchWrite(iCoeEnv->FsSession());
+#endif
         if (iBt && !iLoading) iBt->Save(iCoeEnv->FsSession());
         if (iLoading || !iSaveAllowed) return;
         RFs& fs=iCoeEnv->FsSession();
@@ -220,11 +252,26 @@ public:
         }
     }
     void Refresh() {
+        MARK('p',State());
         DrawNow();
         iCoeEnv->WsSession().Flush();
+        MARK('q',State());
     }
     int Key(int key) {
         if (iLoading || iDropKeys) return 0;
+#ifdef PALM_BENCH
+        if (key=='/') {
+            for (TInt n=0;n<10;n++) { MARK('b',n); Refresh(); MARK('e',n); }
+            markPhases(iUi.engine);
+            return 0;
+        }
+        if (key=='#') {
+            benchRoute(iCoeEnv->FsSession(),iUi.engine);
+            benchWrite(iCoeEnv->FsSession());
+            return 0;
+        }
+        MARK('K',key);
+#endif
         iBt->CheckAge();
         int demo=iUi.demo;
         if (uiKey(&iUi,key)) return 1;
@@ -247,8 +294,18 @@ public:
             iIdle->Start(TCallBack(Ready,this));
         }
         Refresh();
+#ifdef PALM_BENCH
+        markPhases(iUi.engine);
+#endif
         return 0;
     }
+#ifdef PALM_BENCH
+    TUint32 State() const {
+        return iUi.screen | (iLoading ? 0x100 : 0) | (iRouting ? 0x200 : 0) | (iUi.mapError ? 0x400 : 0) |
+            (iUi.route ? 0x800 : 0) | (iUi.valid ? 0x1000 : 0) | (iUi.ahead ? 0x2000 : 0) | (iUi.cue&15)<<16;
+    }
+    TUint32 iStarted;
+#endif
 private:
     void Draw(const TRect&) const {
         if (iBt) iBt->CheckAge();
@@ -290,6 +347,9 @@ public:
     void ConstructL() {
         BaseConstructL();
         iView=new(ELeave) CNavitView;
+#ifdef PALM_BENCH
+        iView->iStarted=User::FastCounter();
+#endif
         iView->ConstructL();
         AddToStackL(iView);
     }
@@ -302,6 +362,10 @@ private:
         if (cmd==EEikCmdExit) { iView->Save(); Exit(); }
     }
     TKeyResponse HandleKeyEventL(const TKeyEvent& event,TEventCode type) {
+#ifdef PALM_BENCH
+        if (type==EEventKeyDown) MARK('D',event.iScanCode);
+        if (type==EEventKeyUp) MARK('U',event.iScanCode);
+#endif
         if (type!=EEventKey) return EKeyWasNotConsumed;
         TInt k=event.iCode;
         switch (k) {

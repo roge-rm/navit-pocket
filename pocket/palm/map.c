@@ -24,6 +24,15 @@ static Word swap(Word n) {
 #endif
 }
 
+#ifdef PALM_BENCH
+#ifdef NP_NATIVE_WORDS
+Word benchClock(void);
+#else
+/* TimGetTicks through PACE. */
+#define benchClock() r->allocate(r->emulator,0x0f7,0,0)
+#endif
+#endif
+
 void *memcpy(void *to, const void *from, size_t n) {
     unsigned char *p = to;
     const unsigned char *q = from;
@@ -253,6 +262,7 @@ static int decode(Request *r) {
     z_stream *z = &s->z;
     Byte *out = (Byte *)swap(r->tile);
     int err;
+    PHASE_CLOCK
     if (r->begin) {
         Word i;
         for (i=0; i<sizeof(*s); i++) ((Byte *)s)[i] = 0;
@@ -269,9 +279,12 @@ static int decode(Request *r) {
         do {
             z->next_out = out;
             z->avail_out = BLOCK;
+            PHASE_START();
             result = inflate(z, Z_NO_FLUSH);
+            PHASE_END(r,spentInflate);
             if (result != Z_OK && result != Z_STREAM_END) return 40-result;
             err = consume(r, s, out, BLOCK-z->avail_out);
+            PHASE_END(r,spentRead);
             if (err) return err;
         } while (result != Z_STREAM_END && (z->avail_in || (r->end && !z->avail_out)));
         if (z->avail_in || (result == Z_STREAM_END) != !!r->end) return 13;
@@ -328,6 +341,7 @@ static void draw(View *view, Line *l, int radius, Pixel ink) {
 Word entry(void *emulator, Request *r, void *callback) {
     View view;
     Word i, layer, n = swap(r->lines);
+    PHASE_CLOCK
     r->emulator = emulator;
     r->allocate = callback;
     r->exhausted = 0;
@@ -341,8 +355,11 @@ Word entry(void *emulator, Request *r, void *callback) {
     view.dx = swap(r->originX)-swap(r->x);
     view.dy = swap(r->y)-swap(r->originY);
     view.shift = swap(r->shift);
+    PHASE_START();
     for (i=0; i<view.width*view.height; i++) view.bits[i] = r->night ? 0x4719 : 0xbdf7;
+    PHASE_END(r,spentClear);
     if (r->areas && r->areaUsed) drawAreas(r,&view);
+    PHASE_END(r,spentAreas);
     if (r->regional) {
         /* Downshift only for display. Keep full coordinates in the graph. */
         View wide = view;
@@ -411,6 +428,7 @@ Word entry(void *emulator, Request *r, void *callback) {
             }
         }
     }
+    PHASE_END(r,spentRoads);
     if (r->pathCount) {
         Point *path = (Point *)swap(r->path);
         Line leg;
@@ -429,5 +447,6 @@ Word entry(void *emulator, Request *r, void *callback) {
             draw(&view,&leg,2,leg.colour);
         }
     }
+    PHASE_END(r,spentPath);
     return 0;
 }

@@ -565,13 +565,9 @@ static void calculatePath(App *a, Request *r) {
     r->work[24]=r->input;
     r->work[25]=r->tile;
     r->work[26]=r->arena;
-#ifdef PALM_BENCH
-    a->routeTicks=TimGetTicks();
-#endif
+    MARK('g',r->lines);
     a->routeError = PceNativeCall(a->fn,r);
-#ifdef PALM_BENCH
-    a->routeTicks=TimGetTicks()-a->routeTicks;
-#endif
+    MARK('h',a->routeError);
     r->work[24]=r->work[25]=r->work[26]=0;
     SAMPLE();
     for (i=0; i<WORK_BLOCKS; i++) if (r->work[i]) {
@@ -582,6 +578,10 @@ static void calculatePath(App *a, Request *r) {
     a->pathCount = r->pathCount;
     a->distance = r->distance;
     a->gap = r->gap;
+#ifdef PALM_BENCH
+    a->routeTick=TimGetTicks();
+    MemMove(a->legEnd,r->legEnd,sizeof(a->legEnd));
+#endif
     if (a->guidanceOn) {
         a->remaining=r->distance;
         a->travelCost=r->travelCost;

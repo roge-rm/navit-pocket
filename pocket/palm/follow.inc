@@ -41,7 +41,10 @@ static void trackRoute(App *a) {
         a->ahead=0;
     }
     if (a->cue!=offRoute) a->missed=0;
-    else if (++a->missed>=3 && TimGetTicks()-a->lastRoute>=5*SysTicksPerSecond()) routeFromGPS(a);
+    else if (++a->missed>=3 && TimGetTicks()-a->lastRoute>=5*SysTicksPerSecond()) {
+        MARK('R',a->missed);
+        routeFromGPS(a);
+    }
 }
 
 static void drawGPS(App *a) {

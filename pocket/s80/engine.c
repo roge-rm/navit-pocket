@@ -2,6 +2,12 @@
 #define NP_NATIVE_WORDS
 #include "../palm/map.c"
 
+#ifdef PALM_BENCH
+#define MARK(id,value) benchMark(id,value)
+#else
+#define MARK(id,value) ((void)0)
+#endif
+
 typedef char Require32Bit[(sizeof(Word)==4 && sizeof(void *)==4) ? 1 : -1];
 
 void *memset(void *to, int value, size_t n) {
@@ -95,6 +101,8 @@ static int tileData(Engine *e, Request *r, Word index) {
     Byte h[72];
     Word id=r->refs[index], name=index ? 14 : 5, offset, left, header;
     int err;
+    PHASE_CLOCK
+    PHASE_START();
     if (id>=e->total || !e->readAt(e->context,e->directory+72*id,h,58+name) ||
         le32(h)!=0x02014b50 || le16(h+28)!=name || le16(h+30)!=12 ||
         le32(h+46+name)!=0x80001 || le32(h+54+name)) return 23;
@@ -108,11 +116,14 @@ static int tileData(Engine *e, Request *r, Word index) {
     header=30UL+le16(h+26)+le16(h+28);
     if (header>e->directory-offset || left>e->directory-offset-header) return 25;
     offset+=header;
+    PHASE_END(r,spentCard);
     r->op=DECODE;
     r->begin=1;
     while (left) {
         r->packed=left<BLOCK ? left : BLOCK;
+        PHASE_START();
         if (!e->readAt(e->context,offset,(void *)r->input,r->packed)) return 26;
+        PHASE_END(r,spentCard);
         offset+=r->packed;
         left-=r->packed;
         r->end=!left;
@@ -189,6 +200,7 @@ static long delta(long a,long b) { return a>b ? a-b : b-a; }
 int npDraw(Engine *e, Pixel *pixels, int w, int h, long x, long y, int shift, int night) {
     Request *r;
     int i,err,extent,radius;
+    PHASE_CLOCK
     if (!e || !pixels || w<1 || h<1 || w>640 || h>640 || shift<0 || shift>5) return 1;
     r=&e->view;
     extent=((w>h?w:h)/2+4)<<shift;
@@ -196,7 +208,9 @@ int npDraw(Engine *e, Pixel *pixels, int w, int h, long x, long y, int shift, in
     if (!r->count || (radius>5000)!=(r->radius>5000) ||
         delta(r->originX,x)+extent>r->radius || delta(r->originY,y)+extent>r->radius) {
         discard(e,r);
+        MARK('o',radius);
         err=loadArea(e,r,x,y,radius);
+        MARK('n',r->count);
         if (err) { discard(e,r); return err; }
     }
     r->x=x; r->y=y;
@@ -205,7 +219,9 @@ int npDraw(Engine *e, Pixel *pixels, int w, int h, long x, long y, int shift, in
     r->pixels=(Word)pixels;
     r->op=REDRAW;
     err=entry(e,r,allocateBlock);
+    PHASE_START();
     for (i=0;i<w*h;i++) pixels[i]=pixels[i]<<8 | pixels[i]>>8;
+    PHASE_END(r,spentWords);
     return err;
 }
 
@@ -273,6 +289,23 @@ void npClear(Engine *e) {
     if (e) e->view.pathCount=e->view.progress=0;
 }
 
+#ifdef PALM_BENCH
+void npSpent(Engine *e,Word *spent) {
+    int i;
+    for (i=0;i<PHASES;i++) spent[i]=e ? e->view.spent[i] : 0;
+}
+
+/* Count, distance, straight gap to the destination, cost and leg ends. */
+void npRouteData(Engine *e,Word *head,const void **path,const void **weights) {
+    Request *r=&e->view;
+    int i;
+    head[0]=r->pathCount; head[1]=r->remaining; head[2]=r->gap; head[3]=r->travelCost;
+    head[4]=1; head[5]=r->mode;
+    for (i=0;i<8;i++) head[6+i]=r->legEnd[i];
+    *path=e->path; *weights=e->weights;
+}
+#endif
+
 int npNextStop(Engine *e) { return e ? e->nextStop : 0; }
 
 static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int count,int mode) {
@@ -287,7 +320,9 @@ static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int
     }
     r->op=ROUTE;
     r->work[24]=r->input; r->work[25]=r->tile; r->work[26]=r->arena;
+    MARK('g',r->lines);
     err=entry(e,r,allocateBlock);
+    MARK('h',err);
     r->work[24]=r->work[25]=r->work[26]=0;
     releaseSlots(e,r->work,WORK_BLOCKS);
     if (!err && r->pathCount<2) err=31;
@@ -298,6 +333,9 @@ static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int
         npRewind(e);
         view->remaining=r->distance;
         view->travelCost=r->travelCost;
+#ifdef PALM_BENCH
+        view->gap=r->gap;
+#endif
         view->mode=mode;
     }
     return err;
@@ -339,6 +377,9 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
     r->weights=view->weights;
     err=loadArea(e,r,(left+right)/2,(bottom+top)/2,r->regional ? span/2+24000 : span>8000 ? span/2+900 : 5600);
     if (!err) err=calculate(e,r,x,y,stops,count,mode);
+#ifdef PALM_BENCH
+    for (i=0;i<PHASES;i++) view->spent[i]+=r->spent[i];
+#endif
     discard(e,r);
     e->release(r);
     return err;

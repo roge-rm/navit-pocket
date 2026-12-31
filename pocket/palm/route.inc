@@ -410,6 +410,7 @@ static Word route(Request *r) {
     unsigned char *weights = (unsigned char *)swap(r->weights);
     Word metres = 0, fraction = 512, travelCost = 0;
     int err;
+    PHASE_CLOCK
     r->pathCount = r->distance = 0;
     g.turns = (Turns *)swap(r->turns);
     g.mode = swap(r->mode);
@@ -427,14 +428,19 @@ static Word route(Request *r) {
         stops[i].best = 480U*480U+1;
         stops[i].line = ~0U;
     }
+    PHASE_START();
     err = makeNetwork(&g,r,stops,count);
+    PHASE_END(r,spentGraph);
     if (err) return err;
     markTurns(&g);
+    PHASE_END(r,spentTurns);
     for (i=1; i<count; i++) {
         unsigned from = stops[i-1].id, id = stops[i].id, first = used, k;
         r->legEnd[i] = swap(used-1);
         if (from == id) continue;
+        PHASE_START();
         err = leg(&g,from,id);
+        PHASE_END(r,spentSearch);
         if (err) return err;
         while (id != from) {
             Junction *p = junction(&g,id);
@@ -468,6 +474,7 @@ static Word route(Request *r) {
             path[used-1-k] = tmp;
         }
     }
+    PHASE_END(r,spentTrace);
     if (used == 1) return 31;
     path[0].x = swap(swap(r->originX)+stops[0].nearX);
     path[0].y = swap(swap(r->originY)-stops[0].nearY);
