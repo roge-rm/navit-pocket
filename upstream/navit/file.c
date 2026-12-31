@@ -23,8 +23,10 @@
 #include "cache.h"
 #include "config.h"
 #include "debug.h"
+#include "endianess.h"
 #include "file.h"
 #include "pocket_bench.h"
+#include "tile_inflate.h"
 #include "item.h"
 #include "types.h"
 #include "util.h"
@@ -536,6 +538,12 @@ int file_get_contents(char *name, unsigned char **buffer, int *size) {
 static int uncompress_int(Bytef *dest, uLongf *destLen, const Bytef *source, uLong sourceLen) {
     z_stream stream;
     int err;
+
+#if defined(HAVE_API_WIN32_CE) && __BYTE_ORDER == __LITTLE_ENDIAN
+    struct tile_inflate tables;
+    if (tile_inflate(&tables, dest, *destLen, source, sourceLen))
+        return Z_OK;
+#endif
 
     stream.next_in = (Bytef *)source;
     stream.avail_in = (uInt)sourceLen;
