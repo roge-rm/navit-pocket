@@ -59,6 +59,12 @@ typedef struct {
 typedef struct { UInt16 id; UInt32 clock, value; } Mark;
 #endif
 
+/* Where a tile is on the card, from the ZIP directory. */
+typedef struct {
+    UInt32 offset, packed, size, crc;
+    UInt16 method;
+} Tile;
+
 typedef struct {
 #ifdef PALM_BENCH
     UInt32 initialFree, lowFree, reads, readBytes, readClock, blitClock;
@@ -71,7 +77,8 @@ typedef struct {
     NativeFuncType *fn;
     UInt8 *image;
     FileRef file;
-    UInt32 position, dir, total, index, offset, left, pins, error;
+    UInt32 position, dir, total, index, offset, left, known, pins, error;
+    Tile *tiles;
     BitmapType *bitmap;
     BitmapTypeV3 *screen;
     FormType *form;
@@ -230,37 +237,87 @@ static UInt32 openMap(App *a) {
     if (!a->total || a->dir > size || a->total > (size-a->dir)/72) return 22;
     r->refs[0] = a->total-1;
     r->count = 1;
-    r->lines = a->index = a->left = 0;
+    r->lines = a->index = a->left = a->known = 0;
     return 0;
+}
+
+/* Read the directory entries of the tiles queued so far. Neighbours share one read. */
+static Boolean readDirectory(App *a) {
+    Request *r = a->next;
+    UInt16 order[32], n = 0, i, j;
+    UInt8 *page = (UInt8 *)r->tile;
+    for (; n<32 && a->known<r->count; a->known++) {
+        UInt32 id = r->refs[a->known];
+        if (id >= a->total) return false;
+        for (i=n++; i && r->refs[order[i-1]]>id; i--) order[i] = order[i-1];
+        order[i] = a->known;
+    }
+    for (i=0; i<n; i=j) {
+        UInt32 first = r->refs[order[i]], last = first, name = first+1 == a->total ? 5 : 14;
+        for (j=i+1; j<n && r->refs[order[j]]<last+16 && r->refs[order[j]]<first+512; j++) {
+            last = r->refs[order[j]];
+            if (last+1 == a->total) name = 5;
+        }
+        /* No tile is being inflated here, so its buffer is free. */
+        if (!readAt(a, a->dir+first*72, page, (last-first)*72+58+name)) return false;
+        for (; i<j; i++) {
+            UInt32 id = r->refs[order[i]];
+            UInt8 *h = page+(id-first)*72;
+            Tile *t = a->tiles+order[i];
+            name = order[i] ? 14 : 5;
+            if (le32(h) != 0x02014b50 || le16(h+28) != name || le16(h+30) != 12 ||
+                le32(h+46+name) != 0x80001 || le32(h+54+name)) return false;
+            t->method = le16(h+10);
+            t->crc = le32(h+16);
+            t->packed = le32(h+20);
+            t->size = le32(h+24);
+            t->offset = le32(h+50+name);
+        }
+    }
+    return true;
 }
 
 /* Yield after each compressed block so pen and display events take priority. */
 static UInt32 step(App *a) {
     Request *r = a->next;
-    UInt8 h[72];
-    UInt32 err;
-    if (!a->left) {
-        UInt32 id = r->refs[a->index];
-        UInt16 name = a->index ? 14 : 5;
-        if (id >= a->total || !readAt(a, a->dir+id*72, h, 46+name+12) ||
-            le32(h) != 0x02014b50 || le16(h+28) != name || le16(h+30) != 12 ||
-            le32(h+46+name) != 0x80001 || le32(h+54+name)) return 23;
-        a->offset = le32(h+50+name);
-        a->left = le32(h+20);
-        r->size = le32(h+24);
-        r->method = le16(h+10);
-        r->crc = le32(h+16);
+    UInt8 *input = (UInt8 *)r->input;
+    UInt32 err, size, skip = 0;
+    Boolean first = !a->left;
+    if (first) {
+        Tile *t = a->tiles+a->index;
+        if (a->index >= a->known && !readDirectory(a)) return 23;
+        a->offset = t->offset;
+        a->left = t->packed;
+        r->size = t->size;
+        r->method = t->method;
+        r->crc = t->crc;
+        skip = a->index ? 44 : 35;
         if (!a->left || r->size > 16UL*1024*1024 || (r->size & 3) ||
-            a->offset >= a->dir || !readAt(a, a->offset, h, 30+name) || le32(h) != 0x04034b50) return 24;
-        a->offset += 30 + (UInt32)le16(h+26) + le16(h+28);
-        if (a->offset > a->dir || a->left > a->dir-a->offset) return 25;
+            a->offset >= a->dir || a->left+skip > a->dir-a->offset) return 24;
         r->op = DECODE;
         r->begin = 1;
     }
-    r->packed = a->left < 12288UL ? a->left : 12288UL;
-    if (!readAt(a, a->offset, (void *)r->input, r->packed)) return 26;
+    /* End on a card sector so the next read starts on one. */
+    size = 12288UL-(a->offset & 511);
+    if (size > a->left+skip) size = a->left+skip;
+    if (!readAt(a, a->offset, input, size)) return 26;
+    if (first) {
+        UInt32 extra = le16(input+28);
+        if (le32(input) != 0x04034b50 || le16(input+26) != skip-30) return 24;
+        /* Map Builder leaves this out, other tools may not. */
+        if (extra) {
+            if (skip+extra+a->left > a->dir-a->offset) return 25;
+            skip += extra;
+            size = a->left < 12288UL ? a->left : 12288UL;
+            if (!readAt(a, a->offset+skip, input, size)) return 26;
+            a->offset += skip;
+            skip = 0;
+        }
+    }
+    a->offset += size;
+    r->packed = size-skip;
+    if (skip) MemMove(input,input+skip,r->packed);
     a->left -= r->packed;
-    a->offset += r->packed;
     r->end = !a->left;
     err = PceNativeCall(a->fn, r);
     r->begin = 0;
@@ -710,6 +767,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     PrefGetAppPreferences('rmrf',21,&a->night,&len,true);
     restore(a);
     a->path = MemPtrNew(4096UL*(sizeof(Point)+1));
+    a->tiles = MemPtrNew(MAX_TILES*sizeof(Tile));
     a->fn = loadCode(&a->image);
 #ifdef PALM_BENCH
     if (!a->fn) goto done;
@@ -719,7 +777,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     a->a.input = a->b.input = (UInt32)MemPtrNew(BLOCK);
     a->a.tile = a->b.tile = (UInt32)MemPtrNew(BLOCK);
     a->a.arena = a->b.arena = (UInt32)MemPtrNew(BLOCK);
-    if (!a->path || !a->fn || !a->a.input || !a->a.tile || !a->a.arena) goto done;
+    if (!a->path || !a->tiles || !a->fn || !a->a.input || !a->a.tile || !a->a.arena) goto done;
     a->latitude=DmGetResource('npYt',1000);
     if (!a->latitude || MemHandleSize(a->latitude)!=343UL*sizeof(long)) goto done;
     a->north=MemHandleLock(a->latitude);
@@ -777,6 +835,7 @@ done:
     trimPlaces(a->view,0);
     freeTurns(a->view);
     if (a->path) MemPtrFree(a->path);
+    if (a->tiles) MemPtrFree(a->tiles);
     trim(a->next,0);
     trimPlaces(a->next,0);
     freeTurns(a->next);
