@@ -107,6 +107,7 @@ struct map_priv;
  * receive consistent data while another thread is writing to another (which may also happen when reloading data from a
  * stored map).
  */
+struct map_record;
 struct map_rect;
 /**
  * @brief Holds information about a search on a map
@@ -153,6 +154,23 @@ struct map_methods {
     int (*map_get_attr)(struct map_priv *priv, enum attr_type type,
                         struct attr *attr);                        /**< Function to get a map attribute, can be NULL */
     int (*map_set_attr)(struct map_priv *priv, struct attr *attr); /**< Function to set a map attribute, can be NULL */
+    struct item *(*map_rect_get_record)(struct map_rect_priv *mr, const unsigned char *wanted, enum item_type other,
+                                        struct map_record *record); /**< Function to return the next item whose type
+                                                                         is set in `wanted` or is `other`, can be NULL */
+};
+
+/* Line types that map_rect_get_record() can be asked for, counted from type_line. */
+#define MAP_RECORD_TYPES 128
+
+/**
+ * @brief The raw words of an item, for reading many items quickly
+ *
+ * All words are native integers. The pointers stay valid until the next item is read from the same map rect.
+ */
+struct map_record {
+    const int *coords; /**< x and y pairs */
+    const int *attrs;  /**< Attributes up to `end`, each a word with its size, its type and then its data */
+    const int *end;    /**< End of the item */
 };
 
 /**
@@ -299,6 +317,9 @@ void map_set_projection(struct map *this_, enum projection pro);
 void map_destroy(struct map *m);
 struct map_rect *map_rect_new(struct map *m, struct map_selection *sel);
 struct item *map_rect_get_item(struct map_rect *mr);
+int map_rect_has_records(struct map_rect *mr);
+struct item *map_rect_get_record(struct map_rect *mr, const unsigned char *wanted, enum item_type other,
+                                 struct map_record *record);
 struct item *map_rect_get_item_byid(struct map_rect *mr, int id_hi, int id_lo);
 struct item *map_rect_create_item(struct map_rect *mr, enum item_type type_);
 void map_rect_destroy(struct map_rect *mr);

@@ -35,8 +35,11 @@ extern "C" {
 #endif
 
 #if defined(WINCE) && !defined(AVOID_FLOAT)
+#include "route_length.h"
 #include "route_scale.h"
 #endif
+
+#include "map.h"
 
 #define RP_TRAFFIC_DISTORTION 1
 #define RP_TURN_RESTRICTION 2
@@ -144,7 +147,13 @@ struct route_graph {
     int store_segment_scores; /**< Store a match score after each segment's optional data. */
 #if defined(WINCE) && !defined(AVOID_FLOAT)
     struct route_scale_cache scale_cache;
+    struct route_length_cache length_cache;
 #endif
+    struct route_block *point_blocks;   /**< Memory for the points, filled from the first block */
+    struct route_block *segment_blocks; /**< Memory for the segments */
+    int fresh;                          /**< No point has been reached yet */
+    int use_records;                    /**< `wanted` covers the whole vehicle profile */
+    unsigned char wanted[MAP_RECORD_TYPES]; /**< Line types to read from the map */
     int busy;                              /**< Route calculation is in progress: the graph is being built,
                                             *   flooded or the path is being built (a more detailed status can be
                                             *   obtained from the route’s status attribute) */
@@ -160,7 +169,8 @@ struct route_graph {
         *route_segments; /**< Pointer to the first route_graph_segment in the linked list of all segments */
     struct route_graph_segment *avoid_seg; /**< Segment to which a turnaround penalty (if active) applies */
     struct fibheap *heap;                  /**< Priority queue for points to be expanded */
-#define HASH_SIZE 8192
+#define HASH_SIZE 32768
+#define RESTRICTION_ORDER_SIZE 8192 /* a power of two, no more than HASH_SIZE */
     struct route_graph_point *hash[HASH_SIZE]; /**< A hashtable containing all route_graph_points in this graph */
 };
 

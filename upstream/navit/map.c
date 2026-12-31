@@ -396,6 +396,30 @@ struct item *map_rect_get_item(struct map_rect *mr) {
     return ret;
 }
 
+/** @brief Whether map_rect_get_record() works on this map rect */
+int map_rect_has_records(struct map_rect *mr) {
+    return mr->m->meth.map_rect_get_record != NULL;
+}
+
+/**
+ * @brief Gets the next item of some types from a map rect, passing over everything else
+ *
+ * The item can be used as if map_rect_get_item() had returned it.
+ *
+ * @param mr The map rect
+ * @param wanted MAP_RECORD_TYPES bytes, one for each type from type_line up, set for the types to return
+ * @param other One more type to return, or type_submap for none
+ * @param record Receives the raw contents of the item
+ * @return The item, or NULL at the end
+ */
+struct item *map_rect_get_record(struct map_rect *mr, const unsigned char *wanted, enum item_type other,
+                                 struct map_record *record) {
+    struct item *ret = mr->m->meth.map_rect_get_record(mr->priv, wanted, other, record);
+    if (ret)
+        ret->map = mr->m;
+    return ret;
+}
+
 /**
  * @brief Returns the item specified by the ID
  *

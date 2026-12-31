@@ -1047,6 +1047,54 @@ static struct item *map_rect_get_item_binfile(struct map_rect_priv *mr) {
     }
 }
 
+#if __BYTE_ORDER == __LITTLE_ENDIAN
+/* The same walk as map_rect_get_item_binfile, looking only at the size and type of what isn't wanted. */
+static struct item *map_rect_get_record_binfile(struct map_rect_priv *mr, const unsigned char *wanted,
+                                                enum item_type other, struct map_record *record) {
+    if (mr->status == 1) {
+        mr->status = 0;
+        push_zipfile_tile(mr, mr->m->zip_members - 1, 0, 0, 0);
+    }
+    for (;;) {
+        struct tile *t = mr->t;
+        int *pos, *end;
+        if (!t)
+            return NULL;
+        pos = t->pos_next;
+        end = t->end;
+        while (pos < end && pos[0] >= 2) {
+            unsigned type = pos[1];
+            if (type - type_line < MAP_RECORD_TYPES ? wanted[type - type_line]
+                                                    : type == other || type == type_submap)
+                break;
+            pos += pos[0] + 1;
+        }
+        if (pos >= end || pos[0] < 2) {
+            t->pos_next = end;
+            if (pop_tile(mr))
+                continue;
+            return NULL;
+        }
+        t->pos = pos;
+        setup_pos(mr);
+        binfile_coord_rewind(mr);
+        binfile_attr_rewind(mr);
+        if (mr->item.type == type_submap) {
+            map_parse_submap(mr, 0);
+            continue;
+        }
+        if (t->mode != 2) {
+            mr->item.id_hi = t->zipfile_num;
+            mr->item.id_lo = pos - t->start;
+        }
+        record->coords = t->pos_coord_start;
+        record->attrs = t->pos_attr_start;
+        record->end = t->pos_next;
+        return &mr->item;
+    }
+}
+#endif
+
 static struct item *map_rect_get_item_byid_binfile(struct map_rect_priv *mr, int id_hi, int id_lo) {
     struct tile *t;
     if (mr->m->eoc) {
@@ -1701,6 +1749,9 @@ static struct map_methods map_methods_binfile = {
     NULL,
     binmap_get_attr,
     binmap_set_attr,
+#if __BYTE_ORDER == __LITTLE_ENDIAN
+    map_rect_get_record_binfile,
+#endif
 };
 
 static int binfile_get_index(struct map_priv *m) {

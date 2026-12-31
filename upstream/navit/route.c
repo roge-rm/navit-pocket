@@ -1447,6 +1447,41 @@ static void route_candidate_set(struct route_graph *graph, struct route_graph_po
     c->cost = cost;
 }
 
+/* Points and segments are only ever freed all at once. A block is one 64 KiB region of a WinCE process. */
+#define ROUTE_BLOCK_BYTES (65536 - 64)
+
+struct route_block {
+    struct route_block *next;
+    int used;
+    union {
+        void *align;
+        char bytes[ROUTE_BLOCK_BYTES - 2 * sizeof(void *)];
+    } u;
+};
+
+static void *route_block_alloc(struct route_block **blocks, int size) {
+    struct route_block *block = *blocks;
+    void *ret;
+    size = (size + sizeof(void *) - 1) & ~(sizeof(void *) - 1);
+    if (!block || block->used + size > sizeof(block->u.bytes)) {
+        block = g_malloc(sizeof(*block));
+        block->next = *blocks;
+        block->used = 0;
+        *blocks = block;
+    }
+    ret = block->u.bytes + block->used;
+    block->used += size;
+    return ret;
+}
+
+static void route_blocks_free(struct route_block **blocks) {
+    while (*blocks) {
+        struct route_block *block = *blocks;
+        *blocks = block->next;
+        g_free(block);
+    }
+}
+
 /**
  * @brief Create a new point for the route graph with the specified coordinates
  *
@@ -1461,7 +1496,8 @@ static struct route_graph_point *route_graph_point_new(struct route_graph *this,
 
     hashval = HASHCOORD(f);
     dbg(lvl_debug, "p (0x%x,0x%x)", f->x, f->y);
-    p = g_slice_new0(struct route_graph_point);
+    p = route_block_alloc(&this->point_blocks, sizeof(*p));
+    memset(p, 0, sizeof(*p));
     p->hash_next = this->hash[hashval];
     this->hash[hashval] = p;
     this->point_count++;
@@ -1498,18 +1534,9 @@ struct route_graph_point *route_graph_add_point(struct route_graph *this, struct
  * @param this The route graph to delete all points from
  */
 void route_graph_free_points(struct route_graph *this) {
-    struct route_graph_point *curr, *next;
-    int i;
     route_candidates_clear(this);
-    for (i = 0; i < HASH_SIZE; i++) {
-        curr = this->hash[i];
-        while (curr) {
-            next = curr->hash_next;
-            g_slice_free(struct route_graph_point, curr);
-            curr = next;
-        }
-        this->hash[i] = NULL;
-    }
+    route_blocks_free(&this->point_blocks);
+    memset(this->hash, 0, sizeof(this->hash));
     this->point_count = 0;
 }
 
@@ -1529,6 +1556,7 @@ static void route_graph_init(struct route_graph *this, struct route_info *dst, s
     struct route_graph_segment *s = NULL;
     int val;
 
+    this->fresh = 1;
     while ((s = route_graph_get_segment(this, dst->street, s))) {
         val = route_value_seg(profile, NULL, s, -1);
         if (val != INT_MAX) {
@@ -1700,11 +1728,7 @@ void route_graph_add_segment(struct route_graph *this, struct route_graph_point 
     int size;
 
     size = route_graph_segment_size(this, data->flags);
-    s = g_slice_alloc0(size);
-    if (!s) {
-        printf("%s:Out of memory\n", __FUNCTION__);
-        return;
-    }
+    s = route_block_alloc(&this->segment_blocks, size);
     s->start = start;
     s->start_next = start->start;
     start->start = s;
@@ -1948,15 +1972,7 @@ linkold:
  * @param this The graph to destroy all segments from
  */
 void route_graph_free_segments(struct route_graph *this) {
-    struct route_graph_segment *curr, *next;
-    int size;
-    curr = this->route_segments;
-    while (curr) {
-        next = curr->next;
-        size = route_graph_segment_size(this, curr->data.flags);
-        g_slice_free1(size, curr);
-        curr = next;
-    }
+    route_blocks_free(&this->segment_blocks);
     this->route_segments = NULL;
 }
 
@@ -2216,27 +2232,11 @@ static int route_preferred_cost(struct route_graph *graph, struct route_graph_se
     return cost;
 }
 
-/**
- * @brief Updates the lookahead value of a point in the route graph and updates its heap membership.
- *
- * This recalculates the lookahead value (the `rhs` member) of point `p`, based on the `value` of each neighbor and the
- * cost to reach that neighbor. If the resulting `p->rhs` differs from `p->value`, `p` is inserted into `heap` using
- * the lower of the two as its key (if `p` is already a member of `heap`, its key is changed accordingly). If the
- * resulting `p->rhs` is equal to `p->value` and `p` is a member of `heap`, it is removed.
- *
- * This is part of a modified LPA* implementation.
- *
- * @param profile The vehicle profile to use for routing. This determines which ways are passable and how their costs
- * are calculated.
- * @param p The point to evaluate
- * @param graph The graph containing the heap and destination candidates
- */
-static void route_graph_point_update(struct vehicleprofile *profile, struct route_graph_point *p,
-                                     struct route_graph *graph) {
+/* Works out the cost of a point from the neighbours reached so far. The first of several equal segments wins. */
+static void route_graph_point_best(struct vehicleprofile *profile, struct route_graph_point *p,
+                                   struct route_graph *graph) {
     struct route_graph_segment *s = NULL;
     int new, val;
-    struct fibheap *heap = graph->heap;
-    int previous_key = p->el ? MIN(p->rhs, p->value) : INT_MAX;
 
     p->rhs = INT_MAX;
     p->seg = NULL;
@@ -2289,6 +2289,29 @@ static void route_graph_point_update(struct vehicleprofile *profile, struct rout
             }
         }
     }
+}
+
+/**
+ * @brief Updates the lookahead value of a point in the route graph and updates its heap membership.
+ *
+ * This recalculates the lookahead value (the `rhs` member) of point `p`, based on the `value` of each neighbor and the
+ * cost to reach that neighbor. If the resulting `p->rhs` differs from `p->value`, `p` is inserted into `heap` using
+ * the lower of the two as its key (if `p` is already a member of `heap`, its key is changed accordingly). If the
+ * resulting `p->rhs` is equal to `p->value` and `p` is a member of `heap`, it is removed.
+ *
+ * This is part of a modified LPA* implementation.
+ *
+ * @param profile The vehicle profile to use for routing. This determines which ways are passable and how their costs
+ * are calculated.
+ * @param p The point to evaluate
+ * @param graph The graph containing the heap and destination candidates
+ */
+static void route_graph_point_update(struct vehicleprofile *profile, struct route_graph_point *p,
+                                     struct route_graph *graph) {
+    struct fibheap *heap = graph->heap;
+    int previous_key = p->el ? MIN(p->rhs, p->value) : INT_MAX;
+
+    route_graph_point_best(profile, p, graph);
 
     if (p->el) {
         /* A queued point can keep its heap entry unless the key increases or the point becomes consistent. */
@@ -2305,6 +2328,112 @@ static void route_graph_point_update(struct vehicleprofile *profile, struct rout
     if (p->rhs != p->value)
         /* The point is locally inconsistent, add (or re-add) it to the heap */
         p->el = fh_insertkey(heap, MIN(p->rhs, p->value), p);
+}
+
+/* A binary heap for the first flood. While a point is queued its `el` holds its place, counted from 1. */
+struct route_queue {
+    struct route_queue_entry {
+        int cost;
+        struct route_graph_point *point;
+    } *entries;
+    int count, size;
+};
+
+static void route_queue_put(struct route_queue *queue, struct route_graph_point *p) {
+    int cost = p->rhs, at = GPOINTER_TO_INT(p->el);
+    struct route_queue_entry *entries;
+    if (!at) {
+        at = ++queue->count;
+        if (at >= queue->size) {
+            queue->size = queue->size ? queue->size * 2 : 1024;
+            queue->entries = g_realloc(queue->entries, queue->size * sizeof(*queue->entries));
+        }
+    }
+    entries = queue->entries;
+    while (at > 1 && entries[at / 2].cost > cost) {
+        entries[at] = entries[at / 2];
+        entries[at].point->el = GINT_TO_POINTER(at);
+        at /= 2;
+    }
+    entries[at].cost = cost;
+    entries[at].point = p;
+    p->el = GINT_TO_POINTER(at);
+}
+
+static struct route_graph_point *route_queue_take(struct route_queue *queue) {
+    struct route_queue_entry *entries = queue->entries, last;
+    struct route_graph_point *ret;
+    int at = 1, next;
+    if (!queue->count)
+        return NULL;
+    ret = entries[1].point;
+    ret->el = NULL;
+    last = entries[queue->count--];
+    if (!queue->count)
+        return ret;
+    while ((next = at * 2) <= queue->count) {
+        if (next < queue->count && entries[next + 1].cost < entries[next].cost)
+            next++;
+        if (entries[next].cost >= last.cost)
+            break;
+        entries[at] = entries[next];
+        entries[at].point->el = GINT_TO_POINTER(at);
+        at = next;
+    }
+    entries[at] = last;
+    last.point->el = GINT_TO_POINTER(at);
+    return ret;
+}
+
+/* Offers a way to `to` over segment `s` from `from`, whose cost is final. */
+static void route_graph_flood_segment(struct route_graph *graph, struct vehicleprofile *profile,
+                                      struct route_queue *queue, struct route_graph_point *from,
+                                      struct route_graph_segment *s, struct route_graph_point *to, int dir) {
+    int val;
+    if (to->value != INT_MAX || from == to || s->data.item.type < route_item_first
+        || s->data.item.type > route_item_last)
+        return;
+    val = route_value_seg(profile, from, s, dir);
+    if (val == INT_MAX)
+        return;
+    if (!to->seg && !to->el)
+        to->rhs = INT_MAX;
+    if (from->seg && item_is_equal(s->data.item, from->seg->data.item)) {
+        if (!profile->turn_around_penalty2)
+            return;
+        val += profile->turn_around_penalty2;
+    }
+    val = route_value_add(route_preferred_cost(graph, s, val), from->value);
+    if (val < to->rhs) {
+        to->rhs = val;
+        to->seg = s;
+        route_queue_put(queue, to);
+    } else if (val == to->rhs && val != INT_MAX && to->seg != s)
+        route_graph_point_best(profile, to, graph);
+}
+
+/* The first flood of a graph. No cost can go up again here, so each point is settled once, with the same
+ * result as the general search below. */
+static void route_graph_flood(struct route_graph *graph, struct vehicleprofile *profile) {
+    struct route_queue queue = {0};
+    struct route_graph_point *p;
+    struct route_graph_segment *s;
+
+    while ((p = fh_extractmin(graph->heap)))
+        p->el = NULL;
+    if (graph->candidates) {
+        struct route_candidate *c;
+        for (c = graph->candidates; c; c = c->next)
+            route_queue_put(&queue, c->point);
+    }
+    while ((p = route_queue_take(&queue))) {
+        p->value = p->rhs;
+        for (s = p->start; s; s = s->start_next)
+            route_graph_flood_segment(graph, profile, &queue, p, s, s->end, -1);
+        for (s = p->end; s; s = s->end_next)
+            route_graph_flood_segment(graph, profile, &queue, p, s, s->start, 1);
+    }
+    g_free(queue.entries);
 }
 
 /**
@@ -2326,6 +2455,9 @@ static void route_graph_compute_shortest_path(struct route_graph *graph, struct 
     struct route_graph_segment *s = NULL;
 
     pocket_bench("search_begin", graph->point_count);
+    if (graph->fresh)
+        route_graph_flood(graph, profile);
+    graph->fresh = 0;
     while (!route_graph_is_path_computed(graph) && (p_min = fh_extractmin(graph->heap))) {
         p_min->el = NULL;
         if (p_min->value > p_min->rhs)
@@ -2624,6 +2756,103 @@ static inline double route_graph_distance(struct route_graph *graph, enum projec
     }
 #endif
     return transform_distance(pro, a, b);
+}
+
+static int route_graph_record_length(struct route_graph *graph, struct item *item, const int *c, int count) {
+#ifdef AVOID_FLOAT
+    int len = 0;
+#else
+    double len = 0;
+#endif
+    enum projection pro = map_projection(item->map);
+#if defined(WINCE) && !defined(AVOID_FLOAT)
+    if (pro == projection_mg) {
+        int whole = route_length(&graph->length_cache, c, count);
+        if (whole >= 0)
+            return whole;
+    }
+#endif
+    for (; count > 1; count--, c += 2)
+        len += route_graph_distance(graph, pro, (struct coord *)c, (struct coord *)c + 1);
+    return len;
+}
+
+/* Adds a road from its raw map record, the same way as route_graph_add_street(). */
+static int route_graph_add_record(struct route_graph *this, struct item *item, struct map_record *record) {
+    struct route_graph_segment_data data;
+    struct route_graph_point *start, *end;
+    const int *attr, *c = record->coords;
+    int count = (record->attrs - c) / 2, seen = 0, len;
+
+    if (count < 1)
+        return 1;
+    data.item = item;
+    data.offset = 1;
+    data.maxspeed = -1;
+    data.size_weight.width = data.size_weight.length = data.size_weight.height = -1;
+    data.size_weight.weight = data.size_weight.axle_weight = -1;
+    /* The first of each attribute counts. */
+    for (attr = record->attrs; attr < record->end; attr += attr[0] + 1) {
+        int bit, *to;
+        switch (attr[1]) {
+        case attr_flags:
+            bit = 1;
+            to = &data.flags;
+            break;
+        case attr_maxspeed:
+            bit = 2;
+            to = &data.maxspeed;
+            break;
+        case attr_vehicle_dangerous_goods:
+            bit = 4;
+            to = &data.dangerous_goods;
+            break;
+        case attr_vehicle_width:
+            bit = 8;
+            to = &data.size_weight.width;
+            break;
+        case attr_vehicle_height:
+            bit = 16;
+            to = &data.size_weight.height;
+            break;
+        case attr_vehicle_length:
+            bit = 32;
+            to = &data.size_weight.length;
+            break;
+        case attr_vehicle_weight:
+            bit = 64;
+            to = &data.size_weight.weight;
+            break;
+        case attr_vehicle_axle_weight:
+            bit = 128;
+            to = &data.size_weight.axle_weight;
+            break;
+        default:
+            continue;
+        }
+        if (!(seen & bit))
+            *to = attr[2];
+        seen |= bit;
+    }
+    if (!(seen & 1)) {
+        int *flags = item_get_default_flags(item->type);
+        data.flags = flags ? *flags : AF_ALL;
+    }
+    if (!(data.flags & AF_SPEED_LIMIT))
+        data.maxspeed = -1;
+    if (!(seen & 4))
+        data.flags &= ~AF_DANGEROUS_GOODS;
+    /* A segmented road has junctions along the way. */
+    if (data.flags & AF_SEGMENTED)
+        return 0;
+
+    start = route_graph_add_point(this, (struct coord *)c);
+    len = route_graph_record_length(this, item, c, count);
+    end = route_graph_add_point(this, (struct coord *)c + count - 1);
+    data.len = len;
+    if (!route_graph_segment_is_duplicate(start, &data))
+        route_graph_add_segment(this, start, end, &data);
+    return 1;
 }
 
 /**
@@ -2937,6 +3166,19 @@ struct coord route_get_coord_dist(struct route *this_, int dist) {
     }
 
     return dst->c;
+}
+
+/* Whether point `a` was made after point `b`. */
+static int route_graph_point_is_newer(struct route_graph *this, struct route_graph_point *a,
+                                      struct route_graph_point *b) {
+    struct route_block *block;
+    for (block = this->point_blocks; block; block = block->next) {
+        int has_a = (char *)a >= block->u.bytes && (char *)a < block->u.bytes + block->used;
+        int has_b = (char *)b >= block->u.bytes && (char *)b < block->u.bytes + block->used;
+        if (has_a || has_b)
+            return has_a && (!has_b || a > b);
+    }
+    return 0;
 }
 
 /**
@@ -3306,17 +3548,30 @@ static void route_graph_process_restriction_point(struct route_graph *this, stru
 }
 
 static void route_graph_process_restrictions(struct route_graph *this) {
-    struct route_graph_point *curr;
-    int i;
+    struct route_graph_point *curr, **points = NULL;
+    int i, j, k, count, size = 0;
     dbg(lvl_debug, "enter");
-    for (i = 0; i < HASH_SIZE; i++) {
-        curr = this->hash[i];
-        while (curr) {
-            if (curr->flags & RP_TURN_RESTRICTION)
-                route_graph_process_restriction_point(this, curr);
-            curr = curr->hash_next;
+    /* The copied roads depend on the order, so it stays newest first for each value of the low hash bits, whatever
+     * the size of the table. */
+    for (i = 0; i < RESTRICTION_ORDER_SIZE; i++) {
+        count = 0;
+        for (j = i; j < HASH_SIZE; j += RESTRICTION_ORDER_SIZE) {
+            for (curr = this->hash[j]; curr; curr = curr->hash_next) {
+                if (!(curr->flags & RP_TURN_RESTRICTION))
+                    continue;
+                if (count == size) {
+                    size += 32;
+                    points = g_renew(struct route_graph_point *, points, size);
+                }
+                for (k = count++; k > 0 && route_graph_point_is_newer(this, curr, points[k - 1]); k--)
+                    points[k] = points[k - 1];
+                points[k] = curr;
+            }
         }
+        for (j = 0; j < count; j++)
+            route_graph_process_restriction_point(this, points[j]);
     }
+    g_free(points);
 }
 
 /**
@@ -3361,6 +3616,10 @@ void route_graph_build_done(struct route_graph *rg, int cancel) {
 static void route_graph_build_idle(struct route_graph *rg, struct vehicleprofile *profile) {
     int count = 1000;
     struct item *item;
+    struct map_record record;
+#ifdef HAVE_API_WIN32_CE
+    DWORD started = GetTickCount();
+#endif
 #ifdef POCKET_BENCH
     static unsigned nth;
     bench_tick slice = pocket_bench_now(), sample;
@@ -3371,7 +3630,11 @@ static void route_graph_build_idle(struct route_graph *rg, struct vehicleprofile
         sample = ++nth % 257 ? 0 : pocket_bench_now();
 #endif
         for (;;) {
-            item = map_rect_get_item(rg->mr);
+            record.coords = NULL;
+            if (rg->use_records && map_rect_has_records(rg->mr))
+                item = map_rect_get_record(rg->mr, rg->wanted, type_submap, &record);
+            else
+                item = map_rect_get_item(rg->mr);
             if (item)
                 break;
             if (!route_graph_build_next_map(rg)) {
@@ -3390,15 +3653,38 @@ static void route_graph_build_idle(struct route_graph *rg, struct vehicleprofile
             route_graph_add_traffic_distortion(rg, profile, item, 0);
         else if (item->type == type_street_turn_restriction_no || item->type == type_street_turn_restriction_only)
             route_graph_add_turn_restriction(rg, item);
-        else
+        else if (!record.coords || !route_graph_add_record(rg, item, &record))
             route_graph_add_street(rg, item, profile);
 #ifdef POCKET_BENCH
         if (sample)
             pocket_bench_add(BENCH_GRAPH_ADD_SAMPLE, sample);
 #endif
         count--;
+#ifdef HAVE_API_WIN32_CE
+        /* Look at the clock now and then, and let taps through after a while. */
+        if (!(count & 15) && GetTickCount() - started > 40)
+            break;
+#endif
     }
     pocket_bench_add(BENCH_GRAPH_SLICE, slice);
+}
+
+static void route_graph_check_type(void *type, void *roadprofile, void *graph) {
+    if ((unsigned)GPOINTER_TO_INT(type) - type_line >= MAP_RECORD_TYPES)
+        ((struct route_graph *)graph)->use_records = 0;
+}
+
+/* Lists the line types the graph needs, which are all it needs unless a profile has something unusual. */
+static void route_graph_set_wanted(struct route_graph *this, struct vehicleprofile *profile) {
+    int i;
+    this->use_records = 1;
+    g_hash_table_foreach(profile->roadprofile_hash, route_graph_check_type, this);
+    for (i = 0; i < MAP_RECORD_TYPES; i++) {
+        enum item_type type = type_line + i;
+        this->wanted[i] = type == type_traffic_distortion || type == type_street_turn_restriction_no
+                          || type == type_street_turn_restriction_only
+                          || vehicleprofile_get_roadprofile(profile, type);
+    }
 }
 
 /**
@@ -3425,6 +3711,7 @@ static struct route_graph *route_graph_build(struct mapset *ms, struct coord *c,
     ret->done_cb = done_cb;
     ret->busy = 1;
     ret->heap = fh_makekeyheap();
+    route_graph_set_wanted(ret, profile);
     if (route_graph_build_next_map(ret)) {
         if (async) {
             ret->idle_cb = callback_new_2(callback_cast(route_graph_build_idle), ret, profile);
@@ -3555,6 +3842,29 @@ void street_data_free(struct street_data *sd) {
     g_free(sd);
 }
 
+/* Whether every part of a line is at least as far from a point as `dist`, a squared distance. */
+static int route_record_is_farther(struct map_record *record, struct coord *ref, int dist) {
+    const int *c = record->coords;
+    int min_x, max_x, min_y, max_y, dx, dy;
+    if (record->attrs - c < 4)
+        return 1;
+    min_x = max_x = c[0];
+    min_y = max_y = c[1];
+    for (c += 2; c < record->attrs; c += 2) {
+        if (c[0] < min_x)
+            min_x = c[0];
+        if (c[0] > max_x)
+            max_x = c[0];
+        if (c[1] < min_y)
+            min_y = c[1];
+        if (c[1] > max_y)
+            max_y = c[1];
+    }
+    dx = ref->x < min_x ? min_x - ref->x : ref->x > max_x ? ref->x - max_x : 0;
+    dy = ref->y < min_y ? min_y - ref->y : ref->y > max_y ? ref->y - max_y : 0;
+    return dx > 32767 || dy > 32767 || dx * dx + dy * dy >= dist;
+}
+
 /**
  * @brief Finds the nearest street to a given coordinate
  *
@@ -3576,12 +3886,17 @@ static struct route_info *route_find_nearest_street(struct vehicleprofile *vehic
     struct street_data *sd;
     struct coord c;
     struct coord_geo g;
+    struct map_record record;
+    unsigned char wanted[MAP_RECORD_TYPES];
+    int records, i;
 
     if (!vehicleprofile)
         return NULL;
 
     ret = g_new0(struct route_info, 1);
     mindist = INT_MAX;
+    for (i = 0; i < MAP_RECORD_TYPES; i++)
+        wanted[i] = item_get_default_flags(type_line + i) != NULL;
 
     h = mapset_open(ms);
     while ((m = mapset_next(h, 2))) {
@@ -3599,7 +3914,10 @@ static struct route_info *route_find_nearest_street(struct vehicleprofile *vehic
             map_selection_destroy(sel);
             continue;
         }
-        while ((item = map_rect_get_item(mr))) {
+        records = map_rect_has_records(mr);
+        while ((item = records ? map_rect_get_record(mr, wanted, type_submap, &record) : map_rect_get_item(mr))) {
+            if (records && route_record_is_farther(&record, &c, mindist))
+                continue;
             if (item_get_default_flags(item->type)) {
                 sd = street_get_data(item);
                 if (!sd)
