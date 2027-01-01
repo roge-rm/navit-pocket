@@ -88,6 +88,14 @@ static int makeRoom(Engine *e) {
     return n;
 }
 
+void npTrim(Engine *e) {
+    if (!e) return;
+    makeRoom(e);
+    /* Read the tiles for a reroute again. */
+    e->ready.x=e->ready.y=0;
+    e->idleStop=0;
+}
+
 void npClose(Engine *e) {
     int i;
     if (e) {

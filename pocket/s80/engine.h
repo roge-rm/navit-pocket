@@ -16,6 +16,8 @@ Engine *npOpen(void *context, void *(*alloc)(unsigned long), void (*release)(voi
                unsigned long fileSize, long x, long y);
 int npCentre(Engine *, long *x, long *y);
 void npClose(Engine *e);
+/* Give up everything but the view on screen and the route, to open another map beside this one. */
+void npTrim(Engine *e);
 /* Called with pieces the engine will read soon, in order, and with size 0 when a load ends.
  * It may start reading them, and must be done with them all before that last call returns. */
 void npReadAhead(Engine *e, void (*ahead)(void *,unsigned long,unsigned long));

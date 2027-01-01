@@ -82,6 +82,8 @@ public:
         TInt size;
         long x=-12677394,y=6637133;
         Engine *e=NULL;
+        // The heap has to hold both maps until the new one is ready.
+        npTrim(ui.engine);
         if (!next.iFile.Size(size) && size>0)
             e=npOpen(&next,allocate,release,TMapFile::Read,size,x,y);
         npReadAhead(e,TMapFile::Ahead);
