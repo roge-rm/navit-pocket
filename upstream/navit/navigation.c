@@ -44,6 +44,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef HAVE_API_WIN32_CE
+#    include <windows.h>
+#endif
 
 struct callback_list;
 
@@ -195,6 +198,21 @@ struct navigation {
     int nav_status;                 /**< Status of the navigation engine */
     int fix_lost;
     enum nav_status guidance_status; /**< Status with routine position updates kept in guidance */
+    int ending;                      /**< All items of the route are in, only the maneuvers are left */
+    GHashTable *exits;               /**< Exit details by place, a struct navigation_exit for each place asked for */
+    struct map_rect *exits_mr;       /**< Search for the exits the maneuvers ask for, while it runs */
+    struct map *exits_map;           /**< The map it reads */
+    struct map_selection *exits_sel; /**< Its places */
+};
+
+/**
+ * @brief What the map says about motorway exits at one place
+ */
+struct navigation_exit {
+    struct coord c;
+    struct map *map;
+    int searched; /**< The map has been read for it */
+    GList *attrs; /**< The attr_label, attr_ref and attr_exit_to found there, in map order */
 };
 
 /** @brief Set of simplified distance values that are easy to be pronounced.
@@ -351,6 +369,7 @@ struct navigation_itm {
     int told;            /**< Indicates if this item's announcement has been told earlier and should not be told again*/
     int streetname_told; /**< Indicates if this item's streetname has been told in speech navigation*/
     int dest_count;
+    int exit_known; /**< The exit details of {@code way} are filled in, or it can't have any */
     struct navigation_itm *next;
     struct navigation_itm *prev;
 };
@@ -1471,6 +1490,186 @@ static void navigation_itm_update(struct navigation_itm *itm, struct item *ritem
     itm->speed = speed.u.num;
 }
 
+static guint navigation_exit_hash(gconstpointer key) {
+    const struct navigation_exit *exit = key;
+    return ((guint)exit->c.x * 31 + (guint)exit->c.y) * 2654435761U >> 8;
+}
+
+static gboolean navigation_exit_equal(gconstpointer a, gconstpointer b) {
+    const struct navigation_exit *one = a, *two = b;
+    return one->c.x == two->c.x && one->c.y == two->c.y && one->map == two->map;
+}
+
+static void navigation_exit_free(gpointer data) {
+    struct navigation_exit *exit = data;
+    GList *l;
+    for (l = exit->attrs; l; l = g_list_next(l)) {
+        struct attr *attr = l->data;
+        g_free(attr->u.str);
+        g_free(attr);
+    }
+    g_list_free(exit->attrs);
+    g_free(exit);
+}
+
+static void navigation_exits_stop(struct navigation *this_) {
+    struct map_rect *mr = this_->exits_mr;
+    this_->exits_mr = NULL;
+    if (mr)
+        map_rect_destroy(mr);
+    map_selection_destroy(this_->exits_sel);
+    this_->exits_sel = NULL;
+}
+
+static gboolean navigation_exit_unsearched(gpointer key, gpointer value, gpointer data) {
+    return !((struct navigation_exit *)value)->searched;
+}
+
+/* Gives up on the search that is running, along with the places it was for. */
+static void navigation_exits_cancel(struct navigation *this_) {
+    if (!this_->exits_sel)
+        return;
+    navigation_exits_stop(this_);
+    g_hash_table_foreach_remove(this_->exits, navigation_exit_unsearched, NULL);
+}
+
+/* Forgets everything known about exits. */
+static void navigation_exits_clear(struct navigation *this_) {
+    navigation_exits_stop(this_);
+    if (this_->exits)
+        g_hash_table_destroy(this_->exits);
+    this_->exits = NULL;
+}
+
+static void navigation_exit_searched(gpointer key, gpointer value, gpointer data) {
+    ((struct navigation_exit *)value)->searched = 1;
+}
+
+/* Reads exits from the map until the end (1) or until the time is up (0). */
+static int navigation_exits_read(struct navigation *this_) {
+    static const unsigned char none[MAP_RECORD_TYPES];
+    struct map_record record;
+    struct item *item;
+    struct attr attr;
+    struct coord c;
+    struct map_rect *mr = this_->exits_mr;
+    int records = map_rect_has_records(mr), count = 0;
+#ifdef HAVE_API_WIN32_CE
+    DWORD started = GetTickCount();
+#endif
+
+    while ((item = records ? map_rect_get_record(mr, none, type_highway_exit, &record) : map_rect_get_item(mr))) {
+        if (item->type == type_highway_exit && item_coord_get(item, &c, 1)) {
+            struct navigation_exit key, *exit;
+            key.c = c;
+            key.map = this_->exits_map;
+            exit = g_hash_table_lookup(this_->exits, &key);
+            while (exit && item_attr_get(item, attr_any, &attr)) {
+                if ((attr.type == attr_label || attr.type == attr_ref || attr.type == attr_exit_to) && attr.u.str) {
+                    struct attr *copy = g_new0(struct attr, 1);
+                    copy->type = attr.type;
+                    copy->u.str = g_strdup(attr.u.str);
+                    exit->attrs = g_list_append(exit->attrs, copy);
+                }
+            }
+        }
+#ifdef HAVE_API_WIN32_CE
+        if ((records || !(++count & 63)) && GetTickCount() - started > 40)
+            return 0;
+#else
+        if (++count >= 1000)
+            return 0;
+#endif
+    }
+    return 1;
+}
+
+/**
+ * @brief Adds what the map says about a motorway exit at the start of an item
+ *
+ * If we have a ramp, check the map for higway_exit info, but only on the first node of the ramp.
+ * We are doing the same for motorway-like roads because some interchanges use motorway types for the links
+ * between two motorways.
+ * Ramps with nodes in reverse order and oneway=-1 are not specifically handled, but no occurence known so far
+ * either.
+ * If present, obtain exit_ref, exit_label and exit_to from the map.
+ *
+ * A place not asked for before goes on the list for navigation_maneuvers(), which reads the map once for all of them
+ * and then starts over.
+ */
+static void navigation_itm_exit(struct navigation *this_, struct navigation_itm *itm) {
+    struct navigation_way *way = &itm->way;
+    struct navigation_exit key, *exit;
+    GList *l;
+
+    if (itm->exit_known)
+        return;
+    if (!way->next || !way->item.map
+        || !(way->item.type == type_ramp || way->item.type == type_highway_land || way->item.type == type_highway_city
+             || way->item.type == type_street_n_lanes)) {
+        itm->exit_known = 1;
+        return;
+    }
+    if (!this_->exits)
+        this_->exits = g_hash_table_new_full(navigation_exit_hash, navigation_exit_equal, NULL, navigation_exit_free);
+    key.c = itm->start;
+    key.map = way->item.map;
+    exit = g_hash_table_lookup(this_->exits, &key);
+    if (!exit) {
+        /* One search reads one map, another map waits for the next round. */
+        if (!this_->exits_sel)
+            this_->exits_map = key.map;
+        if (this_->exits_map == key.map) {
+            struct map_selection *sel = g_new0(struct map_selection, 1);
+            sel->u.c_rect.lu = itm->start;
+            sel->u.c_rect.rl = itm->start;
+            sel->range = item_range_all;
+            sel->order = 18;
+            sel->next = this_->exits_sel;
+            this_->exits_sel = sel;
+            exit = g_new0(struct navigation_exit, 1);
+            exit->c = key.c;
+            exit->map = key.map;
+            g_hash_table_insert(this_->exits, exit, exit);
+        }
+        return;
+    }
+    if (!exit->searched)
+        return;
+    itm->exit_known = 1;
+    for (l = exit->attrs; l; l = g_list_next(l)) {
+        struct attr *attr = l->data;
+        if (attr->type == attr_label) {
+            dbg(lvl_debug, "exit_label=%s", attr->u.str);
+            map_convert_free(way->exit_label);
+            way->exit_label = map_convert_string(exit->map, attr->u.str);
+        }
+        if (attr->type == attr_ref) {
+            dbg(lvl_debug, "exit_ref=%s", attr->u.str);
+            map_convert_free(way->exit_ref);
+            way->exit_ref = map_convert_string(exit->map, attr->u.str);
+        }
+        /* use exit_to as a fall back in case :
+         * - there is no regular destination info
+         * - we are not coming from a ramp already
+         */
+        if (attr->type == attr_exit_to && !way->destination && way->item.type == type_ramp && itm->prev
+            && itm->prev->way.item.type != type_ramp) {
+            char *destination_raw = map_convert_string(exit->map, attr->u.str);
+            dbg(lvl_debug, "destination_raw from exit_to =%s", destination_raw);
+            if ((split_string_to_list(way, destination_raw, ';')) < 2)
+                /*
+                 * if a first try did not result in an actual splitting
+                 * retry with ',' as a separator because in France a bad
+                 * mapping practice exists to separate exit_to with ','
+                 * instead of ';'
+                 */
+                (split_string_to_list(way, destination_raw, ','));
+            g_free(destination_raw);
+        }
+    }
+}
+
 /**
  * @brief Creates and adds a new navigation_itm to a linked list of such
  *
@@ -1496,7 +1695,6 @@ static struct navigation_itm *navigation_itm_new(struct navigation *this_, struc
     struct map_rect *mr;
     struct attr attr;
     struct coord c[5];
-    struct coord exitcoord;
 
     if (routeitem) {
         ret->streetname_told = 0;
@@ -1590,68 +1788,6 @@ static struct navigation_itm *navigation_itm_new(struct navigation *this_, struc
             navigation_itm_ways_update(ret, graph_map);
         }
 
-        /* If we have a ramp, check the map for higway_exit info,
-         * but only on the first node of the ramp.
-         * We are doing the same for motorway-like roads because some
-         * interchanges use motorway types for the links between two
-         * motorways.
-         * Ramps with nodes in reverse order and oneway=-1 are not
-         * specifically handled, but no occurence known so far either.
-         * If present, obtain exit_ref, exit_label and exit_to
-         * from the map.
-         */
-        if (ret->way.next
-            && ((streetitem->type == type_ramp) || (streetitem->type == type_highway_land)
-                || (streetitem->type == type_highway_city) || (streetitem->type == type_street_n_lanes))) {
-            struct map_selection mselexit;
-            struct item *rampitem;
-            dbg(lvl_debug, "test ramp");
-            mselexit.next = NULL;
-            mselexit.u.c_rect.lu = c[0];
-            mselexit.u.c_rect.rl = c[0];
-            mselexit.range = item_range_all;
-            mselexit.order = 18;
-
-            map_rect_destroy(mr);
-            mr = map_rect_new(tmap, &mselexit);
-
-            while ((rampitem = map_rect_get_item(mr))) {
-                if (rampitem->type == type_highway_exit && item_coord_get(rampitem, &exitcoord, 1)
-                    && exitcoord.x == c[0].x && exitcoord.y == c[0].y) {
-                    while (item_attr_get(rampitem, attr_any, &attr)) {
-                        if (attr.type && attr.type == attr_label) {
-                            dbg(lvl_debug, "exit_label=%s", attr.u.str);
-                            ret->way.exit_label = map_convert_string(tmap, attr.u.str);
-                        }
-                        if (attr.type == attr_ref) {
-                            dbg(lvl_debug, "exit_ref=%s", attr.u.str);
-                            ret->way.exit_ref = map_convert_string(tmap, attr.u.str);
-                        }
-                        if (attr.type == attr_exit_to) {
-                            /* use exit_to as a fall back in case :
-                             * - there is no regular destination info
-                             * - we are not coming from a ramp already
-                             */
-                            if (attr.u.str && !ret->way.destination && (ret->way.item.type == type_ramp)
-                                && (this_->last) && (!(this_->last->way.item.type == type_ramp))) {
-                                char *destination_raw;
-                                destination_raw = map_convert_string(tmap, attr.u.str);
-                                dbg(lvl_debug, "destination_raw from exit_to =%s", destination_raw);
-                                if ((split_string_to_list(&(ret->way), destination_raw, ';')) < 2)
-                                    /*
-                                     * if a first try did not result in an actual splitting
-                                     * retry with ',' as a separator because in France a bad
-                                     * mapping practice exists to separate exit_to with ','
-                                     * instead of ';'
-                                     */
-                                    (split_string_to_list(&(ret->way), destination_raw, ','));
-                                g_free(destination_raw);
-                            }
-                        }
-                    }
-                }
-            }
-        }
         dbg(lvl_debug, "i=%d start %d end %d '%s' ", i, ret->way.angle2, ret->angle_end, ret->way.name_systematic);
         map_rect_destroy(mr);
     } else {
@@ -1982,10 +2118,15 @@ static int maneuver_required2(struct navigation *nav, struct navigation_itm *old
                          * be counted as one motorway for the purpose of navigation. On the other hand,
                          * occasionally a motorway may split at an interchange with both segments
                          * retaining the name, in which case we want to count both motorways. */
-                        if ((w == &(new->way)) || new->way.exit_ref || new->way.exit_label || w->exit_ref
-                            || w->exit_label || !old->way.name_systematic || !new->way.name_systematic
-                            || !w->name_systematic || strcmp(old->way.name_systematic, new->way.name_systematic)
-                            || strcmp(old->way.name_systematic, w->name_systematic))
+                        int counts = (w == &(new->way)) || !old->way.name_systematic || !new->way.name_systematic
+                                     || !w->name_systematic
+                                     || strcmp(old->way.name_systematic, new->way.name_systematic)
+                                     || strcmp(old->way.name_systematic, w->name_systematic);
+                        if (!counts) {
+                            navigation_itm_exit(nav, new);
+                            counts = new->way.exit_ref || new->way.exit_label || w->exit_ref || w->exit_label;
+                        }
+                        if (counts)
                             m.num_new_motorways++;
                     } else if (!is_motorway_like(w, 1)) {
                         m.num_other_ways++;
@@ -2259,6 +2400,8 @@ static int maneuver_required2(struct navigation *nav, struct navigation_itm *old
             }
             if (ni && coming_from_motorway)
                 coming_from_motorway = is_motorway_like(&(ni->way), 0);
+            if (coming_from_motorway && !is_motorway_like(&(old->way), 0))
+                navigation_itm_exit(nav, new);
             ni = new->next;
             route_leaves_motorway = !coming_from_motorway;
             while (!route_leaves_motorway && ni && (ni->way.item.type == type_ramp)) {
@@ -2824,6 +2967,9 @@ static struct navigation_command *command_new(struct navigation *this_, struct n
         }
     }
 
+    if (itm)
+        navigation_itm_exit(this_, itm);
+
     if (this_->cmd_last) {
         this_->cmd_last->next = ret;
         ret->prev = this_->cmd_last;
@@ -2872,6 +3018,24 @@ static void make_maneuvers(struct navigation *this_, struct route *route) {
     maneuver = g_new0(struct navigation_maneuver, 1);
     maneuver->type = type_nav_destination;
     command_new(this_, last_itm, maneuver);
+}
+
+/* Creates the maneuvers, in rounds while there are exits to look up. Returns 0 to be called again. */
+static int navigation_maneuvers(struct navigation *this_) {
+    if (this_->exits_mr) {
+        if (!navigation_exits_read(this_))
+            return 0;
+        g_hash_table_foreach(this_->exits, navigation_exit_searched, NULL);
+        navigation_exits_stop(this_);
+    }
+    make_maneuvers(this_, this_->route);
+    if (!this_->exits_sel)
+        return 1;
+    this_->exits_mr = map_rect_new(this_->exits_map, this_->exits_sel);
+    if (this_->exits_mr)
+        return 0;
+    navigation_exits_stop(this_);
+    return 1;
 }
 
 static int contains_suffix(char *name, char *suffix) {
@@ -3724,20 +3888,18 @@ static void navigation_update_done(struct navigation *this_, int cancel) {
     this_->idle_ev = NULL;
     this_->idle_cb = NULL;
 
-    if (cancel && !this_->cmd_first) {
+    navigation_exits_cancel(this_);
+    if (cancel && (!this_->cmd_first || this_->ending)) {
         /* A partial pass has no maneuvers and cannot be reused on the next fix. */
         navigation_flush(this_);
     }
+    this_->ending = 0;
     if (!cancel) {
         nav_status.type = attr_nav_status;
         nav_status.u.num = status_routing;
         if (!(this_->status_int & status_has_sitem))
             navigation_destroy_itms_cmds(this_, NULL);
         else {
-            if (!(this_->status_int & status_has_ritem)) {
-                navigation_itm_new(this_, NULL);
-                make_maneuvers(this_, this_->route);
-            }
             pocket_bench("maneuvers", this_->cmd_first != NULL);
             calculate_dest_distance(this_, incr);
             profile(0, "end");
@@ -3782,6 +3944,12 @@ static void navigation_update_idle(struct navigation *this_) {
         return;
     }
 
+    if (this_->ending) {
+        if (navigation_maneuvers(this_))
+            navigation_update_done(this_, 0);
+        return;
+    }
+
     while (count > 0) {
         if (!(ritem = map_rect_get_item(this_->route_mr))) {
             this_->status_int &= ~(status_has_ritem);
@@ -3820,6 +3988,12 @@ static void navigation_update_idle(struct navigation *this_) {
     }
     if (count > 0) {
         /* if count > 0, one of the break conditions in the loop was true and we're done */
+        if ((this_->status_int & (status_has_sitem | status_has_ritem)) == status_has_sitem) {
+            navigation_itm_new(this_, NULL);
+            this_->ending = 1;
+            if (!navigation_maneuvers(this_))
+                return;
+        }
         navigation_update_done(this_, 0);
         return;
     }
@@ -3869,6 +4043,8 @@ static void navigation_update(struct navigation *this_, struct route *route, str
         navigation_set_guidance_status(this_, nav_status.u.num);
     navigation_set_attr(this_, &nav_status);
 
+    if (attr->u.num == route_status_building_graph)
+        navigation_exits_clear(this_);
     if (attr->u.num == route_status_no_destination || attr->u.num == route_status_not_found
         || attr->u.num == route_status_path_done_new)
         navigation_flush(this_);
@@ -3898,6 +4074,10 @@ static void navigation_update(struct navigation *this_, struct route *route, str
         this_->vehicleprofile = NULL;
     dbg(lvl_debug, "enter");
 
+    navigation_exits_cancel(this_);
+    if (this_->ending)
+        navigation_flush(this_);
+    this_->ending = 0;
     this_->status_int = status_busy;
     if (route_get_flags(this_->route) & route_path_flag_async) {
         this_->idle_cb = callback_new_1(callback_cast(navigation_update_idle), this_);
@@ -3915,6 +4095,7 @@ static void navigation_flush(struct navigation *this_) {
 }
 
 void navigation_destroy(struct navigation *this_) {
+    navigation_exits_clear(this_);
     navigation_flush(this_);
     item_hash_destroy(this_->hash);
     callback_list_destroy(this_->callback);
