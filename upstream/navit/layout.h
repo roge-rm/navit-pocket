@@ -140,6 +140,11 @@ struct layout {
     GList *cursors;
     int order_delta;
     int active;
+#ifdef HAVE_API_WIN32_CE
+    /* The layout's file, until layout_load() reads the cursors and layers from it. */
+    char *pending_text;
+    size_t pending_len;
+#endif
 };
 
 struct attr_iter;
@@ -156,6 +161,9 @@ int cursor_add_attr(struct cursor *this_, struct attr *attr);
 struct layer *layer_new(struct attr *parent, struct attr **attrs);
 int layer_get_attr(struct layer *layer, enum attr_type type, struct attr *attr, struct attr_iter *iter);
 GList *layer_itemgras(struct layer *layer);
+
+/* Reads in the cursors and layers of a layout whose file was put off. Call it before using either. */
+void layout_load(struct layout *layout);
 int layer_add_attr(struct layer *layer, struct attr *attr);
 int layer_set_attr(struct layer *layer, struct attr *attr);
 struct itemgra *itemgra_new(struct attr *parent, struct attr **attrs);

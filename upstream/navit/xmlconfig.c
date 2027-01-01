@@ -1240,21 +1240,88 @@ static void parse_node(struct xmldocument *document, ezxml_t node) {
     }
 }
 
+/* Reads a whole file with one zero behind it. The caller owns the result. */
+static char *read_file(const char *name, size_t *len) {
+    FILE *f = fopen(name, "rb");
+    char *text = NULL;
+    long size;
+    if (!f)
+        return NULL;
+    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) > 0 && !fseek(f, 0, SEEK_SET) && (text = malloc(size + 1))) {
+        *len = fread(text, 1, size, f);
+        text[*len] = '\0';
+        if (!*len) {
+            free(text);
+            text = NULL;
+        }
+    }
+    fclose(f);
+    return text;
+}
+
+#ifdef HAVE_API_WIN32_CE
+/* The layout element a file starts with, without its contents. Anything unusual gives NULL and is parsed at once. */
+static ezxml_t layout_head(const char *text) {
+    const char *at = text, *end;
+    char quote = 0, *head;
+    for (;;) {
+        at += strspn(at, " \t\r\n");
+        if (!strncmp(at, "<?", 2) && (end = strstr(at, "?>")))
+            at = end + 2;
+        else if (!strncmp(at, "<!--", 4) && (end = strstr(at + 4, "-->")))
+            at = end + 3;
+        else
+            break;
+    }
+    if (strncmp(at, "<layout", 7) || !strchr(" \t\r\n", at[7]) || strstr(at, "xi:include"))
+        return NULL;
+    for (end = at; *end && (quote || *end != '>'); end++) {
+        if (quote ? *end == quote : *end == '"' || *end == '\'')
+            quote = quote ? 0 : *end;
+    }
+    if (!*end || end[-1] == '/' || !(head = malloc(end - at + 11)))
+        return NULL;
+    memcpy(head, at, end - at + 1);
+    strcpy(head + (end - at) + 1, "</layout>");
+    return ezxml_parse_str(head, end - at + 10);
+}
+
+/* Adds the layout from its first element and keeps the text until the layout is used. */
+static int parse_layout_later(struct xmldocument *document, char *text, size_t len) {
+    struct xmlstate *state = *(struct xmlstate **)document->user_data;
+    ezxml_t head;
+    if (document->xpointer || !state || strcmp(state->element, "navit") || !(head = layout_head(text)))
+        return 0;
+    xi_start_element(NULL, head->name, head->attr, head->attr + 1, document, NULL);
+    state = *(struct xmlstate **)document->user_data;
+    if (state->element_attr.u.layout && state->element_attr.type == attr_layout) {
+        state->element_attr.u.layout->pending_text = text;
+        state->element_attr.u.layout->pending_len = len;
+    } else
+        free(text);
+    xi_end_element(NULL, head->name, document, NULL);
+    return 1;
+}
+#endif
+
 static gboolean parse_file(struct xmldocument *document, xmlerror **error) {
-    FILE *f;
+    size_t len;
+    char *text = read_file(document->href, &len);
     ezxml_t root;
 
-    f = fopen(document->href, "rb");
-    if (!f)
-        return FALSE;
-    root = ezxml_parse_fp(f);
-    fclose(f);
-    if (!root)
+    if (!text)
         return FALSE;
     document->active = document->xpointer ? 0 : 1;
     document->first = NULL;
     document->last = NULL;
-
+#ifdef HAVE_API_WIN32_CE
+    if (parse_layout_later(document, text, len))
+        return TRUE;
+#endif
+    /* The tree points into the text and both stay for good. */
+    root = ezxml_parse_str(text, len);
+    if (!root)
+        return FALSE;
     parse_node(document, root);
 
     return TRUE;
@@ -1275,6 +1342,21 @@ GList *layer_itemgras(struct layer *layer) {
     }
 #endif
     return layer->itemgras;
+}
+
+void layout_load(struct layout *layout) {
+#if defined(HAVE_API_WIN32_CE) && USE_EZXML
+    if (layout->pending_text) {
+        struct xmlstate parent = {.element = "layout", .object_func = &layout_func,
+                                  .element_attr = {.type = attr_layout, .u.layout = layout}};
+        struct xmlstate *state = &parent;
+        struct xmldocument document = {.active = 1, .user_data = &state};
+        ezxml_t root = ezxml_parse_str(layout->pending_text, layout->pending_len);
+        layout->pending_text = NULL;
+        if (root && root->child)
+            parse_node(&document, root->child);
+    }
+#endif
 }
 
 /**

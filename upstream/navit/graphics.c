@@ -3739,6 +3739,7 @@ void graphics_displaylist_draw(struct graphics *gra, struct displaylist *display
     if (!(flags & 2))
         graphics_draw_rectangle(gra, gra->gc[0], &gra->r.lu, gra->r.rl.x - gra->r.lu.x, gra->r.rl.y - gra->r.lu.y);
     if (l) {
+        layout_load(l);
         order += l->order_delta;
         xdisplay_draw(displaylist, gra, l, order > 0 ? order : 0);
     }
@@ -3780,8 +3781,10 @@ static void graphics_load_mapset(struct graphics *gra, struct displaylist *displ
     displaylist->workload = async ? 100 : 0;
     displaylist->cb = cb;
     displaylist->seq++;
-    if (l)
+    if (l) {
+        layout_load(l);
         order += l->order_delta;
+    }
     displaylist->order = order > 0 ? order : 0;
     displaylist->busy = 1;
     displaylist->layout = l;

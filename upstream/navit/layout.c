@@ -26,6 +26,7 @@
 #include "xmlconfig.h"
 #include <glib.h>
 #include <glib/gtypes.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void itemgra_destroy(struct itemgra *itemgra);
@@ -115,6 +116,7 @@ int layout_get_attr(struct layout *layout, enum attr_type type, struct attr *att
         attr->u.str = layout->name;
         return 1;
     case attr_cursor:
+        layout_load(layout);
         cursor = layout->cursors;
         while (cursor) {
             if (!iter || iter->last == g_list_previous(cursor)) {
@@ -127,6 +129,7 @@ int layout_get_attr(struct layout *layout, enum attr_type type, struct attr *att
         }
         break;
     case attr_layer:
+        layout_load(layout);
         layer = layout->layers;
         while (layer) {
             if (!iter || iter->last == g_list_previous(layer)) {
@@ -181,6 +184,7 @@ struct cursor *layout_get_cursor(struct layout *this_, char *name) {
     GList *c;
     struct cursor *d = NULL;
 
+    layout_load(this_);
     c = g_list_first(this_->cursors);
     while (c) {
         if (!strcmp(((struct cursor *)c->data)->name, name))
@@ -730,6 +734,9 @@ static void layout_destroy(struct layout *this_) {
     g_free(this_->dayname);
     g_free(this_->nightname);
     g_free(this_->font);
+#ifdef HAVE_API_WIN32_CE
+    free(this_->pending_text);
+#endif
     g_free(this_);
 }
 

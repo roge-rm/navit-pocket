@@ -1110,6 +1110,8 @@ static int navit_cmd_set_attr_var(struct navit *this, char *function, struct att
  */
 static int navit_cmd_toggle_layer(struct navit *this, char *function, struct attr **in, struct attr ***out) {
     if (in && in[0] && ATTR_IS_STRING(in[0]->type) && in[0]->u.str) {
+        if (this->layout_current)
+            layout_load(this->layout_current);
         if (this->layout_current && this->layout_current->layers) {
             GList *layers = this->layout_current->layers;
             while (layers) {
