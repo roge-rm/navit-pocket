@@ -47,7 +47,7 @@ static void trackRoute(App *a) {
     if (!a->pathCount) { a->guidanceOn=false; return; }
     if (!followRoute(a)) return;
     if (a->cue!=offRoute) a->missed=0;
-    else if (++a->missed>=3 && TimGetTicks()-a->lastRoute>=5*SysTicksPerSecond()) {
+    else if (newMiss(&a->gps) && ++a->missed>=3 && TimGetTicks()-a->lastRoute>=5*SysTicksPerSecond()) {
         MARK('R',a->missed);
         routeFromGPS(a);
     }

@@ -107,7 +107,21 @@ static int readFix(Receiver *g, const long *north, char c) {
         if (quality<1 || quality>5 || !coordinate(north,f[2],f[3],1,&p.y) ||
             !coordinate(north,f[4],f[5],0,&p.x)) return 0;
     } else return 0;
+    /* RMC and GGA of one report share a time. Without one each counts. */
+    for (i=0;i<6 && f[1][i] && f[1][i]==g->fixTime[i];i++) {}
+    if (i<6) g->fresh=1;
+    for (i=0;i<6;i++) {
+        g->fixTime[i]=*f[1];
+        if (*f[1]) f[1]++;
+    }
     g->pos=p;
     g->valid=g->seen=1;
     return 1;
+}
+
+/* Whether a position off the route is the first one in its second. */
+static int newMiss(Receiver *g) {
+    int fresh = g->fresh;
+    g->fresh=0;
+    return fresh;
 }

@@ -4,7 +4,9 @@
 typedef struct {
     Point pos;
     unsigned short used, speed, course, sats, valid, seen;
-    char line[100], rmcTime[6];
+    /* Set by the first position with a new time, until it has counted as off the route. */
+    unsigned short fresh;
+    char line[100], rmcTime[6], fixTime[6];
 } Receiver;
 
 #endif
