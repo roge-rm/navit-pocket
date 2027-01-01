@@ -968,9 +968,10 @@ static struct graphics_gc_priv *gc_new(struct graphics_priv *gr, struct graphics
 }
 
 #ifdef HAVE_API_WIN32_CE
-/* Whether a shape can go straight into the bitmap. GDI draws the wide and dashed ones. */
+/* Whether a shape can go straight into the bitmap. GDI draws the widest and dashed ones. */
 static int can_raster(struct graphics_priv *gr, struct graphics_gc_priv *gc, struct point *p, int count) {
-    return gr->drawn.pixels && gc->line_width <= 1 && !gc->dashed && raster16_fits(p, count);
+    return gr->drawn.pixels && gc->line_width <= 4 && gr->drawn.height <= RASTER16_WIDE_LIMIT && !gc->dashed
+           && raster16_fits(p, count, gc->line_width);
 }
 #endif
 
@@ -978,7 +979,7 @@ static void draw_lines(struct graphics_priv *gr, struct graphics_gc_priv *gc, st
     int i;
 #ifdef HAVE_API_WIN32_CE
     if (can_raster(gr, gc, p, count)) {
-        raster16_lines(&gr->drawn, p, count, raster16_colour(gc->fg_color));
+        raster16_lines(&gr->drawn, p, count, gc->line_width, raster16_colour(gc->fg_color));
         return;
     }
 #endif
@@ -1002,7 +1003,7 @@ static void draw_lines(struct graphics_priv *gr, struct graphics_gc_priv *gc, st
 static void draw_polygon(struct graphics_priv *gr, struct graphics_gc_priv *gc, struct point *p, int count) {
 #ifdef HAVE_API_WIN32_CE
     if (can_raster(gr, gc, p, count)) {
-        raster16_polygon(&gr->drawn, p, count, raster16_colour(gc->fg_color));
+        raster16_polygon(&gr->drawn, p, count, gc->line_width, raster16_colour(gc->fg_color));
         return;
     }
 #endif
@@ -1255,7 +1256,7 @@ static void draw_polygon_with_holes(struct graphics_priv *gr, struct graphics_gc
 
 static void draw_rectangle(struct graphics_priv *gr, struct graphics_gc_priv *gc, struct point *p, int w, int h) {
 #ifdef HAVE_API_WIN32_CE
-    if (w >= 0 && h >= 0 && can_raster(gr, gc, p, 1)) {
+    if (w >= 0 && h >= 0 && gc->line_width <= 1 && can_raster(gr, gc, p, 1)) {
         raster16_rect(&gr->drawn, p->x, p->y, p->x + w, p->y + h, raster16_colour(gc->fg_color));
         return;
     }

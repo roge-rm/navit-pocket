@@ -5,10 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Draws thin lines and filled shapes straight into a 16-bit 5-6-5 bitmap. Every pixel is the one Windows CE's GDI sets,
- * including how it clips lines. pocket/test_raster16.c compares the two. */
+/* Draws lines up to four pixels wide and filled shapes straight into a 16-bit 5-6-5 bitmap. Every pixel is the one
+ * Windows CE's GDI sets, including how it clips lines, except that GDI leaves out a pixel at some very sharp corners of
+ * wide outlines. pocket/test_raster16.c compares the two. */
 
-#define RASTER16_LIMIT 8000 /* largest coordinate that can't overflow */
+#define RASTER16_LIMIT 8000      /* largest coordinate that can't overflow */
+#define RASTER16_WIDE_LIMIT 1000 /* the same for lines wider than a pixel, and their tallest bitmap */
 
 struct raster16 {
     unsigned short *pixels;
@@ -33,8 +35,8 @@ static inline unsigned short raster16_narrow(unsigned c) {
     return (c >> 8 & 0xf800) | (c >> 5 & 0x7e0) | (c >> 3 & 0x1f);
 }
 
-static inline int raster16_fits(const struct point *p, int count) {
-    int i, limit = RASTER16_LIMIT;
+static inline int raster16_fits(const struct point *p, int count, int width) {
+    int i, limit = width > 1 ? RASTER16_WIDE_LIMIT : RASTER16_LIMIT;
     for (i = 0; i < count; i++)
         if (p[i].x < -limit || p[i].x > limit || p[i].y < -limit || p[i].y > limit)
             return 0;
@@ -132,10 +134,145 @@ static void raster16_line(const struct raster16 *r, struct point a, struct point
     }
 }
 
-static inline void raster16_lines(const struct raster16 *r, const struct point *p, int count, unsigned short c) {
+/* Fills a triangle or a rectangle at any angle. The corners are in sixteenths of a pixel. */
+static void raster16_convex(const struct raster16 *r, const struct point *p, int count, unsigned short c) {
+    short left[RASTER16_WIDE_LIMIT], right[RASTER16_WIDE_LIMIT];
+    int top = p[0].y, bottom = p[0].y, i, y;
+    for (i = 1; i < count; i++) {
+        if (top > p[i].y)
+            top = p[i].y;
+        if (bottom < p[i].y)
+            bottom = p[i].y;
+    }
+    top = top > 0 ? (top + 15) >> 4 : 0;
+    bottom = (bottom + 15) >> 4;
+    if (bottom > r->height)
+        bottom = r->height;
+    for (y = top; y < bottom; y++) {
+        left[y] = 32767;
+        right[y] = -32768;
+    }
+    for (i = 0; i < count; i++) {
+        const struct point *a = &p[i ? i - 1 : count - 1], *b = &p[i], *t;
+        int first, last, high, across, unit, x, rest, step, part, n;
+        if (a->y > b->y) {
+            t = a;
+            a = b;
+            b = t;
+        }
+        first = a->y > 0 ? (a->y + 15) >> 4 : 0;
+        last = (b->y + 15) >> 4;
+        if (last > bottom)
+            last = bottom;
+        if (first >= last)
+            continue;
+        high = b->y - a->y;
+        across = b->x - a->x;
+        unit = high * 16;
+        n = a->x * high + across * (first * 16 - a->y);
+        x = n / unit;
+        rest = n - x * unit; /* x is rounded up, rest is from -unit + 1 to 0 */
+        if (rest > 0) {
+            rest -= unit;
+            x++;
+        }
+        step = across / high;
+        part = (across - step * high) * 16;
+        if (part < 0) {
+            part += unit;
+            step--;
+        }
+        for (y = first; y < last; y++) {
+            if (left[y] > x)
+                left[y] = x;
+            if (right[y] < x)
+                right[y] = x;
+            x += step;
+            rest += part;
+            if (rest > 0) {
+                rest -= unit;
+                x++;
+            }
+        }
+    }
+    for (y = top; y < bottom; y++) {
+        int from = left[y] < 0 ? 0 : left[y], to = right[y] > r->width ? r->width : right[y];
+        if (to > from)
+            raster16_span(r->pixels + y * r->stride + from, to - from, c);
+    }
+}
+
+/* Half the width across a line, in sixteenths. GDI guesses the length as 17/16 of the longer side unless the line is
+ * nearly level or upright. */
+static inline struct point raster16_half(struct point a, struct point b, int width) {
+    struct point half;
+    int dx = b.x - a.x, dy = b.y - a.y, adx = abs(dx), ady = abs(dy);
+    int longer = adx > ady ? adx : ady, shorter = adx > ady ? ady : adx, w = width * 8;
+    if (4 * shorter >= longer) {
+        longer *= 17;
+        w *= 16;
+    }
+    half.x = longer ? w * ady / longer : 0;
+    half.y = longer ? w * adx / longer : 0;
+    if (dy > 0)
+        half.x = -half.x;
+    if (dx < 0)
+        half.y = -half.y;
+    return half;
+}
+
+static void raster16_wide_line(const struct raster16 *r, struct point a, struct point b, struct point half,
+                               unsigned short c) {
+    struct point p[4];
+    if (a.x == b.x && a.y == b.y)
+        return;
+    p[0].x = a.x * 16 + half.x;
+    p[0].y = a.y * 16 + half.y;
+    p[1].x = a.x * 16 - half.x;
+    p[1].y = a.y * 16 - half.y;
+    p[2].x = b.x * 16 - half.x;
+    p[2].y = b.y * 16 - half.y;
+    p[3].x = b.x * 16 + half.x;
+    p[3].y = b.y * 16 + half.y;
+    raster16_convex(r, p, 4, c);
+}
+
+static inline void raster16_lines(const struct raster16 *r, const struct point *p, int count, int width,
+                                  unsigned short c) {
     int i;
-    for (i = 1; i < count; i++)
-        raster16_line(r, p[i - 1], p[i], c);
+    for (i = 1; i < count; i++) {
+        if (width > 1)
+            raster16_wide_line(r, p[i - 1], p[i], raster16_half(p[i - 1], p[i], width), c);
+        else
+            raster16_line(r, p[i - 1], p[i], c);
+    }
+}
+
+/* The outline of a shape with a wide pen. The outside of each corner is cut straight across. */
+static void raster16_wide_outline(const struct raster16 *r, const struct point *p, int count, int width,
+                                  unsigned short c) {
+    int i, j, side;
+    for (i = 0; i < count; i++) {
+        struct point from = p[i ? i - 1 : count - 1], at = p[i], to, half, next, corner[3];
+        if (from.x == at.x && from.y == at.y)
+            continue;
+        half = raster16_half(from, at, width);
+        raster16_wide_line(r, from, at, half, c);
+        j = i;
+        do
+            j = j + 1 < count ? j + 1 : 0;
+        while (p[j].x == at.x && p[j].y == at.y);
+        to = p[j];
+        next = raster16_half(at, to, width);
+        side = (at.x - from.x) * (to.y - at.y) - (at.y - from.y) * (to.x - at.x) > 0 ? -1 : 1;
+        corner[0].x = at.x * 16;
+        corner[0].y = at.y * 16;
+        corner[1].x = corner[0].x + side * half.x;
+        corner[1].y = corner[0].y + side * half.y;
+        corner[2].x = corner[0].x + side * next.x;
+        corner[2].y = corner[0].y + side * next.y;
+        raster16_convex(r, corner, 3, c);
+    }
 }
 
 struct raster16_edge {
@@ -154,7 +291,7 @@ static inline void raster16_step(struct raster16_edge *e) {
 }
 
 /* Fills by the winding rule and draws the outline over it, like Polygon with a pen and brush of one colour. */
-static void raster16_polygon(const struct raster16 *r, const struct point *p, int count, unsigned short c) {
+static void raster16_polygon(const struct raster16 *r, const struct point *p, int count, int width, unsigned short c) {
     struct raster16_edge few[64], *edges = few, *live[128], **active = live, **order;
     void *big = NULL;
     int i, j, y, n = 0, used = 0, next = 0;
@@ -275,8 +412,11 @@ static void raster16_polygon(const struct raster16 *r, const struct point *p, in
         used = j;
     }
     free(big);
-    for (i = 0; i < count; i++)
-        raster16_line(r, p[i], p[i + 1 < count ? i + 1 : 0], c);
+    if (width > 1)
+        raster16_wide_outline(r, p, count, width, c);
+    else
+        for (i = 0; i < count; i++)
+            raster16_line(r, p[i], p[i + 1 < count ? i + 1 : 0], c);
 }
 
 /* Copies an overlay onto the picture. Key is the overlay's background in 0xBBGGRR, which alpha makes solid (65535) or
