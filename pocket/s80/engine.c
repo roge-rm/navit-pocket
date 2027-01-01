@@ -16,13 +16,31 @@ void *memset(void *to, int value, size_t n) {
     return to;
 }
 
+/* A tile's place in the map file, from its directory entry. */
+typedef struct { Word offset, packed, size, crc, method; } Tile;
+
+enum { CloseView, LocalView, WideView, VIEWS };
+/* Compressed bytes per read. Idle work handles keys between reads. */
+#define STEP 12288UL
+#define PIECES 4
+
 struct Engine {
     void *context;
     void *(*alloc)(Word);
     void (*release)(void *);
     int (*readAt)(void *,Word,void *,Word);
+    void (*ahead)(void *,Word,Word);
     Word directory, total;
-    Request view;
+    /* One finished view of each size, the one on screen and one for the area being read. */
+    Request areas[VIEWS+1], *held[VIEWS], *view, *next;
+    Store store;
+    /* The area being read, and how far along it is. */
+    Request *load;
+    Word index, known, offset, left;
+    Tile tiles[MAX_TILES];
+    int mode, idleStop, wide;
+    /* Where the tiles for a new route were last read. */
+    Point ready;
     Place expanded[RESULTS];
     int expandedCount, nextStop;
     Point path[4096];
@@ -41,22 +59,43 @@ static void releaseSlots(Engine *e, Word *slots, int n) {
 
 static void discard(Engine *e, Request *r) {
     Turns *t=(Turns *)r->turns;
+    if (e->load==r) e->load=0;
     if (t && !r->regional) releaseSlots(e,t->extra,1);
     releaseSlots(e,&r->turns,1);
     releaseSlots(e,&r->areas,1);
     releaseSlots(e,r->cache,CACHE_BLOCKS);
     releaseSlots(e,r->places,PLACE_BLOCKS);
     r->count=r->lines=r->indexed=r->areaUsed=r->resultCount=r->placeCount=0;
+    r->task=r->regional=r->townStart=0;
     memset(r->scratch.placeHash,0,sizeof(r->scratch.placeHash));
 }
 
+static int viewOf(Word radius) {
+    return radius<=2000 ? CloseView : radius<=5000 ? LocalView : WideView;
+}
+
+/* Give up everything that can be read again. Returns whether there was anything. */
+static int makeRoom(Engine *e) {
+    int i,n=0;
+    if (e->load==e->next) discard(e,e->next);
+    for (i=0;i<VIEWS;i++) if (e->held[i]!=e->view && e->held[i]->count) {
+        discard(e,e->held[i]);
+        n=1;
+    }
+    for (i=0;i<STORE_BLOCKS;i++) if (e->store.blocks[i]) n=1;
+    releaseSlots(e,e->store.blocks,STORE_BLOCKS);
+    e->store.native[0]=0;
+    return n;
+}
+
 void npClose(Engine *e) {
+    int i;
     if (e) {
-        Request *r=&e->view;
-        discard(e,r);
-        releaseSlots(e,&r->input,1);
-        releaseSlots(e,&r->tile,1);
-        releaseSlots(e,&r->arena,1);
+        for (i=0;i<=VIEWS;i++) discard(e,e->areas+i);
+        releaseSlots(e,e->store.blocks,STORE_BLOCKS);
+        releaseSlots(e,&e->view->input,1);
+        releaseSlots(e,&e->view->tile,1);
+        releaseSlots(e,&e->view->arena,1);
         e->release(e);
     }
 }
@@ -66,6 +105,7 @@ Engine *npOpen(void *context, void *(*alloc)(Word), void (*release)(void *),
     Byte h[98];
     Engine *e;
     Request *r;
+    int i;
     if (!alloc || !release || !readAt || size<sizeof(h) ||
         !readAt(context,size-sizeof(h),h,sizeof(h)) || le32(h)!=0x06064b50 ||
         le32(h+36) || le32(h+52) || !le32(h+32) || le32(h+48)>size ||
@@ -79,7 +119,9 @@ Engine *npOpen(void *context, void *(*alloc)(Word), void (*release)(void *),
     e->readAt=readAt;
     e->directory=le32(h+48);
     e->total=le32(h+32);
-    r=&e->view;
+    for (i=0;i<VIEWS;i++) e->held[i]=e->areas+i;
+    e->next=e->areas+VIEWS;
+    r=e->view=e->held[LocalView];
     r->x=x; r->y=y;
     r->path=(Word)e->path;
     r->weights=(Word)e->weights;
@@ -90,77 +132,239 @@ Engine *npOpen(void *context, void *(*alloc)(Word), void (*release)(void *),
     return e;
 }
 
+void npReadAhead(Engine *e,void (*ahead)(void *,Word,Word)) {
+    if (e) e->ahead=ahead;
+}
+
+/* The kept tiles hold the roads of one way of travelling. */
+void npMode(Engine *e,int mode) {
+    if (e) e->mode=mode;
+}
+
 static Word allocateBlock(void *context, Word trap, void *size, Word flags) {
     Engine *e=context;
     (void)trap; (void)flags;
     return (Word)e->alloc(*(Word *)size);
 }
 
-/* Navit ZIP64 tiles have fixed directory slots except for the final index. */
-static int tileData(Engine *e, Request *r, Word index) {
-    Byte h[72];
-    Word id=r->refs[index], name=index ? 14 : 5, offset, left, header;
-    int err;
-    PHASE_CLOCK
-    PHASE_START();
-    if (id>=e->total || !e->readAt(e->context,e->directory+72*id,h,58+name) ||
-        le32(h)!=0x02014b50 || le16(h+28)!=name || le16(h+30)!=12 ||
-        le32(h+46+name)!=0x80001 || le32(h+54+name)) return 23;
-    offset=le32(h+50+name);
-    left=le32(h+20);
-    r->method=le16(h+10);
-    r->size=le32(h+24);
-    r->crc=le32(h+16);
-    if (!left || r->size>16UL*1024*1024 || (r->size&3) || offset>=e->directory ||
-        !e->readAt(e->context,offset,h,30) || le32(h)!=0x04034b50) return 24;
-    header=30UL+le16(h+26)+le16(h+28);
-    if (header>e->directory-offset || left>e->directory-offset-header) return 25;
-    offset+=header;
-    PHASE_END(r,spentCard);
-    r->op=DECODE;
-    r->begin=1;
-    while (left) {
-        r->packed=left<BLOCK ? left : BLOCK;
-        PHASE_START();
-        if (!e->readAt(e->context,offset,(void *)r->input,r->packed)) return 26;
-        PHASE_END(r,spentCard);
-        offset+=r->packed;
-        left-=r->packed;
-        r->end=!left;
-        err=entry(e,r,allocateBlock);
-        if (err) return err;
-        r->begin=0;
-    }
-    return 0;
+static void stop(Engine *e) {
+    /* Start over on the tiles for a reroute next time. */
+    if (e->load && e->load->task) e->ready.x=e->ready.y=0;
+    if (e->load) discard(e,e->load);
 }
 
-static int loadArea(Engine *e, Request *r, long x, long y, Word radius) {
+/* Start reading the area around a point. The input, tile and arena blocks serve one load at a time. */
+static int begin(Engine *e, Request *r, long x, long y, Word radius) {
     Word i;
-    int err;
     Turns *t;
+    e->load=r;
     r->originX=x; r->originY=y;
     r->radius=radius;
-    r->input=e->view.input; r->tile=e->view.tile; r->arena=e->view.arena;
+    r->input=e->view->input; r->tile=e->view->tile; r->arena=e->view->arena;
     if (!r->task || r->task==ROUTE_AREA) {
-        t=e->alloc(sizeof(*t));
-        if (!t) return 1;
-        memset(t,0,sizeof(*t));
-        r->turns=(Word)t;
-        if (!r->regional && radius<=6400 && !(t->extra[0]=(Word)e->alloc(BLOCK))) return 1;
+        if (r->task || radius<=5000) {
+            t=e->alloc(sizeof(*t));
+            if (!t) return 1;
+            memset(t,0,sizeof(*t));
+            r->turns=(Word)t;
+            if (!r->regional && radius<=6400 && !(t->extra[0]=(Word)e->alloc(BLOCK))) return 1;
+        }
         r->cache[0]=(Word)e->alloc(BLOCK);
         if (!r->cache[0]) return 1;
         if (r->regional) for (i=REGIONAL_BLOCKS;i<CACHE_BLOCKS;i++)
             if (!(r->cache[i]=(Word)e->alloc(BLOCK))) return 1;
+        r->mode=e->mode;
+        r->store=(Word)&e->store;
+        r->slack=!r->task ? 4608 : r->regional ? 4000 : 3616;
+        /* Views read along a wide route would push out the tiles for the next one. */
+        e->store.limit=!r->task && e->wide && e->view->pathCount ? 0 : STORE_BLOCKS;
     }
     if (r->task!=ROUTE_AREA && !(r->places[0]=(Word)e->alloc(BLOCK))) return 1;
-    if (!r->task) r->areas=(Word)e->alloc(BLOCK);
+    if (!r->task && !(r->areas=(Word)e->alloc(BLOCK))) return 1;
+    memset(r->held,0,sizeof(r->held));
     r->refs[0]=e->total-1;
     r->count=1;
-    for (i=0;i<r->count;i++) {
-        err=tileData(e,r,i);
-        if (err) return err;
+    e->index=e->known=e->left=0;
+    return 0;
+}
+
+static int heldTile(Request *r,Word i) { return ((Byte *)r->held)[i>>3]>>(i&7)&1; }
+
+/* Read the directory entries of the tiles queued so far. Neighbours share one read.
+ * Navit ZIP64 tiles have fixed directory slots except for the final index. */
+static int directory(Engine *e, Request *r) {
+    unsigned short order[32];
+    Byte *page=(Byte *)r->tile;
+    Word i,j,k,n=0;
+    for (;e->known<r->count;e->known++) e->tiles[e->known].packed=0;
+    for (k=e->index;n<32 && k<r->count;k++) {
+        Word id=r->refs[k];
+        if (e->tiles[k].packed || (k!=e->index && heldTile(r,k))) continue;
+        if (id>=e->total) return 23;
+        for (i=n++;i && r->refs[order[i-1]]>id;i--) order[i]=order[i-1];
+        order[i]=k;
+    }
+    for (i=0;i<n;i=j) {
+        Word first=r->refs[order[i]], last=first, name=first+1==e->total ? 5 : 14;
+        for (j=i+1;j<n && r->refs[order[j]]<last+16 && r->refs[order[j]]<first+512;j++) {
+            last=r->refs[order[j]];
+            if (last+1==e->total) name=5;
+        }
+        /* Nothing is being inflated here, so the tile buffer is free. */
+        if (!e->readAt(e->context,e->directory+72*first,page,72*(last-first)+58+name)) return 23;
+        for (;i<j;i++) {
+            Word id=r->refs[order[i]];
+            Byte *h=page+72*(id-first);
+            Tile *t=e->tiles+order[i];
+            name=order[i] ? 14 : 5;
+            if (le32(h)!=0x02014b50 || le16(h+28)!=name || le16(h+30)!=12 ||
+                le32(h+46+name)!=0x80001 || le32(h+54+name)) return 23;
+            t->method=le16(h+10);
+            t->crc=le32(h+16);
+            t->packed=le32(h+20);
+            t->size=le32(h+24);
+            t->offset=le32(h+50+name);
+        }
     }
     return 0;
+}
+
+static Word pieceSize(Word offset,Word left) {
+    /* End on a card sector so the next read starts on one. */
+    Word size=STEP-(offset&511);
+    return size<left ? size : left;
+}
+
+/* Ask for the next pieces while this one is decoded. */
+static void announce(Engine *e, Request *r) {
+    Word i=e->index, offset=e->offset, left=e->left, size;
+    int n;
+    for (n=0;n<PIECES;n++) {
+        if (!left) {
+            do i++; while (i<r->count && heldTile(r,i));
+            if (i>=e->known || !e->tiles[i].packed) return;
+            offset=e->tiles[i].offset;
+            left=e->tiles[i].packed+44;
+        }
+        size=pieceSize(offset,left);
+        e->ahead(e->context,offset,size);
+        offset+=size;
+        left-=size;
+    }
+}
+
+static int needDirectory(Engine *e, Request *r) {
+    Word i;
+    if (e->index>=e->known || !e->tiles[e->index].packed) return 1;
+    for (i=e->index+1;e->ahead && i<r->count && i<=e->index+PIECES;i++)
+        if (!heldTile(r,i) && (i>=e->known || !e->tiles[i].packed)) return 1;
+    return 0;
+}
+
+/* Read and decode one piece of the load. It is complete once index reaches the tile count. */
+static int step(Engine *e, Request *r, int ahead) {
+    Byte *input=(Byte *)r->input;
+    Word size,skip=0;
+    int err;
+    PHASE_CLOCK
+    if (!e->left) {
+        Tile *t;
+        r->index=e->index;
+        if (r->task==ROUTE_AREA) {
+            r->op=FETCH;
+            err=entry(e,r,allocateBlock);
+            e->index=r->index;
+            if (err || e->index==r->count) return err;
+        }
+        PHASE_START();
+        t=e->tiles+e->index;
+        if (needDirectory(e,r) && (err=directory(e,r))) return err;
+        PHASE_END(r,spentCard);
+        e->offset=t->offset;
+        e->left=t->packed;
+        r->size=t->size;
+        r->method=t->method;
+        r->crc=t->crc;
+        skip=30+(e->index ? 14 : 5);
+        if (!e->left || e->left>=e->directory || r->size>16UL*1024*1024 || (r->size&3) ||
+            e->offset>=e->directory || e->left+skip>e->directory-e->offset) return 24;
+        r->op=DECODE;
+        r->begin=1;
+    }
+    size=pieceSize(e->offset,e->left+skip);
+    PHASE_START();
+    if (!e->readAt(e->context,e->offset,input,size)) return 26;
+    if (skip) {
+        Word extra=le16(input+28);
+        if (le32(input)!=0x04034b50 || le16(input+26)!=skip-30) return 24;
+        /* Map Builder leaves this out, other tools may not. */
+        if (extra) {
+            if (skip+extra+e->left>e->directory-e->offset) return 25;
+            e->offset+=skip+extra;
+            skip=0;
+            size=e->left<STEP ? e->left : STEP;
+            if (!e->readAt(e->context,e->offset,input,size)) return 26;
+        }
+    }
+    PHASE_END(r,spentCard);
+    e->offset+=size;
+    r->packed=size-skip;
+    if (skip) memcpy(input,input+skip,r->packed);
+    e->left-=r->packed;
+    r->end=!e->left;
+    if (ahead && e->ahead) announce(e,r);
+    err=entry(e,r,allocateBlock);
+    r->begin=0;
+    if (!e->left) e->index++;
+    return err;
+}
+
+static int finish(Engine *e, Request *r) {
+    int err=0;
+    while (!err && e->index<r->count) err=step(e,r,1);
+    if (e->ahead) e->ahead(e->context,0,0);
+    if (!err) e->load=0;
+    return err;
+}
+
+static int loadArea(Engine *e, Request *r, long x, long y, Word radius) {
+    int err=begin(e,r,x,y,radius);
+    return err ? err : finish(e,r);
+}
+
+/* The route, its progress and the place shown stay with the view on screen. */
+static void show(Engine *e, Request *r) {
+    Request *old=e->view;
+    if (r==old) return;
+    memcpy(&r->path,&old->path,(Byte *)&r->nearby-(Byte *)&r->path);
+    r->x=old->x; r->y=old->y;
+    e->view=r;
+}
+
+/* Put the finished load in place of the last view of its size. */
+static void adopt(Engine *e, int shown) {
+    Request *r=e->next, *old;
+    int size=viewOf(r->radius);
+    old=e->held[size];
+    e->held[size]=r;
+    e->next=old;
+    if (shown || old==e->view) show(e,r);
+    discard(e,old);
+}
+
+static int openView(Engine *e, long x, long y, Word radius) {
+    Request *r=e->next;
+    int err;
+    stop(e);
+    err=loadArea(e,r,x,y,radius);
+    if (err==1) {
+        discard(e,r);
+        if (makeRoom(e)) err=loadArea(e,r,x,y,radius);
+    }
+    if (err) discard(e,r);
+    else adopt(e,1);
+    e->idleStop=0;
+    return err;
 }
 
 /* Try the preferred centre first, then the largest towns in the extract. */
@@ -169,10 +373,8 @@ int npCentre(Engine *e,long *x,long *y) {
     Point seeds[6];
     unsigned i,n=0;
     if (!e) return 0;
-    r=&e->view;
-    discard(e,r);
-    if (!loadArea(e,r,*x,*y,4608) && r->lines) return 1;
-    discard(e,r);
+    if (!openView(e,*x,*y,4608) && e->view->lines) return 1;
+    r=e->next;
     r->task=TOWN_INDEX;
     r->townStart=1;
     r->query[0]=0;
@@ -184,34 +386,67 @@ int npCentre(Engine *e,long *x,long *y) {
         }
     }
     discard(e,r);
-    r->task=r->townStart=0;
     for (i=0;i<n;i++) {
-        if (!loadArea(e,r,seeds[i].x,seeds[i].y,4608) && r->lines) {
+        if (!openView(e,seeds[i].x,seeds[i].y,4608) && e->view->lines) {
             *x=seeds[i].x; *y=seeds[i].y;
             return 1;
         }
-        discard(e,r);
     }
     return 0;
 }
 
 static long delta(long a,long b) { return a>b ? a-b : b-a; }
 
+static int reach(int w,int h,int shift) { return ((w>h ? w : h)/2+4)<<shift; }
+static Word radiusFor(int extent) { return extent<=1800 ? 2000 : extent<=4600 ? 4608 : extent+1024; }
+
+static int covers(Request *r,long x,long y,int extent) {
+    return r->count && (radiusFor(extent)>5000)==(r->radius>5000) &&
+        delta(r->originX,x)+extent<=(long)r->radius && delta(r->originY,y)+extent<=(long)r->radius;
+}
+
+static Request *findView(Engine *e,long x,long y,int extent) {
+    int i;
+    if (covers(e->view,x,y,extent)) return e->view;
+    for (i=0;i<VIEWS;i++) if (covers(e->held[i],x,y,extent)) return e->held[i];
+    return 0;
+}
+
+/* Centre a new area ahead of a pan, so holding the key runs off it less often. */
+static long lead(long at,long old,long room,Word radius) {
+    long moved=at-old;
+    if (moved>(long)radius || moved< -(long)radius) return at;
+    return at+(moved>room/2 ? room/2 : moved< -room/2 ? -room/2 : 0);
+}
+
 int npDraw(Engine *e, Pixel *pixels, int w, int h, long x, long y, int shift, int night) {
     Request *r;
-    int i,err,extent,radius;
+    int i,err,extent;
     PHASE_CLOCK
     if (!e || !pixels || w<1 || h<1 || w>640 || h>640 || shift<0 || shift>5) return 1;
-    r=&e->view;
-    extent=((w>h?w:h)/2+4)<<shift;
-    radius=extent<=1800 ? 2000 : extent<=4600 ? 4608 : extent+1024;
-    if (!r->count || (radius>5000)!=(r->radius>5000) ||
-        delta(r->originX,x)+extent>r->radius || delta(r->originY,y)+extent>r->radius) {
-        discard(e,r);
+    extent=reach(w,h,shift);
+    r=findView(e,x,y,extent);
+    if (r) show(e,r);
+    else {
+        Word radius=radiusFor(extent);
+        long room=(long)radius-extent;
         MARK('o',radius);
-        err=loadArea(e,r,x,y,radius);
-        MARK('n',r->count);
-        if (err) { discard(e,r); return err; }
+        r=e->next;
+        /* Idle time may have started on it. A pan may already be near its edge. */
+        if (e->load==r && !r->task && covers(r,x,y,extent+(int)room/2) && !finish(e,r)) {
+            adopt(e,1);
+            err=0;
+        } else {
+            long toX=x,toY=y;
+            if (e->view->radius==radius) {
+                toX=lead(x,e->view->originX,room,radius);
+                toY=lead(y,e->view->originY,room,radius);
+            }
+            err=openView(e,toX,toY,radius);
+        }
+        MARK('n',e->view->count);
+        if (err) return err;
+        r=e->view;
     }
     r->x=x; r->y=y;
     r->width=w; r->height=h;
@@ -230,13 +465,14 @@ int npSearch(Engine *e, const char *query, int scope) {
     Request *r;
     if (!e || !query) return 0;
     e->expandedCount=0;
-    if (scope<2) r=&e->view;
+    if (scope<2) r=e->view;
     else {
+        stop(e);
         /* The wider search borrows decode buffers, keeping the drawn area intact. */
         r=e->alloc(sizeof(*r));
         if (!r) return 0;
         memset(r,0,sizeof(*r));
-        r->x=e->view.x; r->y=e->view.y;
+        r->x=e->view->x; r->y=e->view->y;
         r->task=scope==3 ? TOWN_INDEX : SEARCH_AREA;
     }
     for (i=0;i<31 && query[i];i++) r->query[i]=query[i];
@@ -264,8 +500,8 @@ const char *npResult(Engine *e, int index, long *x, long *y) {
         if (index>=e->expandedCount) return 0;
         p=e->expanded+index;
     } else {
-        if ((Word)index>=e->view.resultCount) return 0;
-        p=placeAt(&e->view,e->view.results[index]);
+        if ((Word)index>=e->view->resultCount) return 0;
+        p=placeAt(e->view,e->view->results[index]);
     }
     if (x) *x=p->x;
     if (y) *y=p->y;
@@ -280,24 +516,24 @@ Word npMetres(long x,long y,long u,long v) {
 void npRewind(Engine *e) {
     if (e) {
         e->nextStop=0;
-        e->view.progress=0;
-        e->view.legLimit=e->view.legEnd[1];
+        e->view->progress=0;
+        e->view->legLimit=e->view->legEnd[1];
     }
 }
 
 void npClear(Engine *e) {
-    if (e) e->view.pathCount=e->view.progress=0;
+    if (e) e->view->pathCount=e->view->progress=0;
 }
 
 #ifdef PALM_BENCH
 void npSpent(Engine *e,Word *spent) {
-    int i;
-    for (i=0;i<PHASES;i++) spent[i]=e ? e->view.spent[i] : 0;
+    int i,j;
+    for (i=0;i<PHASES;i++) for (spent[i]=j=0;e && j<=VIEWS;j++) spent[i]+=e->areas[j].spent[i];
 }
 
 /* Count, distance, straight gap to the destination, cost and leg ends. */
 void npRouteData(Engine *e,Word *head,const void **path,const void **weights) {
-    Request *r=&e->view;
+    Request *r=e->view;
     int i;
     head[0]=r->pathCount; head[1]=r->remaining; head[2]=r->gap; head[3]=r->travelCost;
     head[4]=1; head[5]=r->mode;
@@ -320,7 +556,7 @@ static void setPoints(Request *r,long x,long y,const UIPlace *stops,int count,in
 }
 
 static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int count,int mode) {
-    Request *view=&e->view;
+    Request *view=e->view;
     int err,i;
     setPoints(r,x,y,stops,count,mode);
     r->op=ROUTE;
@@ -333,7 +569,7 @@ static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int
     if (!err && r->pathCount<2) err=31;
     if (!err) {
         view->pathCount=r->pathCount;
-        view->pointCount=r->pointCount;
+        setPoints(view,x,y,stops,count,mode);
         for (i=1;i<=count;i++) view->legEnd[i]=r->legEnd[i];
         npRewind(e);
         view->remaining=r->distance;
@@ -341,7 +577,8 @@ static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int
 #ifdef PALM_BENCH
         view->gap=r->gap;
 #endif
-        view->mode=mode;
+        e->wide=r->regional;
+        e->ready=view->points[0];
     }
     return err;
 }
@@ -352,12 +589,19 @@ int npRoute(Engine *e,long x,long y,long u,long v,int mode) {
     return npItinerary(e,x,y,&p,1,mode);
 }
 
+static Word routeRadius(long span) {
+    return span>11000 ? span/2+24000 : span>8000 ? span/2+900 : 5600;
+}
+
 int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
     Request *r,*view;
-    int err,i;
+    int err,i,full;
     long left=x,right=x,bottom=y,top=y,span;
     if (!e || !stops || count<1 || count>7 || mode<0 || mode>2) return 31;
     npClear(e);
+    stop(e);
+    e->mode=mode;
+    e->idleStop=0;
     for (i=0;i<count;i++) {
         if (stops[i].x<left) left=stops[i].x;
         if (stops[i].x>right) right=stops[i].x;
@@ -366,35 +610,101 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
     }
     span=right-left>top-bottom ? right-left : top-bottom;
     if (span>950000 || (mode && span>11000)) return 32;
-    view=&e->view;
+    view=e->view;
     if (view->lines && cachedTrip(view,left,right,bottom,top)) {
         err=calculate(e,view,x,y,stops,count,mode);
         if (!err) return 0;
         npClear(e);
     }
     r=e->alloc(sizeof(*r));
+    if (!r && makeRoom(e)) r=e->alloc(sizeof(*r));
     if (!r) return 32;
     memset(r,0,sizeof(*r));
-    r->task=ROUTE_AREA;
-    r->regional=span>11000;
-    r->path=view->path;
-    r->weights=view->weights;
-    /* A wide area keeps roads by their distance from the stops. */
-    setPoints(r,x,y,stops,count,mode);
-    err=loadArea(e,r,(left+right)/2,(bottom+top)/2,r->regional ? span/2+24000 : span>8000 ? span/2+900 : 5600);
-    if (!err) err=calculate(e,r,x,y,stops,count,mode);
+    do {
+        r->task=ROUTE_AREA;
+        r->regional=span>11000;
+        r->path=view->path;
+        r->weights=view->weights;
+        /* A wide area keeps roads by their distance from the stops. */
+        setPoints(r,x,y,stops,count,mode);
+        err=loadArea(e,r,(left+right)/2,(bottom+top)/2,routeRadius(span));
+        if (!err) err=calculate(e,r,x,y,stops,count,mode);
 #ifdef PALM_BENCH
-    for (i=0;i<PHASES;i++) view->spent[i]+=r->spent[i];
+        for (i=0;i<PHASES;i++) { view->spent[i]+=r->spent[i]; r->spent[i]=0; }
 #endif
-    discard(e,r);
+        full=err==1 || r->exhausted;
+        discard(e,r);
+    } while (err && full && makeRoom(e));
     e->release(r);
     return err;
 }
 
+/* On a wide route, read the tiles another route from here would need every kilometre or so.
+ * They stay in the store, which covers at least 2000 map units around here. */
+static int prepareRoute(Engine *e) {
+    Request *v=e->view, *r=e->next;
+    Point here=v->fix;
+    long left=here.x,right=left,bottom=here.y,top=bottom,span;
+    Word i,n=0;
+    if (!e->wide || !v->pathCount || (Word)e->nextStop+1>=v->pointCount ||
+        delta(here.x,e->ready.x)+delta(here.y,e->ready.y)<2000) return 0;
+    e->ready=here;
+    for (i=e->nextStop+1;i<v->pointCount;i++) {
+        Point p=v->points[i];
+        if (p.x<left) left=p.x;
+        if (p.x>right) right=p.x;
+        if (p.y<bottom) bottom=p.y;
+        if (p.y>top) top=p.y;
+        r->points[++n]=p;
+    }
+    span=right-left>top-bottom ? right-left : top-bottom;
+    if (span<=11000 || span>950000) return 0;
+    r->points[0]=here;
+    r->pointCount=n+1;
+    r->task=ROUTE_AREA;
+    r->regional=1;
+    return !begin(e,r,(left+right)/2,(bottom+top)/2,routeRadius(span));
+}
+
+int npIdle(Engine *e, int w, int h, int shift, int still, int onMap) {
+    Request *v,*r;
+    Word radius=0;
+    long x,y;
+    int i,err;
+    if (!e || !e->view->count || e->idleStop) return 0;
+    v=e->view; r=e->next;
+    x=v->x; y=v->y;
+    /* Give up on a view the map has moved away from. */
+    if (e->load && !r->task && !covers(r,x,y,reach(w,h,r->radius>5000 ? 5 : shift<4 ? shift : 4))) stop(e);
+    if (!e->load) {
+        long room=(long)v->radius-reach(w,h,shift);
+        if (onMap && room>0 && (delta(x,v->originX)>room/2 || delta(y,v->originY)>room/2)) radius=v->radius;
+        for (i=4;still && !radius && i<6;i++) {
+            Word size=radiusFor(reach(w,h,i));
+            if (!findView(e,x,y,reach(w,h,i)) && (onMap || viewOf(size)!=viewOf(v->radius))) radius=size;
+        }
+        if (radius) err=begin(e,r,x,y,radius);
+        else if (prepareRoute(e)) return 1;
+        else if (!e->load) return 0;
+        else err=1;
+    } else err=step(e,r,0);
+    if (err) {
+        e->idleStop=1;
+        discard(e,r);
+        return 0;
+    }
+    if (e->index==r->count) {
+        e->load=0;
+        if (r->task) discard(e,r);
+        else adopt(e,0);
+    }
+    return 1;
+}
+
 int npGuide(Engine *e,long x,long y,Word *ahead,Word *remaining,Word *seconds) {
     Request *r;
-    if (!e || !e->view.pathCount) return -1;
-    r=&e->view;
+    if (!e || !e->view->pathCount) return -1;
+    r=e->view;
     r->fix.x=x; r->fix.y=y;
     r->ahead=0;
     for (;;) {

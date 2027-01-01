@@ -16,6 +16,14 @@ Engine *npOpen(void *context, void *(*alloc)(unsigned long), void (*release)(voi
                unsigned long fileSize, long x, long y);
 int npCentre(Engine *, long *x, long *y);
 void npClose(Engine *e);
+/* Called with pieces the engine will read soon, in order, and with size 0 when a load ends.
+ * It may start reading them, and must be done with them all before that last call returns. */
+void npReadAhead(Engine *e, void (*ahead)(void *,unsigned long,unsigned long));
+/* How the next routes will travel, so the tiles read for the map can serve them. */
+void npMode(Engine *e, int mode);
+/* Read a little of what may be needed next, for a map of this size and zoom. Returns 0 once there
+ * is nothing left. still is set while the map isn't moving. Search results stay valid with onMap 0. */
+int npIdle(Engine *e, int w, int h, int shift, int still, int onMap);
 /* Native RGB565, one map unit per pixel at shift 0, up to shift 5. */
 int npDraw(Engine *e, unsigned short *pixels, int w, int h, long x, long y, int shift, int night);
 /* Scope: local, nearby POIs, wider area, towns in this region. */

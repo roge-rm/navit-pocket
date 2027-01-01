@@ -76,14 +76,16 @@ public:
         if (index<0 || index>=ui.regionCount) return 0;
         TBuf<96> path;
         iMaps[index].Path(path);
-        // The engine keeps the address of its RFile until npClose.
-        RFile& next=iFiles[1-iActive];
-        if (next.Open(fs,path,EFileRead|EFileShareReadersOnly)) return 0;
+        // The engine keeps the address of its file until npClose.
+        TMapFile& next=iFiles[1-iActive];
+        if (next.iFile.Open(fs,path,EFileRead|EFileShareReadersOnly)) return 0;
         TInt size;
         long x=-12677394,y=6637133;
         Engine *e=NULL;
-        if (!next.Size(size) && size>0)
-            e=npOpen(&next,allocate,release,readAt,size,x,y);
+        if (!next.iFile.Size(size) && size>0)
+            e=npOpen(&next,allocate,release,TMapFile::Read,size,x,y);
+        npReadAhead(e,TMapFile::Ahead);
+        npMode(e,ui.prefs.mode);
         if (!e || !npCentre(e,&x,&y)) {
             npClose(e);
             next.Close();
@@ -101,7 +103,7 @@ public:
     }
     void Close() { iFiles[iActive].Close(); }
 private:
-    RFile iFiles[2];
+    TMapFile iFiles[2];
     TInt iActive;
     TNavitRegion iMaps[40];
     char iLabel[64];

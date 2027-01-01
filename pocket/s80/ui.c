@@ -590,7 +590,10 @@ int uiKey(UI *a,int key) {
             if (a->selected==0) {
                 int mode=(a->prefs.mode+(key==Left ? 2 : 1))%3;
                 if (a->route) editTrip(a,0,-1,mode);
-                else a->prefs.mode=mode;
+                else {
+                    a->prefs.mode=mode;
+                    npMode(a->engine,mode);
+                }
             } else if (a->selected==1) a->prefs.night=!a->prefs.night;
             else a->prefs.french=!a->prefs.french;
         }

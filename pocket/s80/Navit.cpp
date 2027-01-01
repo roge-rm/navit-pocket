@@ -26,6 +26,8 @@ static int readAt(void *file,unsigned long pos,void *data,unsigned long bytes) {
     return ((RFile *)file)->Read(pos,buffer)==KErrNone && buffer.Length()==(TInt)bytes;
 }
 
+#include "mapfile.h"
+
 #include "regions.h"
 
 struct Canvas {
@@ -103,6 +105,8 @@ public:
         iPixels=(TUint16 *)iHeap->AllocL(536*200*2);
         iIdle=CIdle::NewL(CActive::EPriorityIdle);
         iTimer=CPeriodic::NewL(CActive::EPriorityLow);
+        iPause=CPeriodic::NewL(CActive::EPriorityLow);
+        iAhead=CIdle::NewL(CActive::EPriorityIdle);
         iBt=CBtGps::NewL(iUi,TCallBack(GpsRefresh,this));
         iLoading=ETrue;
         ActivateL();
@@ -217,6 +221,8 @@ public:
     }
     ~CNavitView() {
         delete iBt;
+        delete iPause;
+        delete iAhead;
         delete iTimer;
         delete iIdle;
         iDemo.Close();
@@ -256,6 +262,26 @@ public:
         DrawNow();
         iCoeEnv->WsSession().Flush();
         MARK('q',State());
+        if (iUi.x!=iSeenX || iUi.y!=iSeenY) {
+            iSeenX=iUi.x; iSeenY=iUi.y;
+            iMoved=User::TickCount();
+        }
+        if (!iLoading && !iAhead->IsActive() && !iPause->IsActive())
+            iPause->Start(500000,500000,TCallBack(Paused,this));
+    }
+    static TInt Paused(TAny *ptr) {
+        CNavitView *v=(CNavitView *)ptr;
+        v->iPause->Cancel();
+        v->iAhead->Start(TCallBack(ReadAhead,ptr));
+        return 0;
+    }
+    // Read what the next zoom or route may need once nothing has been pressed for half a second.
+    static TInt ReadAhead(TAny *ptr) {
+        CNavitView *v=(CNavitView *)ptr;
+        UI &ui=v->iUi;
+        // Fixes come every second or so while driving.
+        TBool still=!ui.valid || ui.paused || User::TickCount()-v->iMoved>96;
+        return npIdle(ui.engine,536,200,ui.shift,still,!ui.screen);
     }
     int Key(int key) {
         if (iLoading || iDropKeys) return 0;
@@ -272,6 +298,8 @@ public:
         }
         MARK('K',key);
 #endif
+        iPause->Cancel();
+        iAhead->Cancel();
         iBt->CheckAge();
         int demo=iUi.demo;
         if (uiKey(&iUi,key)) return 1;
@@ -325,7 +353,10 @@ private:
         SystemGc().BitBlt(TPoint(0,0),iScreen);
     }
     CIdle *iIdle;
-    CPeriodic *iTimer;
+    CPeriodic *iTimer,*iPause;
+    CIdle *iAhead;
+    long iSeenX,iSeenY;
+    TUint iMoved;
     RFile iDemo;
     TBuf8<1024> iBuffer;
     TInt iPos,iMissed;
