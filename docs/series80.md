@@ -33,6 +33,8 @@ Type a name or street number on the map. For places farther away, choose **More*
 
 Choose **Route here** on a result to start guidance. Open **Route** → **Stops** to add up to six intermediate stops or remove one. **Clear route** ends guidance. Choose driving, cycling or walking in **Settings**. Walking and cycling routes are for local trips.
 
+If you leave the planned route, the app works out a new one from where you are and keeps your remaining stops.
+
 Drives can be much longer than the 11 km of earlier versions. In very dense cities such as central London they are limited to about 13 km.
 
 ## Maps
