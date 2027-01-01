@@ -227,6 +227,8 @@ public:
         delete iIdle;
         iDemo.Close();
         npClose(iUi.engine);
+        // Its read buffer comes from iHeap.
+        iMaps.Close();
         if (iHeap) {
             if (iPixels) iHeap->Free(iPixels);
 #ifdef PALM_BENCH
@@ -235,7 +237,6 @@ public:
             Dll::FreeTls();
             iHeap->Close();
         }
-        iMaps.Close();
         delete iGc;
         delete iDevice;
         delete iScreen;
