@@ -68,22 +68,41 @@ def configure(source: bytes, port: int, language: str) -> bytes:
     return source
 
 
+# Names and sizes of the icons the first map and the menus ask for, besides the first screen's own.
+MORE_ICONS = (("gui_home", 32), ("gui_arrow_right", 16), ("gui_arrow_left", 16), ("gui_active", 16),
+              ("gui_position", 16), ("gui_stop", 16), ("pocket_zoom_in", 44), ("pocket_zoom_out", 44),
+              ("status_no_route_wh", 32), ("status_position_wait_wh", 32), ("status_calculating_wh", 32),
+              ("status_recalculating_wh", 32))
+SIZES = (8, 12, 16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256)
+
+
+def icon_files(icons: Path, name: str, size: int, scale: int) -> list[str]:
+    """The files image_new_helper in graphics.c asks for, up to the first that is there."""
+    larger = next(i for i, other in enumerate(SIZES) if other > size)
+    tried = ([size * scale] if scale > 1 else []) + [size, *SIZES[larger + 1:]]
+    files = [f"{name}_{pixels}_{pixels}.png" for pixels in tried]
+    found = next(i for i, file in enumerate(files) if (icons / file).is_file())
+    return files[:found + 1]
+
+
 def pack_menu(icons: Path) -> None:
-    """Read the first screen's icons in one pass on a slow card."""
-    tiles = re.findall(rb"<img src='([^']+)'", menu.MAIN.split(b"<a name='Travel'", 1)[0])
+    """Read the usual icons in one pass on a slow card. An empty one is a file that isn't there."""
+    tiles = re.findall(r"<img src='([^']+)'", menu.MAIN.split(b"<a name='Travel'", 1)[0].decode("ascii"))
+    turns = sorted(icon.name[:-len("_40_40.png")] for icon in icons.glob("nav_*_wh_40_40.png"))
     for scale in (1, 2):
-        buttons = (b"gui_map", b"gui_travel", b"gui_compass", b"gui_quit", b"gui_zoom_route", b"gui_main")
-        entries = [(icon, 24) for icon in buttons] + [(b"gui_map", 32)]
+        buttons = ("gui_map", "gui_travel", "gui_compass", "gui_quit", "gui_zoom_route", "gui_main")
+        entries = [(icon, 24) for icon in buttons] + [("gui_map", 32)]
         entries.extend((tile, size) for size in (32, 40) for tile in tiles)
+        entries.extend(MORE_ICONS)
+        if scale == 1:  # the VGA ones don't fit
+            entries.extend((turn, 40) for turn in turns)
         data = bytearray()
-        for icon, size in entries:
-            pixels = size * scale
-            name = icon + f"_{pixels}_{pixels}.png".encode("ascii")
-            png = (icons / name.decode("ascii")).read_bytes()
-            if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) > 65535 or len(name) > 255:
+        for name in dict.fromkeys(file for icon, size in entries for file in icon_files(icons, icon, size, scale)):
+            png = (icons / name).read_bytes() if (icons / name).is_file() else b""
+            if png and not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) > 65535 or len(name) > 255:
                 raise ValueError(f"Invalid menu icon {name!r}")
             data.extend(struct.pack("<BH", len(name), len(png)))
-            data.extend(name)
+            data.extend(name.encode("ascii"))
             data.extend(png)
         if len(data) > 65535:
             raise ValueError("Menu icons exceed 64 KiB")

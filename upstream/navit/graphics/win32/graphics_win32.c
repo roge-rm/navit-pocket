@@ -1250,6 +1250,13 @@ static void background_gc(struct graphics_priv *gr, struct graphics_gc_priv *gc)
     RECT rcClient = {0, 0, gr->width, gr->height};
     HBRUSH bgBrush;
 
+#ifdef HAVE_API_WIN32_CE
+    if (gr->drawn.pixels) {
+        gr->bg_color = gc->bg_color;
+        raster16_rect(&gr->drawn, 0, 0, gr->width, gr->height, raster16_colour(gc->bg_color));
+        return;
+    }
+#endif
     bgBrush = CreateSolidBrush(gc->bg_color);
     gr->bg_color = gc->bg_color;
 
@@ -1356,13 +1363,15 @@ struct menu_png {
 };
 
 #ifdef HAVE_API_WIN32_CE
-/* stage_runtime.py stores the name and PNG lengths before each pair of byte strings. */
+/* stage_runtime.py stores the name and PNG lengths before each pair of byte strings. An empty PNG is a file that isn't
+ * in the folder, which takes as long to look for as one that is. */
 static int menu_icon(struct graphics_priv *gr, const char *path, struct menu_png *icon) {
     const char *name = strrchr(path, '/');
     const unsigned char *p;
     size_t left, length;
-    if (!name || strncmp(++name, "gui_", 4))
+    if (!name)
         return 0;
+    name++;
     if (!gr->menu_loaded) {
         unsigned char header[2];
         char *pack = graphics_icon_path(wince_screen_scale() == 2 ? "menu2.dat" : "menu1.dat");
@@ -1531,8 +1540,12 @@ static int pngdecode(struct graphics_priv *gr, char *name, struct graphics_image
     int ok;
 #ifdef HAVE_API_WIN32_CE
     struct menu_png icon;
-    if (menu_icon(gr, name, &icon) && decode_image(NULL, &icon, img))
-        return TRUE;
+    if (menu_icon(gr, name, &icon)) {
+        if (!icon.left)
+            return FALSE;
+        if (decode_image(NULL, &icon, img))
+            return TRUE;
+    }
 #endif
     file = fopen(name, "rb");
     if (!file)

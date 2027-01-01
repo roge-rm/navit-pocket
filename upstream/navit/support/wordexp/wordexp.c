@@ -97,6 +97,17 @@ wordexp(const char *words, wordexp_t *we, int flags)
 	/* expansion of ´$NAME´ or ´${NAME}´ */
 	words_expanded=expand_variables(words);
 	/* expansion of ´*´, ´?´ */
+#ifdef HAVE_API_WIN32_CE
+	/* A plain name needs no search, which is slow in a big folder on a card. */
+	if (!strpbrk(words_expanded, "*?"))
+	{
+		we->we_wordc = 1;
+		we->we_offs = 0;
+		we->we_wordv = malloc(sizeof(char*));
+		we->we_wordv[0] = words_expanded;
+		return 0;
+	}
+#endif
 	error=glob(words_expanded, 0, NULL, &pglob);
 	if (!error)
 	{
