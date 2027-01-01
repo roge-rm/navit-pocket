@@ -483,6 +483,7 @@ static void selectPoint(App *a) {
 }
 
 static Boolean localData(App *a) {
+    if (a->quiet) closeMap(a);
     if (a->error) a->routeError = 6;
     else if (a->file || !a->loaded) a->routeError = 1;
     else if (a->view->radius > 5000) a->routeError = 2;
@@ -534,7 +535,7 @@ static void startArea(App *a, UInt32 task, Int32 x, Int32 y, UInt32 radius) {
 
 static void findLocal(App *a, Boolean businesses) {
     collect(a,a->view,businesses);
-    if (!businesses && !a->matchCount && a->query[0] && !a->file)
+    if (!businesses && !a->matchCount && a->query[0] && !loading(a))
         startArea(a,SEARCH_AREA,a->view->x,a->view->y,10000);
 }
 
@@ -701,6 +702,7 @@ static void navigate(App *a, UInt16 id) {
     }
     switch (id) {
     case maps:
+        if (a->quiet) closeMap(a);
         if (a->file) a->routeError = 1;
         else listMaps(a);
         break;
@@ -714,7 +716,7 @@ static void navigate(App *a, UInt16 id) {
     case erase: i = StrLen(a->query); if (i) a->query[i-1]=0; break;
     case space: append(a,' '); break;
     case towns:
-        if (a->file) a->routeError = 1;
+        if (loading(a)) a->routeError = 1;
         else startArea(a,TOWN_INDEX,v->x,v->y,0);
         break;
     case wider:
@@ -761,7 +763,7 @@ static void navigate(App *a, UInt16 id) {
         a->opened = keyboard;
         v->x = a->selected.x; v->y = a->selected.y; v->shift = 3;
         update(a);
-        if (a->file) a->routeError = 1;
+        if (loading(a)) a->routeError = 1;
         else if (a->error) a->routeError = 6;
         break;
     case showPlace:
