@@ -229,7 +229,8 @@ static void makeRoom(App *a) {
 
 static FileRef regionFile(UInt16 vol, const Char *name);
 
-/* The store grows into what the area and its graph leave free. */
+/* The store grows into what the area and its graph leave free. Views loaded while driving a
+ * long route stay out of it, or they push out the tiles for a reroute. */
 static void storeLimit(App *a) {
     UInt32 bytes, largest, keep = a->next->regional ? 2200000UL : 1300000UL;
     UInt16 i, n = 0;
@@ -237,7 +238,7 @@ static void storeLimit(App *a) {
     MemHeapFreeBytes(0,&bytes,&largest);
     for (i=0; i<STORE_BLOCKS; i++) if (a->store->blocks[i]) n++;
     if (bytes > keep) n += (bytes-keep)/BLOCK;
-    a->store->limit = n > STORE_BLOCKS ? STORE_BLOCKS : n;
+    a->store->limit = !a->next->task && a->guidanceOn && a->pathCount && a->regional ? 0 : n > STORE_BLOCKS ? STORE_BLOCKS : n;
 }
 
 static void dropStore(App *a) {

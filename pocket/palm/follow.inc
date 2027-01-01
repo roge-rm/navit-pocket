@@ -53,8 +53,8 @@ static void trackRoute(App *a) {
     }
 }
 
-/* On a long route, read the tiles a reroute from here would need every 3 km or so.
- * They stay in the store. */
+/* On a long route, read the tiles a reroute from here would need every kilometre or so.
+ * They stay in the store, which covers at least 2000 map units around here. */
 static Boolean prepareRoute(App *a) {
     Int32 dx=a->gps.pos.x-a->readyX, dy=a->gps.pos.y-a->readyY;
     Int32 left=a->gps.pos.x, right=left, bottom=a->gps.pos.y, top=bottom, span;
@@ -62,7 +62,7 @@ static Boolean prepareRoute(App *a) {
     UInt16 i;
     UInt32 err;
     if (!a->store || !a->guidanceOn || !a->pathCount || !a->regional || !a->gps.valid || a->nextStop>=a->count ||
-        (dx<0 ? -dx : dx)+(dy<0 ? -dy : dy) < 5000) return false;
+        (dx<0 ? -dx : dx)+(dy<0 ? -dy : dy) < 2000) return false;
     a->readyX=a->gps.pos.x;
     a->readyY=a->gps.pos.y;
     for (i=a->nextStop; i<a->count; i++) {
