@@ -396,6 +396,21 @@ struct item *map_rect_get_item(struct map_rect *mr) {
     return ret;
 }
 
+/**
+ * @brief Like map_rect_get_item(), but may pass over items whose bounding box doesn't touch the selection
+ *
+ * Use only one of the two on a map rect.
+ */
+struct item *map_rect_get_item_near(struct map_rect *mr) {
+    struct item *ret;
+    if (!mr->m->meth.map_rect_get_item_near)
+        return map_rect_get_item(mr);
+    ret = mr->m->meth.map_rect_get_item_near(mr->priv);
+    if (ret)
+        ret->map = mr->m;
+    return ret;
+}
+
 /** @brief Whether map_rect_get_record() works on this map rect */
 int map_rect_has_records(struct map_rect *mr) {
     return mr->m->meth.map_rect_get_record != NULL;

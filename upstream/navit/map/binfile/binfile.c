@@ -45,6 +45,12 @@
 
 static int map_id;
 
+#if defined(HAVE_API_WIN32_CE) && __BYTE_ORDER == __LITTLE_ENDIAN
+#    include "tile_index.h"
+#    define TILE_INDEX
+static struct tile_index_list tile_indexes;
+#endif
+
 /**
  * @brief A map tile, a rectangular region of the world.
  *
@@ -84,6 +90,10 @@ struct tile {
     struct file *fi;  //!< The file from which this tile was loaded.
     int zipfile_num;
     int mode;
+#ifdef TILE_INDEX
+    struct tile_index *index;  //!< Boxes of the items, once drawing has asked for them.
+    int index_next;            //!< Number of the item at pos_next. -1 before the index is looked for.
+#endif
 };
 
 /**
@@ -391,6 +401,14 @@ static inline int binfile_coord_left(void *priv_data) {
     struct tile *t = mr->t;
     return (t->pos_attr_start - t->pos_coord) / 2;
 }
+
+#if __BYTE_ORDER == __LITTLE_ENDIAN
+static const struct coord *binfile_coords_peek(void *priv_data, int *count) {
+    struct map_rect_priv *mr = priv_data;
+    *count = binfile_coord_left(priv_data);
+    return (const struct coord *)(void *)mr->t->pos_coord;
+}
+#endif
 
 static int binfile_coord_get(void *priv_data, struct coord *c, int count) {
     struct map_rect_priv *mr = priv_data;
@@ -735,12 +753,20 @@ static struct item_methods methods_binfile = {
     binfile_coord_set,
     NULL,
     binfile_coords_left,
+#if __BYTE_ORDER == __LITTLE_ENDIAN
+    binfile_coords_peek,
+#endif
 };
 
 static void push_tile(struct map_rect_priv *mr, struct tile *t, int offset, int length) {
     dbg_assert(mr->tile_depth < 8);
     mr->t = &mr->tiles[mr->tile_depth++];
     *(mr->t) = *t;
+#ifdef TILE_INDEX
+    mr->t->index = NULL;
+    /* Only for a whole tile from the map file. */
+    mr->t->index_next = mr->sel && t->mode == 1 && !offset && !length ? -1 : 0;
+#endif
     mr->t->pos = mr->t->pos_next = mr->t->start + offset;
     if (length == -1)
         length = le32_to_cpu(mr->t->pos[0]) + 1;
@@ -751,6 +777,10 @@ static void push_tile(struct map_rect_priv *mr, struct tile *t, int offset, int 
 static int pop_tile(struct map_rect_priv *mr) {
     if (mr->tile_depth <= 1)
         return 0;
+#ifdef TILE_INDEX
+    if (mr->t->index)
+        mr->t->index->used--;
+#endif
     if (mr->t->mode < 2)
         file_data_free(mr->m->fi, (unsigned char *)(mr->t->start));
 #ifdef DEBUG_SIZE
@@ -1003,7 +1033,32 @@ static int map_parse_submap(struct map_rect_priv *mr, int async) {
     return push_zipfile_tile(mr, at.u.num, 0, 0, async);
 }
 
-static struct item *map_rect_get_item_binfile(struct map_rect_priv *mr) {
+#ifdef TILE_INDEX
+/* Moves on to the next item that may touch the selection. */
+static void skip_far_items(struct map_rect_priv *mr, struct tile *t) {
+    struct map_selection *sel;
+    int next, words, best, best_words = 0;
+    if (t->index_next < 0) {
+        t->index_next = 0;
+        t->index = tile_index_get(&tile_indexes, mr->m, t->zipfile_num, t->start, t->end);
+    }
+    if (!t->index)
+        return;
+    best = t->index->count + 1;
+    for (sel = mr->sel; sel; sel = sel->next) {
+        words = 0;
+        next = tile_index_next(t->index, t->index_next, &sel->u.c_rect, &words);
+        if (next < best) {
+            best = next;
+            best_words = words;
+        }
+    }
+    t->pos_next += best_words;
+    t->index_next = best + 1;
+}
+#endif
+
+static struct item *map_rect_get_item_do(struct map_rect_priv *mr, int drawing) {
     struct tile *t;
     struct map_priv *m = mr->m;
     if (mr->status == 1) {
@@ -1015,6 +1070,10 @@ static struct item *map_rect_get_item_binfile(struct map_rect_priv *mr) {
         t = mr->t;
         if (!t)
             return NULL;
+#ifdef TILE_INDEX
+        if (drawing)
+            skip_far_items(mr, t);
+#endif
         t->pos = t->pos_next;
         if (t->pos >= t->end) {
             if (pop_tile(mr))
@@ -1048,6 +1107,16 @@ static struct item *map_rect_get_item_binfile(struct map_rect_priv *mr) {
 }
 
 #if __BYTE_ORDER == __LITTLE_ENDIAN
+static struct item *map_rect_get_item_binfile(struct map_rect_priv *mr) {
+    return map_rect_get_item_do(mr, 0);
+}
+
+#ifdef TILE_INDEX
+static struct item *map_rect_get_item_near_binfile(struct map_rect_priv *mr) {
+    return map_rect_get_item_do(mr, 1);
+}
+#endif
+
 /* The same walk as map_rect_get_item_binfile, looking only at the size and type of what isn't wanted. */
 static struct item *map_rect_get_record_binfile(struct map_rect_priv *mr, const unsigned char *wanted,
                                                 enum item_type other, struct map_record *record) {
@@ -1752,6 +1821,9 @@ static struct map_methods map_methods_binfile = {
 #if __BYTE_ORDER == __LITTLE_ENDIAN
     map_rect_get_record_binfile,
 #endif
+#ifdef TILE_INDEX
+    map_rect_get_item_near_binfile,
+#endif
 };
 
 static int binfile_get_index(struct map_priv *m) {
@@ -1878,6 +1950,9 @@ static int map_binfile_open(struct map_priv *m) {
 
 static void map_binfile_close(struct map_priv *m) {
     int i;
+#ifdef TILE_INDEX
+    tile_index_forget(&tile_indexes, m);
+#endif
     file_data_free(m->fi, (unsigned char *)m->index_cd);
     file_data_free(m->fi, (unsigned char *)m->eoc);
     file_data_free(m->fi, (unsigned char *)m->eoc64);

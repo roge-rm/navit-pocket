@@ -3574,7 +3574,7 @@ static void do_draw(struct displaylist *displaylist, int cancel, int flags) {
                 }
                 scanned = 1;
 #endif
-                item = map_rect_get_item(displaylist->mr);
+                item = map_rect_get_item_near(displaylist->mr);
                 if (!item)
                     break;
                 int label_count = 0;

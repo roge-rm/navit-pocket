@@ -91,6 +91,8 @@ struct item_methods {
     int (*item_coord_set)(void *priv_data, struct coord *c, int count, enum change_mode mode);
     int (*item_type_set)(void *priv_data, enum item_type type);
     int (*item_coords_left)(void *priv_data);
+    /* Optional. The coordinates still to be read, in place, and how many there are. */
+    const struct coord *(*item_coords_peek)(void *priv_data, int *count);
 };
 
 struct item_id {

@@ -229,11 +229,44 @@ int item_coord_set(struct item *it, struct coord *c, int count, enum change_mode
  * @param sel current map selection
  * @return number of coordinates read to c, or count if out of space, or 0 if not intersecting, or <0 on read error.
  */
+/* Whether the bounding box of the coordinates touches the rectangle. Stops as soon as it does. */
+static int coords_touch_rect(const struct coord *c, int count, const struct coord_rect *r) {
+    const struct coord *end = c + count;
+    int left = r->lu.x, right = r->rl.x, top = r->lu.y, bottom = r->rl.y;
+    int outside = 15; /* the sides every point so far is beyond */
+    while (c < end) {
+        int x = c->x, y = c->y;
+        c++;
+        if (x >= left)
+            outside &= ~1;
+        if (x <= right)
+            outside &= ~2;
+        if (y <= top)
+            outside &= ~4;
+        if (y >= bottom)
+            outside &= ~8;
+        if (!outside)
+            return 1;
+    }
+    return 0;
+}
+
 int item_coord_get_within_selection(struct item *it, struct coord *c, int count, struct map_selection *sel) {
     int in_coords;
     int ret = 0;
     struct coord_rect bbox;
     int intersects = 0;
+
+    if (it->meth->item_coords_peek) {
+        int total;
+        const struct coord *all = it->meth->item_coords_peek(it->priv_data, &total);
+        if (count == 1 && total > 1)
+            total = 1;
+        for (; sel && total > 0; sel = sel->next)
+            if (coords_touch_rect(all, total, &sel->u.c_rect))
+                return item_coord_get(it, c, count);
+        return 0;
+    }
 
     /* scan all coordinates. Even if buffer is too small */
     while ((in_coords = item_coord_get(it, c, count)) > 0) {

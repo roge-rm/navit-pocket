@@ -157,6 +157,9 @@ struct map_methods {
     struct item *(*map_rect_get_record)(struct map_rect_priv *mr, const unsigned char *wanted, enum item_type other,
                                         struct map_record *record); /**< Function to return the next item whose type
                                                                          is set in `wanted` or is `other`, can be NULL */
+    struct item *(*map_rect_get_item_near)(
+        struct map_rect_priv *mr); /**< Like `map_rect_get_item` but may leave out items whose bounding box doesn't
+                                      touch the selection, can be NULL */
 };
 
 /* Line types that map_rect_get_record() can be asked for, counted from type_line. */
@@ -317,6 +320,7 @@ void map_set_projection(struct map *this_, enum projection pro);
 void map_destroy(struct map *m);
 struct map_rect *map_rect_new(struct map *m, struct map_selection *sel);
 struct item *map_rect_get_item(struct map_rect *mr);
+struct item *map_rect_get_item_near(struct map_rect *mr);
 int map_rect_has_records(struct map_rect *mr);
 struct item *map_rect_get_record(struct map_rect *mr, const unsigned char *wanted, enum item_type other,
                                  struct map_record *record);
