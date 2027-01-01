@@ -43,13 +43,15 @@ typedef struct {
     UIPlace destination, stops[7];
     int stopCount, adding, scope, regionFailed, tooLarge;
     /* Seconds off the route in a row, whether an automatic route is being worked out and
-     * whether the last one failed, and how long after the last route, at routedAt, there can be one. */
+     * whether the last one failed, and how long after the last route, at routedAt, there can be one.
+     * offAt is when it was last off the route or without a fix. */
     int missed, rerouting, failed;
-    unsigned long routedAt, wait;
+    unsigned long routedAt, offAt, wait;
 } UI;
 
 void uiInit(UI *, Engine *, long x, long y);
 void uiRestore(UI *, const UIPrefs *);
+/* Also for a receiver that is disconnected, which leaves the trip and the map where they are. */
 void uiEndDemo(UI *);
 void uiFix(UI *, int valid, long x, long y, int speed, int sats);
 int uiFollow(UI *);

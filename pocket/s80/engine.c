@@ -775,7 +775,7 @@ static Word routeRadius(long span) {
  * each one, walking and cycling have the corridor. Past 11000 units driving starts at the first. */
 int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
     Request *r,*view;
-    int err,i,full,level,first,known;
+    int err,i,full,level,first,known,tried=0;
     long left=x,right=x,bottom=y,top=y,span,slack;
     if (!e || !stops || count<1 || count>7 || mode<0 || mode>2) return 31;
     npClear(e);
@@ -830,16 +830,22 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
         full=err==1 || r->exhausted;
         discard(e,r);
         if (!err || err==STOPPED) break;
-        if (full && makeRoom(e)) continue;
-        if (full) break;
+        if (full) {
+            /* Once for each level. The tiles this one kept would be there to give up every time. */
+            if (!makeRoom(e) || tried) break;
+            tried=1;
+            continue;
+        }
         if (known && (err==31 || err==33)) {
             /* The roads it needs may have been left out. */
             known=e->jam.level=0;
             level=first;
+            tried=0;
             continue;
         }
         if (!(CROWDED(err) || err==32) || level==(mode ? 1 : 3)) break;
         level++;
+        tried=0;
     }
     if (!err && level>first) {
         e->jam.left=left; e->jam.right=right;
@@ -856,7 +862,6 @@ int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
     /* The route and how far along it is, which move with the view on screen. */
     struct {
         Byte state[offsetof(Request,nearby)-offsetof(Request,path)];
-        Point ready;
         int wide, mode, nextStop;
     } was;
     Byte *copy;
@@ -869,7 +874,7 @@ int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
     if (!copy && makeRoom(e)) copy=e->alloc(size);
     if (!copy) return 1;
     memcpy(was.state,&e->view->path,sizeof(was.state));
-    was.ready=e->ready; was.wide=e->wide;
+    was.wide=e->wide;
     was.mode=e->mode; was.nextStop=e->nextStop;
     memcpy(copy,e->path,points*sizeof(Point));
     memcpy(copy+points*sizeof(Point),e->weights,points);
@@ -879,8 +884,10 @@ int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
         memcpy(&e->view->path,was.state,sizeof(was.state));
         memcpy(e->path,copy,points*sizeof(Point));
         memcpy(e->weights,copy+points*sizeof(Point),points);
-        e->ready=was.ready; e->wide=was.wide;
+        e->wide=was.wide;
         e->mode=was.mode; e->nextStop=was.nextStop;
+        /* This may have interrupted reading the tiles for the next one, or dropped them. */
+        e->ready.x=e->ready.y=0;
     }
     e->release(copy);
     return err;

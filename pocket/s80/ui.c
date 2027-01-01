@@ -82,28 +82,32 @@ static void follow(UI *a,long x,long y) {
     a->cue=npGuide(a->engine,x,y,&a->ahead,&a->metres,&a->seconds);
     if (a->cue!=OFF_ROUTE) {
         a->missed=0;
+        /* After a failed route, only once it has been on this one for a few seconds. */
+        if (a->failed && a->ticks && a->ticks(a->owner)-a->offAt>=3*64UL) a->failed=0;
         if (!a->failed) a->wait=SOON;
-    }
+    } else if (a->ticks) a->offAt=a->ticks(a->owner);
 }
 
 /* Automatic routes wait a while after any other. */
 static void routed(UI *a,unsigned long wait) {
     a->missed=a->failed=0;
     a->wait=wait;
-    if (a->ticks) a->routedAt=a->ticks(a->owner);
+    if (a->ticks) a->routedAt=a->offAt=a->ticks(a->owner);
 }
 
 void uiEndDemo(UI *a) {
-    a->adding=0;
+    int demo=a->demo;
+    a->adding=a->missed=0;
     a->demo=a->valid=a->receiver=a->paused=0;
+    a->screen=MapView;
+    /* Without a receiver the trip stays where it was. */
+    if (!demo) return;
     a->x=a->route ? a->startX : a->homeX;
     a->y=a->route ? a->startY : a->homeY;
-    a->missed=0;
-    if (a->route && !a->rerouting) {
+    if (a->route) {
         npRewind(a->engine);
         follow(a,a->x,a->y);
     }
-    a->screen=MapView;
 }
 
 void uiFix(UI *a,int valid,long x,long y,int speed,int sats) {
@@ -111,7 +115,10 @@ void uiFix(UI *a,int valid,long x,long y,int speed,int sats) {
     a->valid=valid;
     a->sats=sats;
     a->speed=speed;
-    if (!valid) return;
+    if (!valid) {
+        if (a->ticks) a->offAt=a->ticks(a->owner);
+        return;
+    }
     a->fixX=x;
     a->fixY=y;
     if (a->route && !a->rerouting && !(a->paused && a->pinned)) follow(a,x,y);
@@ -130,7 +137,7 @@ void uiReroute(UI *a) {
     UIPlace left[7];
     long x=a->fixX,y=a->fixY;
     int i,err,failed,first=npNextStop(a->engine),n=a->stopCount-first;
-    unsigned long wait;
+    unsigned long wait=a->wait;
     for (i=0;i<n;i++) left[i]=a->stops[first+i];
     a->rerouting=1;
     if (a->busy) a->busy(a->owner);
@@ -140,23 +147,18 @@ void uiReroute(UI *a) {
         a->startX=x; a->startY=y;
         for (i=0;i<n;i++) a->stops[i]=left[i];
         a->stopCount=n;
-        a->failed=0;
-    } else if (err!=NP_STOPPED) a->failed=1;
-    if (!a->receiver) {
-        /* It was disconnected meanwhile. */
-        int screen=a->screen;
-        uiEndDemo(a);
-        a->screen=screen;
-    } else if (a->valid) follow(a,a->fixX,a->fixY);
-    else if (!err) follow(a,x,y);
-    failed=a->failed;
-    wait=a->wait;
-    /* Half a minute after one that failed or that starts on a road too far from here, then twice as
-     * long each time up to four. */
-    if (err!=NP_STOPPED && (failed || a->cue==OFF_ROUTE))
+        follow(a,x,y);
+    }
+    failed=err && err!=NP_STOPPED;
+    /* Half a minute after one that failed or whose first road is too far from where it starts, then
+     * twice as long each time up to four. */
+    if (failed || (!err && a->cue==OFF_ROUTE))
         wait=wait<30*64UL ? 30*64UL : wait<240*64UL ? 2*wait : wait;
+    else wait=SOON;
     routed(a,wait);
     a->failed=failed;
+    /* The car has moved on meanwhile, or the receiver is gone. */
+    if (a->valid) follow(a,a->fixX,a->fixY);
 }
 
 static void gpsStatus(UI *a,void *c) {

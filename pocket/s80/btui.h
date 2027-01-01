@@ -68,6 +68,8 @@ static void btKey(UI *a,int key) {
     else if (key==Key2 && a->btKnown && !a->btState && !a->demo) a->btAction=BtFind;
     else if (key==Key3 && a->demoAvailable && !a->btState) {
         int start=!a->demo;
+        /* Starting one goes back to the start of the trip too. */
+        a->demo=1;
         uiEndDemo(a);
         a->btError=0;
         a->demo=start;
