@@ -670,7 +670,7 @@ int npIdle(Engine *e, int w, int h, int shift, int still, int onMap) {
     Request *v,*r;
     Word radius=0;
     long x,y;
-    int i,err;
+    int i,err=0;
     if (!e || !e->view->count || e->idleStop) return 0;
     v=e->view; r=e->next;
     x=v->x; y=v->y;
@@ -689,13 +689,15 @@ int npIdle(Engine *e, int w, int h, int shift, int still, int onMap) {
         else if (prepareRoute(e)) return 1;
         else if (!e->load) return 0;
         else err=1;
-    } else err=step(e,r,0);
+    } else if (e->index<r->count) err=step(e,r,0);
     if (err) {
         e->idleStop=1;
         discard(e,r);
         return 0;
     }
     if (e->index==r->count) {
+        /* An open list may hold results from the view this one replaces. Wait for the map. */
+        if (!onMap && !r->task && e->held[viewOf(r->radius)]==e->view) return 0;
         e->load=0;
         if (r->task) discard(e,r);
         else adopt(e,0);
