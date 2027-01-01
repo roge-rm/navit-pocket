@@ -44,10 +44,10 @@ static unsigned stack_end;
 /* The newest return address into the program on the stack, for samples taken inside the system. */
 static unsigned sample_caller(unsigned pc, unsigned lr, const unsigned *stack) {
     int i, words = (int)(stack_end - ((unsigned)stack & 0x1ffffff)) / 4;
-    pc &= 0x1ffffff;
-    if (pc >= program_start && pc < program_end)
+    /* Addresses from 0x80000000 belong to the kernel. */
+    if (pc < 0x80000000 && (pc & 0x1ffffff) >= program_start && (pc & 0x1ffffff) < program_end)
         return 0;
-    if ((lr & 0x1ffffff) >= program_start && (lr & 0x1ffffff) < program_end)
+    if (lr < 0x80000000 && (lr & 0x1ffffff) >= program_start && (lr & 0x1ffffff) < program_end)
         return lr & 0x1ffffff;
     for (i = 0; i < words && i < 1024; i++) {
         unsigned at = stack[i] & 0x1ffffff;
@@ -55,19 +55,21 @@ static unsigned sample_caller(unsigned pc, unsigned lr, const unsigned *stack) {
         /* Skips what earlier marks left on the stack. */
         if (at - ((unsigned)&put & 0x1ffffff) < 0xa00)
             continue;
-        if (!(stack[i] & 3) && at >= program_start + 8 && at < program_end
+        if (stack[i] < 0x80000000 && !(stack[i] & 3) && at >= program_start + 8 && at < program_end
             && ((((unsigned *)at)[-1] & 0x0f000000) == 0x0b000000 || ((unsigned *)at)[-2] == 0xe1a0e00f))
             return at;
     }
     return 0;
 }
 
+extern char etext[]; /* the end of the code, from the linker */
+
 static DWORD WINAPI sampler(void *thread) {
     CONTEXT context;
     MEMORY_BASIC_INFORMATION region;
     VirtualQuery((void *)&sample_caller, &region, sizeof(region));
     program_start = ((unsigned)region.AllocationBase & 0x1ffffff) + 0x1000;
-    program_end = ((unsigned)region.BaseAddress & 0x1ffffff) + region.RegionSize;
+    program_end = (unsigned)etext & 0x1ffffff;
     CeSetThreadPriority(GetCurrentThread(), 100);
     while (sampled < SAMPLES) {
         Sleep(2);
@@ -127,8 +129,11 @@ static void put(bench_tick at, const char *name, int value, unsigned count) {
 void pocket_bench(const char *name, int value) {
     if ((!strcmp(name, "modules") || !strcmp(name, "destination")) && !samples)
         pocket_bench_profile();
-    if (!strcmp(name, "destination") || !strcmp(name, "route_update"))
-        sample_until = GetTickCount() + 25000;
+    if (!strcmp(name, "destination") || !strcmp(name, "route_update")) {
+        DWORD until = GetTickCount() + 25000;
+        if ((LONG)(until - sample_until) > 0)
+            sample_until = until;
+    }
     put(pocket_bench_now(), name, value, 0);
 }
 
