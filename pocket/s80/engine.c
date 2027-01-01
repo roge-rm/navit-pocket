@@ -308,9 +308,8 @@ void npRouteData(Engine *e,Word *head,const void **path,const void **weights) {
 
 int npNextStop(Engine *e) { return e ? e->nextStop : 0; }
 
-static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int count,int mode) {
-    Request *view=&e->view;
-    int err,i;
+static void setPoints(Request *r,long x,long y,const UIPlace *stops,int count,int mode) {
+    int i;
     r->mode=mode;
     r->pointCount=count+1;
     r->points[0].x=x; r->points[0].y=y;
@@ -318,6 +317,12 @@ static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int
         r->points[i+1].x=stops[i].x;
         r->points[i+1].y=stops[i].y;
     }
+}
+
+static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int count,int mode) {
+    Request *view=&e->view;
+    int err,i;
+    setPoints(r,x,y,stops,count,mode);
     r->op=ROUTE;
     r->work[24]=r->input; r->work[25]=r->tile; r->work[26]=r->arena;
     MARK('g',r->lines);
@@ -371,10 +376,11 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
     if (!r) return 32;
     memset(r,0,sizeof(*r));
     r->task=ROUTE_AREA;
-    r->mode=mode;
     r->regional=span>11000;
     r->path=view->path;
     r->weights=view->weights;
+    /* A wide area keeps roads by their distance from the stops. */
+    setPoints(r,x,y,stops,count,mode);
     err=loadArea(e,r,(left+right)/2,(bottom+top)/2,r->regional ? span/2+24000 : span>8000 ? span/2+900 : 5600);
     if (!err) err=calculate(e,r,x,y,stops,count,mode);
 #ifdef PALM_BENCH
