@@ -118,6 +118,8 @@ struct gui_priv {
     int mouse_button_clicked_on_map;
     /* html */
     char *html_text;
+    struct callback *icon_cb; /* loads the main menu's icons after launch on Windows CE */
+    int icons_loaded;
     int html_depth;
     struct widget *html_container;
     int html_skip;

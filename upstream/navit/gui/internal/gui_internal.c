@@ -81,6 +81,9 @@
 #include "navit_nls.h"
 #include "plugin.h"
 #include "pocket_bench.h"
+#ifdef HAVE_API_WIN32_CE
+#include "pocket_display.h"
+#endif
 #include "point.h"
 #include "route.h"
 #include "track.h"
@@ -2629,6 +2632,33 @@ static void gui_internal_button(void *data, int pressed, int button, struct poin
     }
 }
 
+#ifdef HAVE_API_WIN32_CE
+/* Loads the main menu's icons after launch, one at a time so a tap never waits for them. */
+static void gui_internal_load_icon(struct gui_priv *this) {
+    const char *first = this->html_text ? strstr(this->html_text, "<a name='Main Menu'") : NULL, *at = first, *end;
+    char name[32];
+    int i;
+    for (i = 0; at && i <= this->icons_loaded; i++)
+        if ((at = strstr(at, "<img src='")))
+            at += strlen("<img src='");
+    end = at ? strchr(at, '\'') : NULL;
+    if (!end || end - at >= (int)sizeof(name) || strstr(first + 1, "<a name='") < at) {
+        callback_destroy(this->icon_cb);
+        this->icon_cb = NULL;
+        return;
+    }
+    memcpy(name, at, end - at);
+    name[end - at] = 0;
+    gui_internal_apply_config(this);
+    if (pocket_compact_tiles(this->root.w, this->root.h))
+        image_new_s(this, name);
+    else
+        image_new_l(this, name);
+    this->icons_loaded++;
+    event_add_timeout(150, 0, this->icon_cb);
+}
+#endif
+
 static void gui_internal_setup(struct gui_priv *this) {
 #ifdef WINCE
     struct color panel = {0x1b1b, 0x3333, 0x4141, 0xffff};
@@ -2675,6 +2705,10 @@ static void gui_internal_setup(struct gui_priv *this) {
         event_add_timeout(5, 0, this->deferred_exec_at_init);
         this->deferred_exec_at_init = NULL; /* Unregister deferred exec, it will be run as an asynchronous callback */
     }
+#ifdef HAVE_API_WIN32_CE
+    this->icon_cb = callback_new_1(callback_cast(gui_internal_load_icon), this);
+    event_add_timeout(4000, 0, this->icon_cb);
+#endif
 }
 
 /**
