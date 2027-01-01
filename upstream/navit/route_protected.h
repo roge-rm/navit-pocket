@@ -152,6 +152,8 @@ struct route_graph {
     struct route_block *point_blocks;   /**< Memory for the points, filled from the first block */
     struct route_block *segment_blocks; /**< Memory for the segments */
     int fresh;                          /**< No point has been reached yet */
+    int failed;                         /**< Ran out of memory, the graph is or will be empty */
+    struct route_graph_point spare;     /**< Handed out instead of a new point when memory has run out */
     int use_records;                    /**< `wanted` covers the whole vehicle profile */
     unsigned char wanted[MAP_RECORD_TYPES]; /**< Line types to read from the map */
     int busy;                              /**< Route calculation is in progress: the graph is being built,

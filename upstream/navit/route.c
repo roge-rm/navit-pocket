@@ -1493,7 +1493,9 @@ static struct route_block *route_block_new(void) {
     if ((block = route_block_reserve()))
         return block;
 #endif
-    block = g_malloc(ROUTE_BLOCK_BYTES);
+    block = g_try_malloc(ROUTE_BLOCK_BYTES);
+    if (!block)
+        return NULL;
     block->size = block->most = ROUTE_BLOCK_BYTES - ROUTE_BLOCK_HEADER;
     return block;
 }
@@ -1508,6 +1510,7 @@ static void route_block_free(struct route_block *block) {
     g_free(block);
 }
 
+/* NULL when memory has run out. */
 static void *route_block_alloc(struct route_block **blocks, int size) {
     struct route_block *block = *blocks;
     void *ret;
@@ -1518,6 +1521,8 @@ static void *route_block_alloc(struct route_block **blocks, int size) {
 #endif
     if (!block || block->used + size > block->size) {
         block = route_block_new();
+        if (!block)
+            return NULL;
         block->next = *blocks;
         block->used = 0;
         *blocks = block;
@@ -1540,7 +1545,7 @@ static void route_blocks_free(struct route_block **blocks) {
  *
  * @param this The route to insert the point into
  * @param f The coordinates at which the point should be created
- * @return The point created
+ * @return The point created, or the graph's spare point with `failed` set if there is no memory
  */
 
 static struct route_graph_point *route_graph_point_new(struct route_graph *this, struct coord *f) {
@@ -1550,6 +1555,13 @@ static struct route_graph_point *route_graph_point_new(struct route_graph *this,
     hashval = HASHCOORD(f);
     dbg(lvl_debug, "p (0x%x,0x%x)", f->x, f->y);
     p = route_block_alloc(&this->point_blocks, sizeof(*p));
+    if (!p) {
+        this->failed = 1;
+        p = &this->spare;
+        p->value = INT_MAX;
+        p->c = *f;
+        return p;
+    }
     memset(p, 0, sizeof(*p));
     p->hash_next = this->hash[hashval];
     this->hash[hashval] = p;
@@ -1591,6 +1603,17 @@ void route_graph_free_points(struct route_graph *this) {
     route_blocks_free(&this->point_blocks);
     memset(this->hash, 0, sizeof(this->hash));
     this->point_count = 0;
+}
+
+/* Gives back the memory of a graph that ran out of it. What is left is an empty graph, so there is no route. */
+static void route_graph_clear(struct route_graph *this) {
+    struct route_graph_point *p;
+    dbg(lvl_error, "out of memory with %d points", this->point_count);
+    while (this->heap && (p = fh_extractmin(this->heap))) /* the traffic module has no heap */
+        p->el = NULL;
+    route_graph_free_points(this);
+    route_graph_free_segments(this);
+    this->avoid_seg = NULL;
 }
 
 /**
@@ -1774,14 +1797,22 @@ int route_graph_segment_is_duplicate(struct route_graph_point *start, struct rou
  * @param start The graph point which should be connected to the start of this segment
  * @param end The graph point which should be connected to the end of this segment
  * @param data The segment data
+ *
+ * Nothing is added once the graph has run out of memory.
  */
 void route_graph_add_segment(struct route_graph *this, struct route_graph_point *start, struct route_graph_point *end,
                              struct route_graph_segment_data *data) {
     struct route_graph_segment *s;
     int size;
 
+    if (this->failed)
+        return;
     size = route_graph_segment_size(this, data->flags);
     s = route_block_alloc(&this->segment_blocks, size);
+    if (!s) {
+        this->failed = 1;
+        return;
+    }
     s->start = start;
     s->start_next = start->start;
     start->start = s;
@@ -2390,17 +2421,25 @@ struct route_queue {
         struct route_graph_point *point;
     } *entries;
     int count, size;
+    int failed; /* no memory for a point */
 };
 
 static void route_queue_put(struct route_queue *queue, struct route_graph_point *p) {
     int cost = p->rhs, at = GPOINTER_TO_INT(p->el);
     struct route_queue_entry *entries;
     if (!at) {
-        at = ++queue->count;
+        at = queue->count + 1;
         if (at >= queue->size) {
-            queue->size = queue->size ? queue->size * 2 : 1024;
-            queue->entries = g_realloc(queue->entries, queue->size * sizeof(*queue->entries));
+            int size = queue->size ? queue->size * 2 : 1024;
+            entries = g_try_realloc(queue->entries, size * sizeof(*entries));
+            if (!entries) {
+                queue->failed = 1;
+                return;
+            }
+            queue->entries = entries;
+            queue->size = size;
         }
+        queue->count = at;
     }
     entries = queue->entries;
     while (at > 1 && entries[at / 2].cost > cost) {
@@ -2461,8 +2500,12 @@ static void route_graph_flood_segment(struct route_graph *graph, struct vehiclep
         to->rhs = val;
         to->seg = s;
         route_queue_put(queue, to);
-    } else if (val == to->rhs && val != INT_MAX && to->seg != s)
+    } else if (val == to->rhs && val != INT_MAX && to->seg != s) {
         route_graph_point_best(profile, to, graph);
+        /* This also sees parallel roads from `from` that haven't been offered yet. */
+        if (to->rhs < val)
+            route_queue_put(queue, to);
+    }
 }
 
 /* The first flood of a graph. No cost can go up again here, so each point is settled once, with the same
@@ -2479,12 +2522,17 @@ static void route_graph_flood(struct route_graph *graph, struct vehicleprofile *
         for (c = graph->candidates; c; c = c->next)
             route_queue_put(&queue, c->point);
     }
-    while ((p = route_queue_take(&queue))) {
+    while (!queue.failed && (p = route_queue_take(&queue))) {
         p->value = p->rhs;
         for (s = p->start; s; s = s->start_next)
             route_graph_flood_segment(graph, profile, &queue, p, s, s->end, -1);
         for (s = p->end; s; s = s->end_next)
             route_graph_flood_segment(graph, profile, &queue, p, s, s->start, 1);
+    }
+    if (queue.failed) {
+        graph->failed = 1;
+        while ((p = route_queue_take(&queue)))
+            ; /* `el` isn't a heap element here */
     }
     g_free(queue.entries);
 }
@@ -2508,9 +2556,11 @@ static void route_graph_compute_shortest_path(struct route_graph *graph, struct 
     struct route_graph_segment *s = NULL;
 
     pocket_bench("search_begin", graph->point_count);
-    if (graph->fresh)
+    if (graph->fresh && !graph->failed)
         route_graph_flood(graph, profile);
     graph->fresh = 0;
+    if (graph->failed)
+        route_graph_clear(graph);
     while (!route_graph_is_path_computed(graph) && (p_min = fh_extractmin(graph->heap))) {
         p_min->el = NULL;
         if (p_min->value > p_min->rhs)
@@ -3423,7 +3473,7 @@ int route_set_alternative(struct route *this, int enabled) {
         route_clear_alternative(graph);
         graph->usual_roads = previous;
         this->pos->dir = previous_dir;
-        if (graph->avoid_seg != avoid) {
+        if (!graph->failed && graph->avoid_seg != avoid) {
             if (graph->avoid_seg)
                 route_graph_set_traffic_distortion(graph, graph->avoid_seg, 0);
             graph->avoid_seg = avoid;
@@ -3658,7 +3708,10 @@ void route_graph_build_done(struct route_graph *rg, int cancel) {
     pocket_bench_flush();
     pocket_bench("graph_read", cancel);
     if (!cancel) {
-        route_graph_process_restrictions(rg);
+        if (!rg->failed)
+            route_graph_process_restrictions(rg);
+        if (rg->failed)
+            route_graph_clear(rg);
         pocket_bench("graph_end", rg->point_count);
         pocket_bench_memory();
         if (rg->done_cb)
@@ -3709,6 +3762,10 @@ static void route_graph_build_idle(struct route_graph *rg, struct vehicleprofile
             route_graph_add_turn_restriction(rg, item);
         else if (!record.coords || !route_graph_add_record(rg, item, &record))
             route_graph_add_street(rg, item, profile);
+        if (rg->failed) {
+            route_graph_build_done(rg, 0);
+            return;
+        }
 #ifdef POCKET_BENCH
         if (sample)
             pocket_bench_add(BENCH_GRAPH_ADD_SAMPLE, sample);
