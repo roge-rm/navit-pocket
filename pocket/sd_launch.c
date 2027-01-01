@@ -55,12 +55,18 @@ static int current(const WCHAR *target, DWORD size) {
     return !found.nFileSizeHigh && found.nFileSizeLow == size;
 }
 
-/* A copy gets its final name only when it is complete. */
+/* A copy gets its final name only when all of it is written out. */
 static int copy(const WCHAR *source, const WCHAR *target, WCHAR *part, DWORD folder) {
+    HANDLE file;
     wsprintfW(part + folder, L"NavitPocket-%08lx-%08lx.exe", GetCurrentProcessId(), GetTickCount());
     if (!CopyFileW(source, part, TRUE)) {
         DeleteFileW(part);
         return 0;
+    }
+    file = CreateFileW(part, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (file != INVALID_HANDLE_VALUE) {
+        FlushFileBuffers(file);
+        CloseHandle(file);
     }
     DeleteFileW(target);
     if (MoveFileW(part, target))
