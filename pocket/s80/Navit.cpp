@@ -114,6 +114,7 @@ public:
         iLater=CIdle::NewL(CActive::EPriorityIdle);
         // Below everything else, so it runs once the rest has had its turn.
         iBreath=CIdle::NewL(CActive::EPriorityIdle-1);
+        iReroute=CIdle::NewL(CActive::EPriorityIdle);
         iMaps.Breathe(Breathe,this);
         iBt=CBtGps::NewL(iUi,TCallBack(GpsRefresh,this));
         iLoading=ETrue;
@@ -149,6 +150,7 @@ public:
         iUi.openRegion=OpenRegion;
         iUi.owner=this;
         iUi.busy=Routing;
+        iUi.ticks=Ticks;
         iUi.demoAvailable=!iDemo.Open(fs,_L("D:\\Navit\\demo.nmea"),EFileRead|EFileShareReadersOnly)
                        || !iDemo.Open(fs,_L("C:\\Navit\\demo.nmea"),EFileRead|EFileShareReadersOnly);
         RFile prefs;
@@ -196,19 +198,44 @@ public:
         v->iRouting=ETrue;
         v->Show();
     }
+    static unsigned long Ticks(void *) { return User::TickCount(); }
+    // Give everything that is waiting a turn.
+    void Yield() {
+        iBreath->Start(TCallBack(Breathed,this));
+        CActiveScheduler::Start();
+        iBreathed=User::TickCount();
+    }
+    // A key stops an automatic route, which would otherwise hold it up.
+    TBool Stopping() const { return iQuit || (iAuto && iKeyCount); }
     // Long loads run inside one event. Every so often this lets the others have their turn, as the
     // system closes an app that leaves a view change unanswered for some seconds (ViewSrv 11).
     static int Breathe(void *ptr,TMapFile &file) {
         CNavitView *v=(CNavitView *)ptr;
-        if (!v->iBusy || v->iQuit || User::TickCount()-v->iBreathed<64) return v->iQuit;
+        if (!v->iBusy || v->iQuit || User::TickCount()-v->iBreathed<64) return v->Stopping();
         file.Settle();
-        v->iBreath->Start(TCallBack(Breathed,ptr));
-        CActiveScheduler::Start();
-        v->iBreathed=User::TickCount();
-        return v->iQuit;
+        v->Yield();
+        return v->Stopping();
     }
     static TInt Breathed(TAny *) {
         CActiveScheduler::Stop();
+        return 0;
+    }
+    // A new route when the car has left this one. Runs on its own, so what was waiting comes first.
+    static TInt Reroute(TAny *ptr) {
+        CNavitView *v=(CNavitView *)ptr;
+        if (v->iBusy || v->iQuit || v->iKeyCount || !uiRerouteDue(&v->iUi)) return 0;
+        MARK('R',v->iUi.missed);
+        v->iPause->Cancel();
+        v->iAhead->Cancel();
+        v->iBusy=v->iAuto=ETrue;
+        uiReroute(&v->iUi);
+        // Take the newest fix before showing anything.
+        v->Yield();
+        v->iBusy=v->iAuto=v->iRouting=EFalse;
+        v->Refresh();
+#ifdef PALM_BENCH
+        markPhases(v->iUi.engine);
+#endif
         return 0;
     }
     // Quitting and keys wait for the load they came in on.
@@ -263,6 +290,7 @@ public:
         delete iAhead;
         delete iLater;
         delete iBreath;
+        delete iReroute;
         delete iTimer;
         delete iIdle;
         iDemo.Close();
@@ -322,6 +350,12 @@ public:
         }
         if (!iLoading && !iAhead->IsActive() && !iPause->IsActive())
             iPause->Start(500000,500000,TCallBack(Paused,this));
+        if (!iReroute->IsActive() && uiRerouteDue(&iUi)) {
+            // Equal priority, so reading ahead would keep it waiting.
+            iPause->Cancel();
+            iAhead->Cancel();
+            iReroute->Start(TCallBack(Reroute,this));
+        }
         Done();
     }
     static TInt Paused(TAny *ptr) {
@@ -342,7 +376,7 @@ public:
         return npIdle(ui.engine,536,200,ui.shift,still,!ui.screen);
     }
     int Key(int key,int repeated) {
-        if (iLoading || iDropKeys || iRouting) return 0;
+        if (iLoading || iDropKeys || (iRouting && !iAuto)) return 0;
         // Keys that are still waiting go first.
         if (iBusy || iKeyCount) {
             if (iKeyCount<EKeys && !(repeated && iKeyCount && iKeys[iKeyCount-1]==key)) iKeys[iKeyCount++]=key;
@@ -424,13 +458,14 @@ private:
         if (iLoading || iRouting) {
             box(&canvas,0,0,640,200,0x102d46);
             label(&canvas,0,84,640,"Navit Pocket",0xffffff,1);
-            label(&canvas,0,116,640,npText(iUi.prefs.french,iLoading ? "Opening map..." : "Working..."),0x9de7de,1);
+            label(&canvas,0,116,640,npText(iUi.prefs.french,iLoading ? "Opening map..." :
+                  iAuto ? "Rerouting..." : "Working..."),0x9de7de,1);
         } else uiPaint(&iUi,&canvas);
         canvas.gc->DiscardFont();
     }
     CIdle *iIdle;
     CPeriodic *iTimer,*iPause;
-    CIdle *iAhead,*iLater,*iBreath;
+    CIdle *iAhead,*iLater,*iBreath,*iReroute;
     TUint iBreathed;
     // Enough to type a whole search while the map loads.
     enum { EKeys=64 };
@@ -440,7 +475,7 @@ private:
     RFile iDemo;
     TBuf8<1024> iBuffer;
     TInt iPos,iMissed;
-    TBool iSaveAllowed, iNewline, iLoading, iRouting, iDropKeys, iBusy, iAgain, iFailed, iQuit;
+    TBool iSaveAllowed, iNewline, iLoading, iRouting, iDropKeys, iBusy, iAgain, iFailed, iQuit, iAuto;
     Receiver iReceiver;
     RHeap *iHeap;
     TUint16 *iPixels;

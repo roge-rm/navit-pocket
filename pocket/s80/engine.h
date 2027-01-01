@@ -42,6 +42,10 @@ unsigned long npMetres(long x, long y, long destX, long destY);
 int npRoute(Engine *e, long x, long y, long destX, long destY, int mode);
 /* One to seven stops including the final destination. Returns 32 if the trip is too large. */
 int npItinerary(Engine *,long x,long y,const UIPlace *stops,int count,int mode);
+/* The same, but the route there was stays as it is, with its progress, unless this one works. */
+int npReroute(Engine *,long x,long y,const UIPlace *stops,int count,int mode);
+/* What routes return when the npPause function stopped them. */
+#define NP_STOPPED 99
 int npNextStop(Engine *);
 #ifdef PALM_BENCH
 void benchMark(int id,unsigned long value);

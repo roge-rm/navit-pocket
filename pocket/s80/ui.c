@@ -75,14 +75,33 @@ static void centreMark(void *c) {
     box(c,266,98,5,5,TEAL);
 }
 
+#define OFF_ROUTE 5
+#define SOON (5*64UL)
+
+static void follow(UI *a,long x,long y) {
+    a->cue=npGuide(a->engine,x,y,&a->ahead,&a->metres,&a->seconds);
+    if (a->cue!=OFF_ROUTE) {
+        a->missed=0;
+        if (!a->failed) a->wait=SOON;
+    }
+}
+
+/* Automatic routes wait a while after any other. */
+static void routed(UI *a,unsigned long wait) {
+    a->missed=a->failed=0;
+    a->wait=wait;
+    if (a->ticks) a->routedAt=a->ticks(a->owner);
+}
+
 void uiEndDemo(UI *a) {
     a->adding=0;
     a->demo=a->valid=a->receiver=a->paused=0;
     a->x=a->route ? a->startX : a->homeX;
     a->y=a->route ? a->startY : a->homeY;
-    if (a->route) {
+    a->missed=0;
+    if (a->route && !a->rerouting) {
         npRewind(a->engine);
-        a->cue=npGuide(a->engine,a->x,a->y,&a->ahead,&a->metres,&a->seconds);
+        follow(a,a->x,a->y);
     }
     a->screen=MapView;
 }
@@ -95,8 +114,49 @@ void uiFix(UI *a,int valid,long x,long y,int speed,int sats) {
     if (!valid) return;
     a->fixX=x;
     a->fixY=y;
-    if (a->route && !(a->paused && a->pinned))
-        a->cue=npGuide(a->engine,x,y,&a->ahead,&a->metres,&a->seconds);
+    if (a->route && !a->rerouting && !(a->paused && a->pinned)) follow(a,x,y);
+}
+
+int uiMissed(UI *a) {
+    return a->valid && a->route && a->cue==OFF_ROUTE && !a->pinned && !a->demo && !a->rerouting;
+}
+
+int uiRerouteDue(UI *a) {
+    return a->missed>=3 && uiMissed(a) && !a->paused && !a->mapError && a->screen==MapView &&
+        a->ticks && a->ticks(a->owner)-a->routedAt>=a->wait;
+}
+
+void uiReroute(UI *a) {
+    UIPlace left[7];
+    long x=a->fixX,y=a->fixY;
+    int i,err,failed,first=npNextStop(a->engine),n=a->stopCount-first;
+    unsigned long wait;
+    for (i=0;i<n;i++) left[i]=a->stops[first+i];
+    a->rerouting=1;
+    if (a->busy) a->busy(a->owner);
+    err=npReroute(a->engine,x,y,left,n,a->prefs.mode);
+    a->rerouting=0;
+    if (!err) {
+        a->startX=x; a->startY=y;
+        for (i=0;i<n;i++) a->stops[i]=left[i];
+        a->stopCount=n;
+        a->failed=0;
+    } else if (err!=NP_STOPPED) a->failed=1;
+    if (!a->receiver) {
+        /* It was disconnected meanwhile. */
+        int screen=a->screen;
+        uiEndDemo(a);
+        a->screen=screen;
+    } else if (a->valid) follow(a,a->fixX,a->fixY);
+    else if (!err) follow(a,x,y);
+    failed=a->failed;
+    wait=a->wait;
+    /* Half a minute after one that failed or that starts on a road too far from here, then twice as
+     * long each time up to four. */
+    if (err!=NP_STOPPED && (failed || a->cue==OFF_ROUTE))
+        wait=wait<30*64UL ? 30*64UL : wait<240*64UL ? 2*wait : wait;
+    routed(a,wait);
+    a->failed=failed;
 }
 
 static void gpsStatus(UI *a,void *c) {
@@ -356,7 +416,7 @@ static void show(UI *a,long x,long y) {
 
 static void clearRoute(UI *a) {
     a->route=a->stopCount=a->adding=0;
-    a->pinned=0;
+    a->pinned=a->missed=0;
     npClear(a->engine);
 }
 
@@ -383,12 +443,13 @@ static void plan(UI *a,UIPlace *p) {
     a->route=0;
     if (a->busy) a->busy(a->owner);
     err=npItinerary(a->engine,a->startX,a->startY,a->stops,a->stopCount,a->prefs.mode);
+    routed(a,SOON);
     a->tooLarge=err==32;
     if (err) {
         a->screen=Failed;
         return;
     }
-    a->cue=npGuide(a->engine,a->startX,a->startY,&a->ahead,&a->metres,&a->seconds);
+    follow(a,a->startX,a->startY);
     if (a->cue<0) {
         clearRoute(a);
         a->screen=Failed;
@@ -427,8 +488,7 @@ static void editTrip(UI *a,const UIPlace *extra,int remove,int mode) {
     for (i=0;i<n;i++) a->stops[i]=old[i];
     a->stopCount=n;
     plan(a,&a->destination);
-    if (a->route && a->valid && !a->pinned)
-        a->cue=npGuide(a->engine,a->fixX,a->fixY,&a->ahead,&a->metres,&a->seconds);
+    if (a->route && a->valid && !a->pinned) follow(a,a->fixX,a->fixY);
     a->tooLarge=tooLarge;
     a->screen=Failed;
 }
@@ -526,7 +586,7 @@ static void home(UI *a) {
     show(a,a->homeX,a->homeY);
     if (a->route && a->valid) {
         a->pinned=0;
-        a->cue=npGuide(a->engine,a->fixX,a->fixY,&a->ahead,&a->metres,&a->seconds);
+        follow(a,a->fixX,a->fixY);
     }
     a->paused=0;
 }

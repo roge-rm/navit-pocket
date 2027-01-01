@@ -21,6 +21,8 @@ typedef struct {
 typedef struct {
     Engine *engine;
     void (*busy)(void *);
+    /* A count that goes up 64 times a second. */
+    unsigned long (*ticks)(void *);
     void *owner;
     int regionCount, regionIndex;
     const char *(*regionName)(void *,int);
@@ -40,6 +42,10 @@ typedef struct {
     char query[32];
     UIPlace destination, stops[7];
     int stopCount, adding, scope, regionFailed, tooLarge;
+    /* Seconds off the route in a row, whether an automatic route is being worked out and
+     * whether the last one failed, and how long after the last route, at routedAt, there can be one. */
+    int missed, rerouting, failed;
+    unsigned long routedAt, wait;
 } UI;
 
 void uiInit(UI *, Engine *, long x, long y);
@@ -47,6 +53,12 @@ void uiRestore(UI *, const UIPrefs *);
 void uiEndDemo(UI *);
 void uiFix(UI *, int valid, long x, long y, int speed, int sats);
 int uiFollow(UI *);
+/* Whether the last fix was off a route that follows the receiver. */
+int uiMissed(UI *);
+/* Whether it's time for a new route by itself, and working it out. Nothing else may be using the
+ * engine. Fixes can come in meanwhile. */
+int uiRerouteDue(UI *);
+void uiReroute(UI *);
 void uiPaint(UI *, void *canvas);
 int uiKey(UI *, int key);
 

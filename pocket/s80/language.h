@@ -97,6 +97,7 @@ const char *npText(int french,const char *english) {
         {"Remaining","Restant"},
         {"Remove stop","Retirer"},
         {"Remove","Supprimer"},
+        {"Rerouting...","Nouvel itin\351raire..."},
         {"Rescan","Actualiser"},
         {"Route from map centre","Trajet depuis le centre de la carte"},
         {"Route here","Aller ici"},

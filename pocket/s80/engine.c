@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include "engine.h"
 #define NP_NATIVE_WORDS
 #include "../palm/map.c"
@@ -25,7 +26,7 @@ enum { CloseView, LocalView, WideView, VIEWS };
 #define PIECES 4
 /* A view this size fits in most of a large city, and leaves room to pan at the usual zoom. */
 #define CITY 2560
-#define STOPPED 99
+#define STOPPED NP_STOPPED
 #define CROWDED(err) ((err)==19 || (err)==20)
 /* A crowded walking or cycling trip keeps the roads nearest the straight lines between its stops, as
  * many as the route has junctions for. Nothing narrower than this, about 600 m either side in London. */
@@ -848,6 +849,40 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
     /* The way there may be one of the roads left out. The last level can miss those at the stops too. */
     if (CROWDED(err) || err==18 || (level>first && (err==31 || (err==33 && level==3)))) err=32;
     e->release(r);
+    return err;
+}
+
+int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
+    /* The route and how far along it is, which move with the view on screen. */
+    struct {
+        Byte state[offsetof(Request,nearby)-offsetof(Request,path)];
+        Point ready;
+        int wide, mode, nextStop;
+    } was;
+    Byte *copy;
+    Word points,size;
+    int err;
+    if (!e || !e->view->pathCount) return 31;
+    points=e->view->pathCount;
+    size=points*(sizeof(Point)+1);
+    copy=e->alloc(size);
+    if (!copy && makeRoom(e)) copy=e->alloc(size);
+    if (!copy) return 1;
+    memcpy(was.state,&e->view->path,sizeof(was.state));
+    was.ready=e->ready; was.wide=e->wide;
+    was.mode=e->mode; was.nextStop=e->nextStop;
+    memcpy(copy,e->path,points*sizeof(Point));
+    memcpy(copy+points*sizeof(Point),e->weights,points);
+    err=npItinerary(e,x,y,stops,count,mode);
+    if (!err && npGuide(e,x,y,0,0,0)<0) err=31;
+    if (err) {
+        memcpy(&e->view->path,was.state,sizeof(was.state));
+        memcpy(e->path,copy,points*sizeof(Point));
+        memcpy(e->weights,copy+points*sizeof(Point),points);
+        e->ready=was.ready; e->wide=was.wide;
+        e->mode=was.mode; e->nextStop=was.nextStop;
+    }
+    e->release(copy);
     return err;
 }
 
