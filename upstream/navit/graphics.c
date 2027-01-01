@@ -3175,6 +3175,28 @@ static inline void displayitem_draw_image(struct displayitem *di, struct display
         dbg(lvl_error, "draw_image_warp not supported by graphics driver drawing '%s'", di->label);
 }
 
+/* Whether a line or area lies wholly to one side of the screen, so none of it can show. */
+static int off_screen(struct element *e, struct point *p, int count, int *width, struct point_rect *r) {
+    int i, margin = 2, outside = 15;
+    if (e->type == element_polyline) {
+        for (i = 0; i < count; i++)
+            if (width[i] + 2 > margin)
+                margin = width[i] + 2;
+    } else if (e->type != element_polygon)
+        return 0;
+    for (i = 0; i < count && outside; i++) {
+        if (p[i].x >= r->lu.x - margin)
+            outside &= ~1;
+        if (p[i].x <= r->rl.x + margin)
+            outside &= ~2;
+        if (p[i].y >= r->lu.y - margin)
+            outside &= ~4;
+        if (p[i].y <= r->rl.y + margin)
+            outside &= ~8;
+    }
+    return outside != 0;
+}
+
 /**
  * @brief Draw a displayitem element
  *
@@ -3258,6 +3280,11 @@ static void displayitem_draw(struct displayitem *di, struct layout *l, struct di
             count = transform_point_buf(dc->trans, dc->pro, di->c, pa, pa_buf_size, count, mindist, 0, NULL);
         if (count < 0) {
             dbg(lvl_error, "transform_point_buf failed for %s", item_to_name(di->item.type));
+            displayitem_free_holes(&t_holes);
+            di = di->next;
+            continue;
+        }
+        if (off_screen(e, pa, count, width, &gra->r)) {
             displayitem_free_holes(&t_holes);
             di = di->next;
             continue;
