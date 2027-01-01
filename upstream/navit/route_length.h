@@ -9,13 +9,17 @@
 
 #define ROUTE_LENGTH_BITS 12  /* fraction bits of a metre */
 #define ROUTE_LENGTH_GRID 512 /* scales kept, 128 m of Mercator y apart */
+#define ROUTE_LENGTH_COARSE 256 /* and 2048 m apart, which the others are worked out from */
 
 /* Zeroed with the graph. Reciprocal scales in 1/2^32. */
+struct route_length_scale {
+    int index;
+    unsigned inverse;
+};
+
 struct route_length_cache {
-    struct {
-        int index;
-        unsigned inverse;
-    } entries[ROUTE_LENGTH_GRID];
+    struct route_length_scale entries[ROUTE_LENGTH_GRID];
+    struct route_length_scale coarse[ROUTE_LENGTH_COARSE];
 };
 
 /* 2^15 / sqrt(v) in the middle of each 1/256 of v from 1/4 to 1. */
@@ -71,14 +75,28 @@ static inline unsigned route_length_root(unsigned n) {
     return (unsigned)(((unsigned long long)n * root) >> 32) >> (2 + shift);
 }
 
-static inline unsigned route_length_inverse(struct route_length_cache *cache, int index) {
-    unsigned slot = (unsigned)index % ROUTE_LENGTH_GRID;
-    if (cache->entries[slot].index != index || !cache->entries[slot].inverse) {
-        double scale = transform_scale(index * 128);
-        cache->entries[slot].index = index;
-        cache->entries[slot].inverse = scale > 1.0000001 ? (unsigned)(4294967296.0 / scale) : 4294967295U;
+static inline unsigned route_length_coarse(struct route_length_cache *cache, int index) {
+    struct route_length_scale *entry = &cache->coarse[(unsigned)index % ROUTE_LENGTH_COARSE];
+    if (entry->index != index || !entry->inverse) {
+        double scale = transform_scale(index * 2048);
+        entry->index = index;
+        entry->inverse = scale > 1.0000001 ? (unsigned)(4294967296.0 / scale) : 4294967295U;
     }
-    return cache->entries[slot].inverse;
+    return entry->inverse;
+}
+
+static inline unsigned route_length_inverse(struct route_length_cache *cache, int index) {
+    struct route_length_scale *entry = &cache->entries[(unsigned)index % ROUTE_LENGTH_GRID];
+    if (entry->index != index || !entry->inverse) {
+        /* A parabola through three coarse scales is within a few 1/2^32 of the real one. */
+        int step = index & 15;
+        unsigned a = route_length_coarse(cache, index >> 4), b = route_length_coarse(cache, (index >> 4) + 1);
+        int first = (int)(b - a), second = (int)(route_length_coarse(cache, (index >> 4) + 2) - b) - first;
+        long long inverse = (long long)a + first * step / 16 - second * step * (16 - step) / 512;
+        entry->index = index;
+        entry->inverse = inverse < 4294967295LL ? (unsigned)inverse : 4294967295U;
+    }
+    return entry->inverse;
 }
 
 /**
