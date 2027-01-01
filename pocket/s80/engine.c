@@ -678,7 +678,9 @@ int npIdle(Engine *e, int w, int h, int shift, int still, int onMap) {
     if (e->load && !r->task && !covers(r,x,y,reach(w,h,r->radius>5000 ? 5 : shift<4 ? shift : 4))) stop(e);
     if (!e->load) {
         long room=(long)v->radius-reach(w,h,shift);
-        if (onMap && room>0 && (delta(x,v->originX)>room/2 || delta(y,v->originY)>room/2)) radius=v->radius;
+        /* A map that stays put gets its whole margin back. */
+        long most=still ? room/8 : room/2;
+        if (onMap && room>0 && (delta(x,v->originX)>most || delta(y,v->originY)>most)) radius=v->radius;
         for (i=4;still && !radius && i<6;i++) {
             Word size=radiusFor(reach(w,h,i));
             if (!findView(e,x,y,reach(w,h,i)) && (onMap || viewOf(size)!=viewOf(v->radius))) radius=size;
