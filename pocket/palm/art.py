@@ -41,5 +41,5 @@ with Image.open(root.parent / "gui/win32/resources/navit-pocket.ico") as source:
             rgb.save(f"icon{size}.bmp")
             rgb.convert("L").point(lambda v: 255 if v > 162 else 0, "1").save(f"mono{size}.bmp")
             print(f'{kind} "mono{size}.bmp" "" "" "icon{size}.bmp"', file=resources)
-        print('VERSION ID 1 "0.17.0"', file=resources)
+        print('VERSION ID 1 "0.18.0"', file=resources)
 Path("tAIN03e8.bin").write_bytes(b"Navit\0")

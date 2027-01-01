@@ -8,7 +8,7 @@
 
 Tested in Frond on the Nokia 9300i and 9500 with simulated GPS. This unsigned preview uses a test UID and has not been tested on hardware.
 
-1. Copy [Navit.sis](https://github.com/roge-rm/navit-pocket/releases/download/v0.17.0/Navit.sis) to an MMC. Extract a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest) and copy its `maps` folder into `Navit` on the card. You should have `D:\Navit\maps\map.bin`.
+1. Copy [Navit.sis](https://github.com/roge-rm/navit-pocket/releases/download/v0.18.0/Navit.sis) to an MMC. Extract a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest) and copy its `maps` folder into `Navit` on the card. You should have `D:\Navit\maps\map.bin`.
 2. Open **Office** → **File manager** and open the SIS. Choose **Communicator** to keep the app on the phone when you change cards. Only install the SIS if you trust its source.
 3. Add **Navit Pocket** to **Desk** and open it.
 
@@ -32,6 +32,8 @@ Use the arrow keys to move the map, **+** and **−** to zoom and **Enter** to c
 Type a name or street number on the map. For places farther away, choose **More** → **Wider area** or **Towns**. Choose **Show** to browse around a result. To plan a trip from there, press **Enter** on the map and choose **Start here**.
 
 Choose **Route here** on a result to start guidance. Open **Route** → **Stops** to add up to six intermediate stops or remove one. **Clear route** ends guidance. Choose driving, cycling or walking in **Settings**. Walking and cycling routes are for local trips.
+
+Drives can be much longer than the 11 km of earlier versions. In very dense cities such as central London they are limited to about 13 km.
 
 ## Maps
 

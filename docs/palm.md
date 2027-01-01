@@ -23,6 +23,8 @@ To update, quit Navit and replace just `Navit.prc`. Favourites, history and sett
 
 Drag to pan or tap the right edge to show the zoom buttons. Tap **+** or **−** to zoom or use the up and down keys. The buttons hide after four seconds. Tap **Zoom** under **Menu** → **Settings** to keep them on screen.
 
+Zooming out over a very dense city such as central London can show **Map error**. Zoom in again to get the map back.
+
 The top row of **Menu** opens the map, travel modes and route, then has the power button to quit.
 
 The bottom bar opens **Route** on the left and **Menu** on the right. Tap the centre to change travel mode or check a connected receiver. **Menu** → **Settings** lets you change language, rotate the screen, show the keyboard or return to the starting view. Tap **Night map** for darker colours or **Day map** to switch back. Navit remembers the setting. Rotation and the on-screen keyboard depend on the handheld.

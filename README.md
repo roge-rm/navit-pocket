@@ -22,7 +22,7 @@ All versions use the same maps. If you already have `navit/maps/map.bin` on your
 
 ### Nokia Series 80
 
-1. Copy [Navit.sis](https://github.com/roge-rm/navit-pocket/releases/download/v0.17.0/Navit.sis) to an MMC. This developer preview is unsigned and uses a test UID.
+1. Copy [Navit.sis](https://github.com/roge-rm/navit-pocket/releases/download/v0.18.0/Navit.sis) to an MMC. This developer preview is unsigned and uses a test UID.
 2. Put the map at `Navit/maps/map.bin` on the card. Open the SIS in **Office** → **File manager** and add Navit Pocket to **Desk**.
 3. Press **Esc** on the map for the menu. See the [Series 80 guide](docs/series80.md) for keyboard controls and Bluetooth GPS.
 
