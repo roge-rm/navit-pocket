@@ -23,6 +23,10 @@ enum { CloseView, LocalView, WideView, VIEWS };
 /* Compressed bytes per read. Idle work handles keys between reads. */
 #define STEP 12288UL
 #define PIECES 4
+/* A view this size fits in most of a large city, and leaves room to pan at the usual zoom. */
+#define CITY 2560
+#define STOPPED 99
+#define CROWDED(err) ((err)==19 || (err)==20)
 
 struct Engine {
     void *context;
@@ -30,6 +34,7 @@ struct Engine {
     void (*release)(void *);
     int (*readAt)(void *,Word,void *,Word);
     void (*ahead)(void *,Word,Word);
+    int (*pause)(void *);
     Word directory, total;
     /* One finished view of each size, the one on screen and one for the area being read. */
     Request areas[VIEWS+1], *held[VIEWS], *view, *next;
@@ -38,7 +43,12 @@ struct Engine {
     Request *load;
     Word index, known, offset, left;
     Tile tiles[MAX_TILES];
+    long bounds[MAX_TILES][4];
+    Word asked;
     int mode, idleStop, wide;
+    /* Where a view and a route last had more roads than fit, and how coarse that route became. */
+    Point crowded, jam;
+    int isCrowded, jammed;
     /* Where the tiles for a new route were last read. */
     Point ready;
     Place expanded[RESULTS];
@@ -144,6 +154,10 @@ void npReadAhead(Engine *e,void (*ahead)(void *,Word,Word)) {
     if (e) e->ahead=ahead;
 }
 
+void npPause(Engine *e,int (*pause)(void *)) {
+    if (e) e->pause=pause;
+}
+
 /* The kept tiles hold the roads of one way of travelling. */
 void npMode(Engine *e,int mode) {
     if (e) e->mode=mode;
@@ -161,13 +175,16 @@ static void stop(Engine *e) {
     if (e->load) discard(e,e->load);
 }
 
-/* Start reading the area around a point. The input, tile and arena blocks serve one load at a time. */
-static int begin(Engine *e, Request *r, long x, long y, Word radius) {
+/* Start reading the area around a point, and no less than least of it where roads are dense.
+ * The input, tile and arena blocks serve one load at a time. */
+static int begin(Engine *e, Request *r, long x, long y, Word radius, Word least) {
     Word i;
     Turns *t;
     e->load=r;
     r->originX=x; r->originY=y;
-    r->radius=radius;
+    r->radius=e->asked=radius;
+    r->least=least;
+    r->bounds=e->bounds[0];
     r->input=e->view->input; r->tile=e->view->tile; r->arena=e->view->arena;
     if (!r->task || r->task==ROUTE_AREA) {
         if (r->task || radius<=5000) {
@@ -185,7 +202,7 @@ static int begin(Engine *e, Request *r, long x, long y, Word radius) {
         r->store=(Word)&e->store;
         r->slack=!r->task ? 4608 : r->regional ? 4000 : 3616;
         /* Views read along a wide route would push out the tiles for the next one. */
-        e->store.limit=!r->task && e->wide && e->view->pathCount ? 0 : STORE_BLOCKS;
+        e->store.limit=r->coarse || (!r->task && e->wide && e->view->pathCount) ? 0 : STORE_BLOCKS;
     }
     if (r->task!=ROUTE_AREA && !(r->places[0]=(Word)e->alloc(BLOCK))) return 1;
     if (!r->task && !(r->areas=(Word)e->alloc(BLOCK))) return 1;
@@ -277,6 +294,8 @@ static int step(Engine *e, Request *r, int ahead) {
     PHASE_CLOCK
     if (!e->left) {
         Tile *t;
+        while (!r->task && e->index<r->count && heldTile(r,e->index)) e->index++;
+        if (e->index==r->count) return 0;
         r->index=e->index;
         if (r->task==ROUTE_AREA) {
             r->op=FETCH;
@@ -329,14 +348,17 @@ static int step(Engine *e, Request *r, int ahead) {
 
 static int finish(Engine *e, Request *r) {
     int err=0;
-    while (!err && e->index<r->count) err=step(e,r,1);
+    while (!err && e->index<r->count) {
+        err=step(e,r,1);
+        if (!err && e->pause && e->index<r->count && e->pause(e->context)) err=STOPPED;
+    }
     if (e->ahead) e->ahead(e->context,0,0);
     if (!err) e->load=0;
     return err;
 }
 
-static int loadArea(Engine *e, Request *r, long x, long y, Word radius) {
-    int err=begin(e,r,x,y,radius);
+static int loadArea(Engine *e, Request *r, long x, long y, Word radius, Word least) {
+    int err=begin(e,r,x,y,radius,least);
     return err ? err : finish(e,r);
 }
 
@@ -349,10 +371,17 @@ static void show(Engine *e, Request *r) {
     e->view=r;
 }
 
+static void noteCrowd(Engine *e, Request *r) {
+    e->crowded.x=r->originX;
+    e->crowded.y=r->originY;
+    e->isCrowded=1;
+}
+
 /* Put the finished load in place of the last view of its size. */
 static void adopt(Engine *e, int shown) {
     Request *r=e->next, *old;
     int size=viewOf(r->radius);
+    if (r->radius<e->asked) noteCrowd(e,r);
     old=e->held[size];
     e->held[size]=r;
     e->next=old;
@@ -360,15 +389,16 @@ static void adopt(Engine *e, int shown) {
     discard(e,old);
 }
 
-static int openView(Engine *e, long x, long y, Word radius) {
+static int openView(Engine *e, long x, long y, Word radius, Word least) {
     Request *r=e->next;
     int err;
     stop(e);
-    err=loadArea(e,r,x,y,radius);
+    err=loadArea(e,r,x,y,radius,least);
     if (err==1) {
         discard(e,r);
-        if (makeRoom(e)) err=loadArea(e,r,x,y,radius);
+        if (makeRoom(e)) err=loadArea(e,r,x,y,radius,least);
     }
+    if (CROWDED(err)) noteCrowd(e,r);
     if (err) discard(e,r);
     else adopt(e,1);
     e->idleStop=0;
@@ -380,13 +410,17 @@ int npCentre(Engine *e,long *x,long *y) {
     Request *r;
     Point seeds[6];
     unsigned i,n=0;
+    int err;
     if (!e) return 0;
-    if (!openView(e,*x,*y,4608) && e->view->lines) return 1;
+    err=openView(e,*x,*y,4608,2200);
+    if (!err && e->view->lines) return 1;
+    if (err==STOPPED) return 0;
     r=e->next;
     r->task=TOWN_INDEX;
     r->townStart=1;
     r->query[0]=0;
-    if (!loadArea(e,r,*x,*y,0)) {
+    err=loadArea(e,r,*x,*y,0,0);
+    if (!err) {
         Place *places=(Place *)r->places[0];
         for (;n<6 && n<r->placeCount;n++) {
             seeds[n].x=places[n].x;
@@ -394,8 +428,10 @@ int npCentre(Engine *e,long *x,long *y) {
         }
     }
     discard(e,r);
-    for (i=0;i<n;i++) {
-        if (!openView(e,seeds[i].x,seeds[i].y,4608) && e->view->lines) {
+    /* Town centres are dense. Start with a smaller area, idle time reads the rest. */
+    for (i=0;i<n && err!=STOPPED;i++) {
+        err=openView(e,seeds[i].x,seeds[i].y,CITY,2200);
+        if (!err && e->view->lines) {
             *x=seeds[i].x; *y=seeds[i].y;
             return 1;
         }
@@ -408,15 +444,27 @@ static long delta(long a,long b) { return a>b ? a-b : b-a; }
 static int reach(int w,int h,int shift) { return ((w>h ? w : h)/2+4)<<shift; }
 static Word radiusFor(int extent) { return extent<=1800 ? 2000 : extent<=4600 ? 4608 : extent+1024; }
 
-static int covers(Request *r,long x,long y,int extent) {
-    return r->count && (radiusFor(extent)>5000)==(r->radius>5000) &&
+static int inCrowd(Engine *e,long x,long y) {
+    return e->isCrowded && delta(x,e->crowded.x)<4608 && delta(y,e->crowded.y)<4608;
+}
+
+/* The area to read. Where not all roads fit, the second widest zoom shows the main roads of the widest. */
+static Word areaFor(Engine *e,long x,long y,int extent) {
+    Word radius=radiusFor(extent);
+    if (radius!=4608 || !inCrowd(e,x,y)) return radius;
+    if (extent>4000) return 2*extent+1024;
+    return extent+384<CITY ? CITY : extent+384;
+}
+
+static int covers(Engine *e,Request *r,long x,long y,int extent) {
+    return r->count && (r->radius>5000 ? areaFor(e,x,y,extent)>5000 : radiusFor(extent)<=5000) &&
         delta(r->originX,x)+extent<=(long)r->radius && delta(r->originY,y)+extent<=(long)r->radius;
 }
 
 static Request *findView(Engine *e,long x,long y,int extent) {
     int i;
-    if (covers(e->view,x,y,extent)) return e->view;
-    for (i=0;i<VIEWS;i++) if (covers(e->held[i],x,y,extent)) return e->held[i];
+    if (covers(e,e->view,x,y,extent)) return e->view;
+    for (i=0;i<VIEWS;i++) if (covers(e,e->held[i],x,y,extent)) return e->held[i];
     return 0;
 }
 
@@ -427,35 +475,54 @@ static long lead(long at,long old,long room,Word radius) {
     return at+(moved>room/2 ? room/2 : moved< -room/2 ? -room/2 : 0);
 }
 
-int npDraw(Engine *e, Pixel *pixels, int w, int h, long x, long y, int shift, int night) {
+/* How far an area has to reach to show a map that isn't at its centre. */
+static Word leastFor(long x,long y,long toX,long toY,int extent) {
+    return extent+(delta(x,toX)>delta(y,toY) ? delta(x,toX) : delta(y,toY));
+}
+
+int npView(Engine *e, int w, int h, long x, long y, int shift) {
     Request *r;
-    int i,err,extent;
-    PHASE_CLOCK
-    if (!e || !pixels || w<1 || h<1 || w>640 || h>640 || shift<0 || shift>5) return 1;
+    Word radius;
+    long room;
+    int err=-1,extent;
+    if (!e || w<1 || h<1 || w>640 || h>640 || shift<0 || shift>5) return 1;
     extent=reach(w,h,shift);
     r=findView(e,x,y,extent);
-    if (r) show(e,r);
-    else {
-        Word radius=radiusFor(extent);
-        long room=(long)radius-extent;
-        MARK('o',radius);
-        r=e->next;
-        /* Idle time may have started on it. A pan may already be near its edge. */
-        if (e->load==r && !r->task && covers(r,x,y,extent+(int)room/2) && !finish(e,r)) {
-            adopt(e,1);
-            err=0;
-        } else {
-            long toX=x,toY=y;
-            if (e->view->radius==radius) {
-                toX=lead(x,e->view->originX,room,radius);
-                toY=lead(y,e->view->originY,room,radius);
-            }
-            err=openView(e,toX,toY,radius);
-        }
-        MARK('n',e->view->count);
-        if (err) return err;
-        r=e->view;
+    if (r) { show(e,r); return 0; }
+    MARK('o',areaFor(e,x,y,extent));
+    r=e->next;
+    /* Idle time may have started on it. A pan may already be near its edge. */
+    if (e->load==r && !r->task && covers(e,r,x,y,extent+((int)radiusFor(extent)-extent)/2)) {
+        r->least=leastFor(x,y,r->originX,r->originY,extent);
+        err=finish(e,r);
+        if (!err) adopt(e,1);
+        else if (CROWDED(err)) noteCrowd(e,r);
+        else if (err==STOPPED) discard(e,r);
     }
+    for (radius=0;err && err!=STOPPED;) {
+        long toX=x,toY=y;
+        /* A crowded area can take a second, coarser try. */
+        if (radius && (!CROWDED(err) || radius==areaFor(e,x,y,extent))) break;
+        radius=areaFor(e,x,y,extent);
+        room=(long)radius-extent;
+        if (viewOf(e->view->radius)==viewOf(radius)) {
+            toX=lead(x,e->view->originX,room,radius);
+            toY=lead(y,e->view->originY,room,radius);
+        }
+        err=openView(e,toX,toY,radius,leastFor(x,y,toX,toY,extent));
+    }
+    MARK('n',e->view->count);
+    return err;
+}
+
+int npDraw(Engine *e, Pixel *pixels, int w, int h, long x, long y, int shift, int night) {
+    Request *r;
+    int i,err;
+    PHASE_CLOCK
+    if (!pixels) return 1;
+    err=npView(e,w,h,x,y,shift);
+    if (err) return err;
+    r=e->view;
     r->x=x; r->y=y;
     r->width=w; r->height=h;
     r->shift=shift; r->night=night;
@@ -490,7 +557,7 @@ int npSearch(Engine *e, const char *query, int scope) {
         findPlaces(r);
         return r->resultCount;
     }
-    if (!loadArea(e,r,r->x,r->y,scope==3 ? 0 : 10000)) {
+    if (!loadArea(e,r,r->x,r->y,scope==3 ? 0 : 10000,0)) {
         if (scope==3) n=r->placeCount;
         else { findPlaces(r); n=r->resultCount; }
         for (i=0;i<n;i++) e->expanded[i]=*placeAt(r,scope==3 ? (Word)i : r->results[i]);
@@ -585,7 +652,7 @@ static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int
 #ifdef PALM_BENCH
         view->gap=r->gap;
 #endif
-        e->wide=r->regional;
+        e->wide=r->regional && !r->coarse;
         e->ready=view->points[0];
     }
     return err;
@@ -603,7 +670,7 @@ static Word routeRadius(long span) {
 
 int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
     Request *r,*view;
-    int err,i,full;
+    int err,i,full,coarse;
     long left=x,right=x,bottom=y,top=y,span;
     if (!e || !stops || count<1 || count>7 || mode<0 || mode>2) return 31;
     npClear(e);
@@ -628,21 +695,33 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
     if (!r && makeRoom(e)) r=e->alloc(sizeof(*r));
     if (!r) return 32;
     memset(r,0,sizeof(*r));
-    do {
+    /* Start the way the last crowded trip around here worked out. */
+    coarse=e->jammed && delta(x,e->jam.x)<4608 && delta(y,e->jam.y)<4608 ? e->jammed : 0;
+    for (;;) {
+        Word radius=routeRadius(span);
         r->task=ROUTE_AREA;
-        r->regional=span>11000;
+        r->regional=span>11000 || coarse;
+        r->coarse=coarse ? coarse-1 : 0;
+        if (coarse && span<=11000) radius=span/2+6000;
         r->path=view->path;
         r->weights=view->weights;
         /* A wide area keeps roads by their distance from the stops. */
         setPoints(r,x,y,stops,count,mode);
-        err=loadArea(e,r,(left+right)/2,(bottom+top)/2,routeRadius(span));
+        err=loadArea(e,r,(left+right)/2,(bottom+top)/2,radius,0);
         if (!err) err=calculate(e,r,x,y,stops,count,mode);
 #ifdef PALM_BENCH
         for (i=0;i<PHASES;i++) { view->spent[i]+=r->spent[i]; r->spent[i]=0; }
 #endif
         full=err==1 || r->exhausted;
         discard(e,r);
-    } while (err && full && makeRoom(e));
+        if (!err || err==STOPPED) break;
+        if (full && makeRoom(e)) continue;
+        /* Too many roads. Leave out more of the small ones away from the stops. */
+        if (full || coarse==3 || !(CROWDED(err) || err==32)) break;
+        coarse++;
+        e->jam.x=x; e->jam.y=y;
+        e->jammed=coarse;
+    }
     e->release(r);
     return err;
 }
@@ -671,36 +750,45 @@ static int prepareRoute(Engine *e) {
     r->pointCount=n+1;
     r->task=ROUTE_AREA;
     r->regional=1;
-    return !begin(e,r,(left+right)/2,(bottom+top)/2,routeRadius(span));
+    return !begin(e,r,(left+right)/2,(bottom+top)/2,routeRadius(span),0);
 }
 
 int npIdle(Engine *e, int w, int h, int shift, int still, int onMap) {
     Request *v,*r;
     Word radius=0;
     long x,y;
+    int extent=reach(w,h,shift);
     int i,err=0;
     if (!e || !e->view->count || e->idleStop) return 0;
     v=e->view; r=e->next;
     x=v->x; y=v->y;
     /* Give up on a view the map has moved away from. */
-    if (e->load && !r->task && !covers(r,x,y,reach(w,h,r->radius>5000 ? 5 : shift<4 ? shift : 4))) stop(e);
+    if (e->load && !r->task && !covers(e,r,x,y,reach(w,h,r->radius>5000 ? 5 : shift<4 ? shift : 4))) stop(e);
     if (!e->load) {
-        long room=(long)v->radius-reach(w,h,shift);
+        long room=(long)v->radius-extent;
         /* A map that stays put gets its whole margin back. */
         long most=still ? room/8 : room/2;
-        if (onMap && room>0 && (delta(x,v->originX)>most || delta(y,v->originY)>most)) radius=v->radius;
+        if (onMap && room>0 && (delta(x,v->originX)>most || delta(y,v->originY)>most))
+            radius=v->radius<CITY ? areaFor(e,x,y,extent) : v->radius;
         for (i=4;still && !radius && i<6;i++) {
-            Word size=radiusFor(reach(w,h,i));
-            if (!findView(e,x,y,reach(w,h,i)) && (onMap || viewOf(size)!=viewOf(v->radius))) radius=size;
+            Word size=areaFor(e,x,y,reach(w,h,i));
+            if (!findView(e,x,y,reach(w,h,i)) && (onMap || viewOf(size)!=viewOf(v->radius))) {
+                radius=size;
+                extent=reach(w,h,i);
+            }
         }
-        if (radius) err=begin(e,r,x,y,radius);
+        if (radius) err=begin(e,r,x,y,radius,extent);
         else if (prepareRoute(e)) return 1;
         else if (!e->load) return 0;
         else err=1;
     } else if (e->index<r->count) err=step(e,r,0);
     if (err) {
-        e->idleStop=1;
+        /* Go on with what does fit here. */
+        int again=CROWDED(err) && !r->task && !inCrowd(e,x,y);
+        if (again) noteCrowd(e,r);
         discard(e,r);
+        if (again) return 1;
+        e->idleStop=1;
         return 0;
     }
     if (e->index==r->count) {

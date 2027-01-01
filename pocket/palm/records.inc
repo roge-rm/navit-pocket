@@ -1,6 +1,34 @@
 /* Read whole map items from an inflated block. */
 #define KEEP_LEVEL (l->task || l->radius <= 5000 ? 65535 : 9)
 
+#ifdef NP_NATIVE_WORDS
+/* When a view has more roads than there is room for, shrink it until a quarter of the room is free
+ * again or it is as small as it may be. Tiles that no longer reach into it don't have to be read. */
+static int narrow(Request *r, Load *l) {
+    Word i, kept;
+    int reach = l->radius;
+    if (l->task || reach > 5000 || reach <= r->least) return 0;
+    do {
+        reach = reach-256 > r->least ? reach-256 : r->least;
+        for (i=kept=0; i<l->used; i++) {
+            Line *a = lineAt(r,i);
+            if ((a->x < -reach && a->u < -reach) || (a->x > reach && a->u > reach) ||
+                (a->y < -reach && a->v < -reach) || (a->y > reach && a->v > reach)) continue;
+            if (kept < i) *lineAt(r,kept) = *a;
+            kept++;
+        }
+        l->used = kept;
+    } while (kept > CACHE_BLOCKS*LINES_PER_BLOCK/4*3 && reach > r->least);
+    l->radius = r->radius = reach;
+    for (i=r->index+1; i<l->count; i++) {
+        const long *b = r->bounds+4*i;
+        if (b[0] > l->cx+reach || b[2] < l->cx-reach || b[1] > l->cy+reach || b[3] < l->cy-reach)
+            ((unsigned char *)r->held)[i>>3] |= 1<<(i&7);
+    }
+    return kept < CACHE_BLOCKS*LINES_PER_BLOCK;
+}
+#endif
+
 /* Add the segments of one line that reach into the area. */
 static int addRoads(Request *r, Load *l, const int *p, Word n, Word type, Word access) {
     int cx = l->cx, cy = l->cy, radius = l->radius, layer = roadLayer(type), cost, need = 0;
@@ -48,7 +76,12 @@ static int addRoads(Request *r, Load *l, const int *p, Word n, Word type, Word a
         } else if (!inside && (u < cx-32767 || u > cx+32767 || x < cx-32767 || x > cx+32767 ||
             v < cy-32767 || v > cy+32767 || y < cy-32767 || y > cy+32767)) continue;
         if (!(l->used%LINES_PER_BLOCK)) {
+#ifdef NP_NATIVE_WORDS
+            if (l->used == limit && !narrow(r,l)) return 19;
+            radius = l->radius;
+#else
             if (l->used == limit) return 19;
+#endif
             if (!reserveBlock(r,&r->cache[l->used/LINES_PER_BLOCK])) return 1;
             out = lineAt(r,l->used);
         }
@@ -70,6 +103,9 @@ static int addSubmap(Request *r, Load *l, const Word *w) {
         (int)w[4] > l->cy+l->radius || (int)w[6] < l->cy-l->radius ||
         (r->regional && level > boxDetail(l,w[3],w[4],w[5],w[6]))) return 0;
     if (w[11] != 0x20009 || l->count == MAX_TILES) return 18;
+#ifdef NP_NATIVE_WORDS
+    if (r->bounds) memcpy(r->bounds+4*l->count,w+3,16);
+#endif
     r->refs[l->count++] = swap(w[12]);
     return 0;
 }

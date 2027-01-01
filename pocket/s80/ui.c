@@ -115,14 +115,20 @@ static void gpsStatus(UI *a,void *c) {
     } else label(c,145,186,228,tr("GPS fix"),MINT,1);
 }
 
+/* Returns whether the map is what shows, with its place up to date. */
+int uiFollow(UI *a) {
+    if (a->valid && !a->paused && a->screen==MapView) {
+        a->x=a->fixX;
+        a->y=a->fixY;
+    }
+    return a->screen==MapView && a->engine;
+}
+
 static void mapScreen(UI *a,void *c) {
     static const char *const cues[]={"Continue","Turn left","Turn right","Turn around","Destination","Off route"};
     char buf[24];
     int mode=a->prefs.mode;
-    if (a->valid && !a->paused) {
-        a->x=a->fixX;
-        a->y=a->fixY;
-    }
+    uiFollow(a);
     a->mapError=!a->engine || drawMap(c,a->engine,a->x,a->y,a->shift,a->prefs.night);
     if (a->mapError) {
         box(c,0,0,536,200,NAVY);

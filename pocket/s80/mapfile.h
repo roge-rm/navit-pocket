@@ -5,7 +5,7 @@
 class TMapFile {
 public:
     enum { EPieces=4, EBytes=12288 };
-    TMapFile():iBlock(NULL),iFirst(0),iCount(0) {}
+    TMapFile():iOwner(NULL),iBreathe(NULL),iBlock(NULL),iFirst(0),iCount(0) {}
     static int Read(void *ptr,unsigned long pos,void *data,unsigned long bytes) {
         return ((TMapFile *)ptr)->Take(pos,data,bytes);
     }
@@ -14,6 +14,14 @@ public:
         if (bytes) f->Queue(pos,bytes);
         else while (f->iCount) f->Wait();
     }
+    static int Pause(void *ptr) {
+        TMapFile *f=(TMapFile *)ptr;
+        return f->iBreathe ? f->iBreathe(f->iOwner,*f) : 0;
+    }
+    // Nothing may be left running when the active scheduler gets control. The pieces stay ready for Take.
+    void Settle() {
+        for (TInt i=0;i<iCount;i++) Finish(iPieces[(iFirst+i)%EPieces]);
+    }
     void Close() {
         while (iCount) Wait();
         iFile.Close();
@@ -21,17 +29,23 @@ public:
         iBlock=NULL;
     }
     RFile iFile;
+    void *iOwner;
+    int (*iBreathe)(void *owner,TMapFile &file);
 private:
     struct TPiece {
         TPiece():iTo(NULL,0,0) {}
         TPtr8 iTo;
         TUint32 iPos,iBytes;
         TRequestStatus iStatus;
+        TBool iDone;
     };
-    // Nothing may be left running when the active scheduler gets control back.
+    static void Finish(TPiece& p) {
+        if (!p.iDone) User::WaitForRequest(p.iStatus);
+        p.iDone=ETrue;
+    }
     TPiece& Wait() {
         TPiece& p=iPieces[iFirst];
-        User::WaitForRequest(p.iStatus);
+        Finish(p);
         iFirst=(iFirst+1)%EPieces;
         iCount--;
         return p;
@@ -46,6 +60,7 @@ private:
         TPiece& p=iPieces[i];
         p.iPos=pos;
         p.iBytes=bytes;
+        p.iDone=EFalse;
         p.iTo.Set(iBlock+i*EBytes,0,EBytes);
         iFile.Read(pos,p.iTo,bytes,p.iStatus);
     }

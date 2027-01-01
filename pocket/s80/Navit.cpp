@@ -35,6 +35,7 @@ struct Canvas {
     CFbsBitmap *bitmap;
     TUint16 *pixels;
     const CFont *font;
+    TBool failed;
 };
 
 static TRgb colour(unsigned long rgb) {
@@ -65,6 +66,7 @@ extern "C" void label(void *ctx,int x,int y,int width,const char *text,unsigned 
 extern "C" int drawMap(void *ctx,Engine *e,long x,long y,int shift,int night) {
     Canvas *canvas=(Canvas *)ctx;
     CFbsBitmap *map=canvas->bitmap;
+    if (canvas->failed) return 1;
     MARK('r',shift);
     int err=npDraw(e,canvas->pixels,536,200,x,y,shift,night);
     MARK('s',shift);
@@ -78,6 +80,8 @@ extern "C" int drawMap(void *ctx,Engine *e,long x,long y,int shift,int night) {
     }
     return err;
 }
+
+class CNavitUi;
 
 class CNavitView : public CCoeControl {
 public:
@@ -107,8 +111,13 @@ public:
         iTimer=CPeriodic::NewL(CActive::EPriorityLow);
         iPause=CPeriodic::NewL(CActive::EPriorityLow);
         iAhead=CIdle::NewL(CActive::EPriorityIdle);
+        iLater=CIdle::NewL(CActive::EPriorityIdle);
+        // Below everything else, so it runs once the rest has had its turn.
+        iBreath=CIdle::NewL(CActive::EPriorityIdle-1);
+        iMaps.Breathe(Breathe,this);
         iBt=CBtGps::NewL(iUi,TCallBack(GpsRefresh,this));
         iLoading=ETrue;
+        PaintScreen();
         ActivateL();
         iIdle->Start(TCallBack(Load,this));
     }
@@ -166,10 +175,13 @@ public:
 #endif
         ScanRegions(this);
         TInt preferred=iUi.regionIndex;
+        iBusy=ETrue;
         if (!OpenRegion(this,preferred)) {
-            for (TInt n=0;n<iUi.regionCount;n++)
+            for (TInt n=0;n<iUi.regionCount && !iQuit;n++)
                 if (n!=preferred && OpenRegion(this,n)) break;
         }
+        iBusy=EFalse;
+        if (iQuit) { Done(); return; }
         iUi.x=iUi.homeX;
         iUi.y=iUi.homeY;
         iLoading=EFalse;
@@ -182,14 +194,40 @@ public:
     static void Routing(void *ptr) {
         CNavitView *v=(CNavitView *)ptr;
         v->iRouting=ETrue;
-        v->Refresh();
+        v->Show();
+    }
+    // Long loads run inside one event. Every so often this lets the others have their turn, as the
+    // system closes an app that leaves a view change unanswered for some seconds (ViewSrv 11).
+    static int Breathe(void *ptr,TMapFile &file) {
+        CNavitView *v=(CNavitView *)ptr;
+        if (!v->iBusy || v->iQuit || User::TickCount()-v->iBreathed<64) return v->iQuit;
+        file.Settle();
+        v->iBreath->Start(TCallBack(Breathed,ptr));
+        CActiveScheduler::Start();
+        v->iBreathed=User::TickCount();
+        return v->iQuit;
+    }
+    static TInt Breathed(TAny *) {
+        CActiveScheduler::Stop();
+        return 0;
+    }
+    // Quitting and keys wait for the load they came in on.
+    void Done() {
+        if ((iQuit || iKeyCount) && !iLater->IsActive()) iLater->Start(TCallBack(Later,this));
+    }
+    static TInt Later(TAny *ptr);
+    // Returns whether the app can close now. Otherwise it does once the load has stopped.
+    TBool Quit() {
+        if (iBusy) iQuit=ETrue;
+        return !iBusy;
     }
     static TInt Ready(TAny *ptr) {
         ((CNavitView *)ptr)->iDropKeys=EFalse;
         return 0;
     }
     static TInt Tick(TAny *ptr) {
-        return ((CNavitView *)ptr)->ReadEpoch();
+        CNavitView *v=(CNavitView *)ptr;
+        return v->iBusy ? 1 : v->ReadEpoch();
     }
     TInt ReadEpoch() {
         TInt parsed=0;
@@ -223,6 +261,8 @@ public:
         delete iBt;
         delete iPause;
         delete iAhead;
+        delete iLater;
+        delete iBreath;
         delete iTimer;
         delete iIdle;
         iDemo.Close();
@@ -258,20 +298,35 @@ public:
             if (!err) fs.Replace(temp,_L("C:\\System\\Data\\NavitPocket.dat"));
         }
     }
-    void Refresh() {
+    void Show() {
         MARK('p',State());
+        PaintScreen();
         DrawNow();
         iCoeEnv->WsSession().Flush();
         MARK('q',State());
+    }
+    void Refresh() {
+        iAgain=ETrue;
+        if (iBusy) return;
+        // Read the map before drawing it. A fix may come in meanwhile.
+        iBusy=ETrue;
+        for (TInt n=0;n<3 && iAgain;n++) {
+            iAgain=iFailed=EFalse;
+            if (!iLoading && uiFollow(&iUi)) iFailed=npView(iUi.engine,536,200,iUi.x,iUi.y,iUi.shift)!=0;
+        }
+        iBusy=EFalse;
+        Show();
         if (iUi.x!=iSeenX || iUi.y!=iSeenY) {
             iSeenX=iUi.x; iSeenY=iUi.y;
             iMoved=User::TickCount();
         }
         if (!iLoading && !iAhead->IsActive() && !iPause->IsActive())
             iPause->Start(500000,500000,TCallBack(Paused,this));
+        Done();
     }
     static TInt Paused(TAny *ptr) {
         CNavitView *v=(CNavitView *)ptr;
+        if (v->iBusy) return 1;
         v->iPause->Cancel();
         v->iAhead->Start(TCallBack(ReadAhead,ptr));
         return 0;
@@ -280,12 +335,18 @@ public:
     static TInt ReadAhead(TAny *ptr) {
         CNavitView *v=(CNavitView *)ptr;
         UI &ui=v->iUi;
+        // Refresh starts this again after a load.
+        if (v->iBusy) return 0;
         // Fixes come every second or so while driving.
         TBool still=!ui.valid || ui.paused || User::TickCount()-v->iMoved>96;
         return npIdle(ui.engine,536,200,ui.shift,still,!ui.screen);
     }
-    int Key(int key) {
-        if (iLoading || iDropKeys) return 0;
+    int Key(int key,int repeated) {
+        if (iLoading || iDropKeys || iRouting) return 0;
+        if (iBusy) {
+            if (iKeyCount<8 && !(repeated && iKeyCount && iKeys[iKeyCount-1]==key)) iKeys[iKeyCount++]=key;
+            return 0;
+        }
 #ifdef PALM_BENCH
         if (key=='/') {
             for (TInt n=0;n<10;n++) { MARK('b',n); Refresh(); MARK('e',n); }
@@ -303,7 +364,10 @@ public:
         iAhead->Cancel();
         iBt->CheckAge();
         int demo=iUi.demo;
-        if (uiKey(&iUi,key)) return 1;
+        iBusy=ETrue;
+        int quit=uiKey(&iUi,key);
+        iBusy=EFalse;
+        if (quit) return 1;
         iBt->Action();
         if (iUi.demo!=demo) {
             iTimer->Cancel();
@@ -335,33 +399,39 @@ public:
     }
     TUint32 iStarted;
 #endif
+    CNavitUi *iApp;
 private:
     void Draw(const TRect&) const {
+        SystemGc().BitBlt(TPoint(0,0),iScreen);
+    }
+    void PaintScreen() {
         if (iBt) iBt->CheckAge();
         Canvas canvas;
         canvas.gc=iGc;
         canvas.bitmap=iBitmap;
         canvas.pixels=iPixels;
         canvas.font=CEikonEnv::Static()->NormalFont();
+        canvas.failed=iFailed;
         canvas.gc->UseFont(canvas.font);
         canvas.gc->SetBrushStyle(CGraphicsContext::ENullBrush);
         if (iLoading || iRouting) {
             box(&canvas,0,0,640,200,0x102d46);
             label(&canvas,0,84,640,"Navit Pocket",0xffffff,1);
             label(&canvas,0,116,640,npText(iUi.prefs.french,iLoading ? "Opening map..." : "Working..."),0x9de7de,1);
-        } else uiPaint((UI *)&iUi,&canvas);
+        } else uiPaint(&iUi,&canvas);
         canvas.gc->DiscardFont();
-        SystemGc().BitBlt(TPoint(0,0),iScreen);
     }
     CIdle *iIdle;
     CPeriodic *iTimer,*iPause;
-    CIdle *iAhead;
+    CIdle *iAhead,*iLater,*iBreath;
+    TUint iBreathed;
+    int iKeys[8],iKeyCount;
     long iSeenX,iSeenY;
     TUint iMoved;
     RFile iDemo;
     TBuf8<1024> iBuffer;
     TInt iPos,iMissed;
-    TBool iSaveAllowed, iNewline, iLoading, iRouting, iDropKeys;
+    TBool iSaveAllowed, iNewline, iLoading, iRouting, iDropKeys, iBusy, iAgain, iFailed, iQuit;
     Receiver iReceiver;
     RHeap *iHeap;
     TUint16 *iPixels;
@@ -379,6 +449,7 @@ public:
     void ConstructL() {
         BaseConstructL();
         iView=new(ELeave) CNavitView;
+        iView->iApp=this;
 #ifdef PALM_BENCH
         iView->iStarted=User::FastCounter();
 #endif
@@ -389,9 +460,10 @@ public:
         if (iView) RemoveFromStack(iView);
         delete iView;
     }
+    void CloseL() { HandleCommandL(EEikCmdExit); }
 private:
     void HandleCommandL(TInt cmd) {
-        if (cmd==EEikCmdExit) { iView->Save(); Exit(); }
+        if (cmd==EEikCmdExit && iView->Quit()) { iView->Save(); Exit(); }
     }
     TKeyResponse HandleKeyEventL(const TKeyEvent& event,TEventCode type) {
 #ifdef PALM_BENCH
@@ -410,11 +482,27 @@ private:
             else if (k>=EKeyDevice0 && k<=EKeyDevice3) k=260+k-EKeyDevice0;
             else if (k>255) return EKeyWasNotConsumed;
         }
-        if (iView->Key(k)) HandleCommandL(EEikCmdExit);
+        if (iView->Key(k,event.iRepeats)) HandleCommandL(EEikCmdExit);
         return EKeyWasConsumed;
     }
     CNavitView *iView;
 };
+
+TInt CNavitView::Later(TAny *ptr) {
+    CNavitView *v=(CNavitView *)ptr;
+    if (v->iBusy) return 0;
+    int quit=v->iQuit;
+    if (!quit && v->iKeyCount) {
+        int key=v->iKeys[0];
+        v->iKeyCount--;
+        for (int i=0;i<v->iKeyCount;i++) v->iKeys[i]=v->iKeys[i+1];
+        quit=v->Key(key,0);
+        // Key only starts this again if it painted.
+        if (!quit) v->Done();
+    }
+    if (quit) v->iApp->CloseL();
+    return 0;
+}
 
 class CNavitDocument : public CEikDocument {
 public:

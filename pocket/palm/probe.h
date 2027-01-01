@@ -79,6 +79,12 @@ typedef struct {
     void *emulator;
     unsigned long (*allocate)(void *, unsigned long, void *, unsigned long);
     unsigned long exhausted;
+#ifdef NP_NATIVE_WORDS
+    /* A crowded view may shrink to this radius, and needs the bounds of its tiles for that. A crowded
+     * route keeps its small roads 1, 2 or 4 times closer to the stops. */
+    long least, *bounds;
+    unsigned long coarse;
+#endif
 #ifdef PALM_BENCH
     unsigned long spent[PHASES];
 #endif

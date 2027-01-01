@@ -19,6 +19,13 @@ struct TNavitRegion {
 
 class TMaps {
 public:
+    // Called every so often while a map is read. A load stops when it returns nonzero.
+    void Breathe(int (*call)(void *,TMapFile &),void *owner) {
+        for (TInt i=0;i<2;i++) {
+            iFiles[i].iOwner=owner;
+            iFiles[i].iBreathe=call;
+        }
+    }
     void Add(RFs& fs,UI& ui,char drive,TInt kind,const TDesC& name) {
         if (ui.regionCount>=40 || name.Length()>48) return;
         TNavitRegion& r=iMaps[ui.regionCount];
@@ -87,6 +94,7 @@ public:
         if (!next.iFile.Size(size) && size>0)
             e=npOpen(&next,allocate,release,TMapFile::Read,size,x,y);
         npReadAhead(e,TMapFile::Ahead);
+        npPause(e,TMapFile::Pause);
         npMode(e,ui.prefs.mode);
         if (!e || !npCentre(e,&x,&y)) {
             npClose(e);

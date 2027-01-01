@@ -2,7 +2,16 @@
 typedef struct {
     int cx, cy, radius, points, px[8], py[8], west, east, south, north, slack;
     Word task, access, used, count;
+#ifdef NP_NATIVE_WORDS
+    Word coarse;
+#endif
 } Load;
+
+#ifdef NP_NATIVE_WORDS
+#define REACH(n) ((n)>>l->coarse)
+#else
+#define REACH(n) (n)
+#endif
 
 static void startLoad(Request *r, Load *l) {
     int i;
@@ -14,6 +23,9 @@ static void startLoad(Request *r, Load *l) {
     l->used = swap(r->lines);
     l->count = swap(r->count);
     l->slack = 0;
+#ifdef NP_NATIVE_WORDS
+    l->coarse = r->coarse;
+#endif
     l->points = r->regional ? swap(r->pointCount) : 0;
     l->west = l->south = 20015087;
     l->east = l->north = -20015087;
@@ -35,9 +47,9 @@ static int boxDetail(const Load *l, int left, int bottom, int right, int top) {
         int dy = bottom > py ? bottom-py : py-top;
         int d = dx > dy ? dx : dy;
         if (!i) d -= l->slack;
-        if (d <= 1500) return 18;
-        if (d <= 6000) detail = 9;
-        else if (d <= 12000 && detail < 8) detail = 8;
+        if (d <= REACH(1500)) return 18;
+        if (d <= REACH(6000)) detail = 9;
+        else if (d <= REACH(12000) && detail < 8) detail = 8;
     }
     if (detail >= 0) return detail;
     i = 24000+l->slack;

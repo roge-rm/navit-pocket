@@ -46,6 +46,7 @@ void uiInit(UI *, Engine *, long x, long y);
 void uiRestore(UI *, const UIPrefs *);
 void uiEndDemo(UI *);
 void uiFix(UI *, int valid, long x, long y, int speed, int sats);
+int uiFollow(UI *);
 void uiPaint(UI *, void *canvas);
 int uiKey(UI *, int key);
 
