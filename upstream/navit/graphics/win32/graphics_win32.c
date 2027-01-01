@@ -91,6 +91,7 @@ struct graphics_priv {
 #ifdef HAVE_API_WIN32_CE
     struct point pan;
     unsigned char *menu_icons;
+    char *menu_folder; /* with the slash */
     int menu_loaded, menu_size;
     /* The bits behind hBitmap and hPrebuildBitmap on a 16-bit screen. */
     struct raster16 drawn, shown;
@@ -286,10 +287,7 @@ static int create_raster(struct graphics_priv *gr, HDC hdc) {
 }
 #endif
 
-static void create_memory_dc(struct graphics_priv *gr) {
-    HDC hdc;
-    BITMAPINFO bOverlayInfo;
-
+static void free_memory_dc(struct graphics_priv *gr) {
     if (gr->hMemDC) {
         (void)SelectBitmap(gr->hMemDC, gr->hOldBitmap);
         DeleteBitmap(gr->hBitmap);
@@ -302,6 +300,14 @@ static void create_memory_dc(struct graphics_priv *gr) {
         }
         gr->hPrebuildDC = 0;
     }
+}
+
+static void create_memory_dc(struct graphics_priv *gr) {
+    HDC hdc;
+    BITMAPINFO bOverlayInfo;
+    gr->pPixelData = NULL;
+
+    free_memory_dc(gr);
 
     hdc = GetDC(gr->wnd_handle);
     // Creates memory DC
@@ -335,6 +341,26 @@ static void create_memory_dc(struct graphics_priv *gr) {
         gr->hOldBitmap = SelectBitmap(gr->hMemDC, gr->hBitmap);
     }
     ReleaseDC(gr->wnd_handle, hdc);
+}
+
+/* Makes the layer's bitmaps for its new size. Overlays must keep to the kind of bitmap the map has, which changes when
+ * there is no memory for one, so they are made again with their picture. */
+static void resize_memory_dc(struct graphics_priv *gr) {
+#ifdef HAVE_API_WIN32_CE
+    struct graphics_priv *overlay, old;
+    create_memory_dc(gr);
+    for (overlay = gr->overlays; overlay; overlay = overlay->next) {
+        if (!overlay->hMemDC || !overlay->drawn.pixels == !gr->drawn.pixels)
+            continue;
+        old = *overlay;
+        overlay->hMemDC = overlay->hPrebuildDC = NULL;
+        create_memory_dc(overlay);
+        BitBlt(overlay->hMemDC, 0, 0, overlay->width, overlay->height, old.hMemDC, 0, 0, SRCCOPY);
+        free_memory_dc(&old);
+    }
+#else
+    create_memory_dc(gr);
+#endif
 }
 
 static void HandleButtonClick(struct graphics_priv *gra_priv, int updown, int button, long lParam) {
@@ -441,7 +467,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
             GetClientRect(hwnd, &rc);
             gra_priv->width = rc.right;
             gra_priv->height = rc.bottom;
-            create_memory_dc(gra_priv);
+            resize_memory_dc(gra_priv);
         }
     } break;
     case WM_COMMAND:
@@ -461,7 +487,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
             gra_priv->width = rc.right;
             gra_priv->height = rc.bottom;
 
-            create_memory_dc(gra_priv);
+            resize_memory_dc(gra_priv);
             callback_list_call_attr_2(gra_priv->cbl, attr_resize, (void *)gra_priv->width, (void *)gra_priv->height);
         }
         break;
@@ -478,7 +504,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
         if (gra_priv) {
             gra_priv->width = LOWORD(lParam);
             gra_priv->height = HIWORD(lParam);
-            create_memory_dc(gra_priv);
+            resize_memory_dc(gra_priv);
             dbg(lvl_debug, "resize gfx to: %d %d ", gra_priv->width, gra_priv->height);
             callback_list_call_attr_2(gra_priv->cbl, attr_resize, (void *)gra_priv->width, (void *)gra_priv->height);
         }
@@ -535,6 +561,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 #ifdef HAVE_API_WIN32_CE
                 /* Only blend the zoom buttons while dragging the cached map. */
                 if ((gra_priv->pan.x || gra_priv->pan.y) && !overlay->zoom_overlay) {
+                    overlay = overlay->next;
+                    continue;
+                }
+                /* There was no memory for one of the bitmaps. */
+                if (!overlay->pPixelData || !gra_priv->pPixelData) {
                     overlay = overlay->next;
                     continue;
                 }
@@ -874,6 +905,7 @@ static HANDLE CreateGraphicsWindows(struct graphics_priv *gr, HMENU hMenu) {
 static void graphics_destroy(struct graphics_priv *gr) {
 #ifdef HAVE_API_WIN32_CE
     g_free(gr->menu_icons);
+    g_free(gr->menu_folder);
 #endif
     g_free(gr);
 }
@@ -1503,8 +1535,69 @@ struct menu_png {
 };
 
 #ifdef HAVE_API_WIN32_CE
+/* Takes the icon out of the pack when the folder has another one under its name. */
+static void menu_icon_check(struct graphics_priv *gr, const WIN32_FIND_DATAW *file, ULONGLONG packed) {
+    ULONGLONG written = (ULONGLONG)file->ftLastWriteTime.dwHighDateTime << 32 | file->ftLastWriteTime.dwLowDateTime;
+    unsigned char *p = gr->menu_icons;
+    size_t left = gr->menu_size, length = wcslen(file->cFileName), i;
+    while (left >= 3) {
+        size_t key = p[0], size = p[1] + 256 * p[2];
+        if (3 + key + size > left)
+            break;
+        if (length == key) {
+            for (i = 0; i < key && (file->cFileName[i] | 32) == (p[3 + i] | 32); i++)
+                ;
+            /* Copying the whole app can take a while, so a file a little newer than the pack is the app's own. */
+            if (i == key && (file->nFileSizeLow != size || written > packed + 3600 * (ULONGLONG)10000000))
+                p[3] = 0;
+        }
+        p += 3 + key + size;
+        left -= 3 + key + size;
+    }
+}
+
+/* Reads the pack of usual icons, as finding a file in a folder of a thousand can take 50 ms on a card. Going through
+ * the whole folder once takes about as long, and shows which icons were changed or added. */
+static void menu_icons_load(struct graphics_priv *gr) {
+    char *path = graphics_icon_path(wince_screen_scale() == 2 ? "menu2.dat" : "menu1.dat");
+    WCHAR wide[MAX_PATH];
+    HANDLE file = INVALID_HANDLE_VALUE, find;
+    WIN32_FIND_DATAW data;
+    FILETIME written;
+    unsigned char header[2];
+    DWORD count;
+    int i;
+    gr->menu_loaded = 1;
+    if (mbstowcs(wide, path, MAX_PATH) < MAX_PATH) {
+        for (i = 0; wide[i]; i++)
+            if (wide[i] == '/')
+                wide[i] = '\\';
+        file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    }
+    if (file == INVALID_HANDLE_VALUE) {
+        g_free(path);
+        return;
+    }
+    if (GetFileTime(file, NULL, NULL, &written) && ReadFile(file, header, 2, &count, NULL) && count == 2) {
+        DWORD size = header[0] + 256 * header[1];
+        gr->menu_icons = g_try_malloc(size);
+        if (gr->menu_icons && ReadFile(file, gr->menu_icons, size, &count, NULL) && count == size)
+            gr->menu_size = size;
+    }
+    CloseHandle(file);
+    strrchr(path, '/')[1] = 0;
+    gr->menu_folder = path;
+    wcscpy(wcsrchr(wide, '\\') + 1, L"*");
+    if (!gr->menu_size || (find = FindFirstFileW(wide, &data)) == INVALID_HANDLE_VALUE)
+        return;
+    do {
+        menu_icon_check(gr, &data, (ULONGLONG)written.dwHighDateTime << 32 | written.dwLowDateTime);
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+}
+
 /* stage_runtime.py stores the name and PNG lengths before each pair of byte strings. An empty PNG is a file that isn't
- * in the folder, which takes as long to look for as one that is. */
+ * in the folder. */
 static int menu_icon(struct graphics_priv *gr, const char *path, struct menu_png *icon) {
     const char *name = strrchr(path, '/');
     const unsigned char *p;
@@ -1512,22 +1605,12 @@ static int menu_icon(struct graphics_priv *gr, const char *path, struct menu_png
     if (!name)
         return 0;
     name++;
-    if (!gr->menu_loaded) {
-        unsigned char header[2];
-        char *pack = graphics_icon_path(wince_screen_scale() == 2 ? "menu2.dat" : "menu1.dat");
-        FILE *file = fopen(pack, "rb");
-        g_free(pack);
-        gr->menu_loaded = 1;
-        if (!file)
-            return 0;
-        if (fread(header, 1, 2, file) == 2) {
-            size_t size = header[0] + 256 * header[1];
-            gr->menu_icons = g_try_malloc(size);
-            if (gr->menu_icons && fread(gr->menu_icons, 1, size, file) == size)
-                gr->menu_size = size;
-        }
-        fclose(file);
-    }
+    while (gr->parent) /* the overlays share one pack */
+        gr = gr->parent;
+    if (!gr->menu_loaded)
+        menu_icons_load(gr);
+    if (!gr->menu_size || name - path != strlen(gr->menu_folder) || memcmp(path, gr->menu_folder, name - path))
+        return 0;
     p = gr->menu_icons;
     left = gr->menu_size;
     length = strlen(name);
