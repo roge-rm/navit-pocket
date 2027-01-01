@@ -134,9 +134,21 @@ static void raster16_line(const struct raster16 *r, struct point a, struct point
     }
 }
 
+/* n / d rounded down for n from 0 and d from 1, where n * d is under 2^32 for any d under 1024. Older ARM chips have no
+ * division of their own. */
+static inline int raster16_divide(unsigned n, int d) {
+    static unsigned inverse[1024];
+    if (d >= 1024)
+        return n / d;
+    if (!inverse[d])
+        inverse[d] = d > 1 ? 0xffffffffu / d + 1 : 0xffffffffu;
+    return d > 1 ? (int)((unsigned long long)n * inverse[d] >> 32) : (int)n;
+}
+
 /* Fills a triangle or a rectangle at any angle. The corners are in sixteenths of a pixel. */
 static void raster16_convex(const struct raster16 *r, const struct point *p, int count, unsigned short c) {
-    short left[RASTER16_WIDE_LIMIT], right[RASTER16_WIDE_LIMIT];
+    short sides[2][RASTER16_WIDE_LIMIT], *up = sides[0], *down = sides[1];
+    unsigned short *row;
     int top = p[0].y, bottom = p[0].y, least = p[0].x, most = p[0].x, i, y;
     /* Opposite sides of a rectangle have the same slope. */
     int run[2] = {0, 0}, drop[2] = {0, 0}, steps[2] = {0, 0}, parts[2] = {0, 0};
@@ -158,17 +170,16 @@ static void raster16_convex(const struct raster16 *r, const struct point *p, int
     bottom = (bottom + 15) >> 4;
     if (bottom > r->height)
         bottom = r->height;
-    for (y = top; y < bottom; y++) {
-        left[y] = 32767;
-        right[y] = -32768;
-    }
+    /* Each row crosses one side that goes down and one that goes up. */
     for (i = 0; i < count; i++) {
         const struct point *a = &p[i ? i - 1 : count - 1], *b = &p[i], *t;
+        short *at, *end, *side = down;
         int first, last, high, across, unit, x, rest, step, part, n;
         if (a->y > b->y) {
             t = a;
             a = b;
             b = t;
+            side = up;
         }
         first = a->y > 0 ? (a->y + 15) >> 4 : 0;
         last = (b->y + 15) >> 4;
@@ -180,31 +191,23 @@ static void raster16_convex(const struct raster16 *r, const struct point *p, int
         across = b->x - a->x;
         unit = high * 16;
         n = a->x * high + across * (first * 16 - a->y);
-        x = n / unit;
-        rest = n - x * unit; /* x is rounded up, rest is from -unit + 1 to 0 */
-        if (rest > 0) {
-            rest -= unit;
-            x++;
-        }
+        /* x is rounded up, rest is from -unit + 1 to 0. Adding 2048 keeps it above 0. */
+        if (high < 1024)
+            x = raster16_divide(((n + unit - 1) >> 4) + 2048 * high, high) - 2048;
+        else
+            x = n > 0 ? (n + unit - 1) / unit : n / unit;
+        rest = n - x * unit;
         if (across != run[i & 1] || high != drop[i & 1]) {
-            step = across / high;
-            part = (across - step * high) * 16;
-            if (part < 0) {
-                part += unit;
-                step--;
-            }
+            step = across < 0 ? -raster16_divide(high - 1 - across, high) : raster16_divide(across, high);
             run[i & 1] = across;
             drop[i & 1] = high;
             steps[i & 1] = step;
-            parts[i & 1] = part;
+            parts[i & 1] = (across - step * high) * 16;
         }
         step = steps[i & 1];
         part = parts[i & 1];
-        for (y = first; y < last; y++) {
-            if (left[y] > x)
-                left[y] = x;
-            if (right[y] < x)
-                right[y] = x;
+        for (at = side + first, end = side + last; at < end; at++) {
+            *at = x;
             x += step;
             rest += part;
             if (rest > 0) {
@@ -213,10 +216,22 @@ static void raster16_convex(const struct raster16 *r, const struct point *p, int
             }
         }
     }
-    for (y = top; y < bottom; y++) {
-        int from = left[y] < 0 ? 0 : left[y], to = right[y] > r->width ? r->width : right[y];
-        if (to > from)
-            raster16_span(r->pixels + y * r->stride + from, to - from, c);
+    row = r->pixels + top * r->stride;
+    for (y = top; y < bottom; y++, row += r->stride) {
+        int from = up[y], to = down[y];
+        if (from > to) {
+            from = to;
+            to = up[y];
+        }
+        if (from < 0)
+            from = 0;
+        if (to > r->width)
+            to = r->width;
+        if (to - from > 8)
+            raster16_span(row + from, to - from, c);
+        else
+            for (; from < to; from++)
+                row[from] = c;
     }
 }
 
@@ -230,8 +245,8 @@ static inline struct point raster16_half(struct point a, struct point b, int wid
         longer *= 17;
         w *= 16;
     }
-    half.x = longer ? w * ady / longer : 0;
-    half.y = longer ? w * adx / longer : 0;
+    half.x = longer ? raster16_divide(w * ady, longer) : 0;
+    half.y = longer ? raster16_divide(w * adx, longer) : 0;
     if (dy > 0)
         half.x = -half.x;
     if (dx < 0)
@@ -350,7 +365,7 @@ static void raster16_polygon(const struct raster16 *r, const struct point *p, in
         dx = b->x - a->x;
         if (e->height > 1 && dx) {
             if (abs(dx) >= e->height)
-                e->step = dx / e->height;
+                e->step = dx < 0 ? -raster16_divide(-dx, e->height) : raster16_divide(dx, e->height);
             e->part = dx - e->step * e->height;
             if (e->part < 0) {
                 e->part += e->height;
