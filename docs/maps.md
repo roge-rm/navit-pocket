@@ -27,7 +27,7 @@ If you made your map with Map Builder, open **Advanced** → **Custom install**,
 
 | Install mode | What to do on the handheld |
 |---|---|
-| **Run from SD** | Open `navit/navit.exe` on the card. Leave about 2 MiB free on the handheld for temporary files. Bookmarks and History stay on the card. |
+| **Run from SD** | Open `navit/navit.exe` on the card. Leave about 2 MiB free on the handheld for a copy of the program, which makes the next start faster. Bookmarks and History stay on the card. |
 | **Copy to internal storage** | Copy the whole `navit` folder to internal storage. Open `navit.exe` there. You can remove the card after copying. |
 
 1. Enter **Card capacity (MiB)**. For an internal install, also enter **Free space on device (MiB)**.

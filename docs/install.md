@@ -4,7 +4,7 @@
 
 ## Install Navit
 
-[Quick start](../README.md#quick-start) installs the app and a ready-made map together. Leave about 2 MiB free on the handheld for temporary files. The map opens in the region you chose.
+[Quick start](../README.md#quick-start) installs the app and a ready-made map together. Leave about 2 MiB free on the handheld for a copy of the program. The map opens in the region you chose.
 
 ### Install on the handheld
 
