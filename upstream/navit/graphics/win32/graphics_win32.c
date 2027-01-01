@@ -22,6 +22,7 @@
 
 #ifdef HAVE_API_WIN32_CE
 #    include "libc.h"
+#    include "raster16.h"
 #    include "splash_wince.h"
 #endif
 
@@ -91,6 +92,8 @@ struct graphics_priv {
     struct point pan;
     unsigned char *menu_icons;
     int menu_loaded, menu_size;
+    /* The bits behind hBitmap and hPrebuildBitmap on a 16-bit screen. */
+    struct raster16 drawn, shown;
 #endif
 };
 
@@ -242,6 +245,47 @@ struct graphics_gc_priv {
     struct graphics_priv *gr;
 };
 
+#ifdef HAVE_API_WIN32_CE
+static HBITMAP create_bitmap16(HDC hdc, struct raster16 *r, int width, int height) {
+    struct {
+        BITMAPINFOHEADER header;
+        DWORD masks[3];
+    } info = {{sizeof(BITMAPINFOHEADER), width, -height, 1, 16, BI_BITFIELDS}, {0xf800, 0x7e0, 0x1f}};
+    HBITMAP bitmap = CreateDIBSection(hdc, (BITMAPINFO *)&info, DIB_RGB_COLORS, (void **)&r->pixels, NULL, 0);
+    if (!bitmap)
+        r->pixels = NULL;
+    r->width = width;
+    r->height = height;
+    r->stride = (width + 1) & ~1;
+    return bitmap;
+}
+
+/* Gives the layer two bitmaps in the screen's own format that can be drawn on directly. */
+static int create_raster(struct graphics_priv *gr, HDC hdc) {
+    memset(&gr->drawn, 0, sizeof(gr->drawn));
+    memset(&gr->shown, 0, sizeof(gr->shown));
+    if (GetDeviceCaps(hdc, BITSPIXEL) != 16 || (gr->parent && !gr->parent->drawn.pixels))
+        return 0;
+    gr->hBitmap = create_bitmap16(hdc, &gr->drawn, gr->width, gr->height);
+    /* Overlays are mixed straight from the bitmap they are drawn on. */
+    gr->hPrebuildBitmap = gr->parent ? NULL : create_bitmap16(hdc, &gr->shown, gr->width, gr->height);
+    if (gr->hBitmap && (gr->parent || gr->hPrebuildBitmap)) {
+        gr->hOldBitmap = SelectBitmap(gr->hMemDC, gr->hBitmap);
+        if (gr->hPrebuildBitmap) {
+            gr->hPrebuildDC = CreateCompatibleDC(NULL);
+            gr->hOldPrebuildBitmap = SelectBitmap(gr->hPrebuildDC, gr->hPrebuildBitmap);
+        }
+        return 1;
+    }
+    if (gr->hBitmap)
+        DeleteBitmap(gr->hBitmap);
+    if (gr->hPrebuildBitmap)
+        DeleteBitmap(gr->hPrebuildBitmap);
+    gr->drawn.pixels = gr->shown.pixels = NULL;
+    return 0;
+}
+#endif
+
 static void create_memory_dc(struct graphics_priv *gr) {
     HDC hdc;
     BITMAPINFO bOverlayInfo;
@@ -251,9 +295,11 @@ static void create_memory_dc(struct graphics_priv *gr) {
         DeleteBitmap(gr->hBitmap);
         DeleteDC(gr->hMemDC);
 
-        (void)SelectBitmap(gr->hPrebuildDC, gr->hOldPrebuildBitmap);
-        DeleteBitmap(gr->hPrebuildBitmap);
-        DeleteDC(gr->hPrebuildDC);
+        if (gr->hPrebuildDC) {
+            (void)SelectBitmap(gr->hPrebuildDC, gr->hOldPrebuildBitmap);
+            DeleteBitmap(gr->hPrebuildBitmap);
+            DeleteDC(gr->hPrebuildDC);
+        }
         gr->hPrebuildDC = 0;
     }
 
@@ -262,6 +308,12 @@ static void create_memory_dc(struct graphics_priv *gr) {
     gr->hMemDC = CreateCompatibleDC(hdc);
     dbg(lvl_debug, "resize memDC to: %d %d ", gr->width, gr->height);
 
+#ifdef HAVE_API_WIN32_CE
+    if (create_raster(gr, hdc)) {
+        ReleaseDC(gr->wnd_handle, hdc);
+        return;
+    }
+#endif
 #ifndef FAST_TRANSPARENCY
 
     memset(&bOverlayInfo, 0, sizeof(BITMAPINFO));
@@ -348,6 +400,35 @@ static int overlay_damage(struct graphics_priv *overlay, const RECT *dirty, RECT
 }
 #endif
 
+#ifdef HAVE_API_WIN32_CE
+/* Puts the damaged part of the map and the overlays on it together and copies it to the screen. */
+static void paint_raster(struct graphics_priv *gr, HDC hdc, const RECT *dirty) {
+    int panned = gr->pan.x || gr->pan.y;
+    int left = MAX(0, dirty->left), top = MAX(0, dirty->top);
+    int right = MIN(gr->width, dirty->right), bottom = MIN(gr->height, dirty->bottom);
+    struct graphics_priv *overlay;
+    OSVERSIONINFO os = {sizeof(os)};
+    int full = !GetVersionEx(&os) || os.dwMajorVersion >= 5;
+    RECT local;
+    if (panned)
+        raster16_shift(&gr->shown, &gr->drawn, gr->pan.x, gr->pan.y, raster16_colour(gr->bg_color));
+    else
+        raster16_copy(&gr->shown, &gr->drawn, left, top, right, bottom);
+    for (overlay = gr->disabled ? NULL : gr->overlays; overlay; overlay = overlay->next) {
+        const struct color *key = &overlay->transparent_color;
+        /* Only the zoom buttons stay over the map while it is dragged. */
+        if (overlay->disabled || !overlay->drawn.pixels || (panned && !overlay->zoom_overlay) || overlay->p.x < 0
+            || overlay->p.y < 0 || overlay->p.x >= gr->width || overlay->p.y >= gr->height
+            || !overlay_damage(overlay, dirty, &local))
+            continue;
+        raster16_overlay(&gr->shown, &overlay->drawn, overlay->p.x, overlay->p.y, local.left, local.top,
+                         MIN(local.right, gr->width - overlay->p.x), MIN(local.bottom, gr->height - overlay->p.y),
+                         RGB(key->r >> 8, key->g >> 8, key->b >> 8), key->a, overlay->zoom_overlay, full);
+    }
+    BitBlt(hdc, left, top, right - left, bottom - top, gr->hPrebuildDC, left, top, SRCCOPY);
+}
+#endif
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM lParam) {
 
     struct graphics_priv *gra_priv = (struct graphics_priv *)GetWindowLongPtr(hwnd, DWLP_USER);
@@ -426,6 +507,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
 #ifndef FAST_TRANSPARENCY
             hdc = BeginPaint(hwnd, &ps);
 #ifdef HAVE_API_WIN32_CE
+            if (gra_priv->shown.pixels) {
+                paint_raster(gra_priv, hdc, &ps.rcPaint);
+                goto painted;
+            }
             if (gra_priv->pan.x || gra_priv->pan.y) {
                 int x = gra_priv->pan.x, y = gra_priv->pan.y;
                 int w = gra_priv->width, h = gra_priv->height;
@@ -556,6 +641,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT Message, WPARAM wParam, LPARAM l
                 }
                 overlay = overlay->next;
             }
+#endif
+#ifdef HAVE_API_WIN32_CE
+        painted:
 #endif
             EndPaint(hwnd, &ps);
 #ifdef HAVE_API_WIN32_CE
@@ -791,37 +879,58 @@ static void graphics_destroy(struct graphics_priv *gr) {
 }
 
 static void gc_destroy(struct graphics_gc_priv *gc) {
-    DeleteObject(gc->hpen);
-    DeleteObject(gc->hbrush);
+    if (gc->hpen)
+        DeleteObject(gc->hpen);
+    if (gc->hbrush)
+        DeleteObject(gc->hbrush);
     g_free(gc);
 }
 
+/* Pens and brushes are made when something is drawn with them. Most shapes never need one. */
+static HPEN gc_pen(struct graphics_gc_priv *gc) {
+    if (!gc->hpen)
+        gc->hpen = CreatePen(gc->dashed ? PS_DASH : PS_SOLID, gc->line_width, gc->fg_color);
+    return gc->hpen;
+}
+
+static HBRUSH gc_brush(struct graphics_gc_priv *gc) {
+    if (!gc->hbrush)
+        gc->hbrush = CreateSolidBrush(gc->fg_color);
+    return gc->hbrush;
+}
+
+static void gc_drop_pen(struct graphics_gc_priv *gc) {
+    if (gc->hpen)
+        DeleteObject(gc->hpen);
+    gc->hpen = NULL;
+}
+
 static void gc_set_linewidth(struct graphics_gc_priv *gc, int w) {
-    if (gc->hpen && gc->line_width == w)
+    if (gc->line_width == w)
         return;
-    DeleteObject(gc->hpen);
+    gc_drop_pen(gc);
     gc->line_width = w;
-    gc->hpen = CreatePen(gc->dashed ? PS_DASH : PS_SOLID, gc->line_width, gc->fg_color);
 }
 
 static void gc_set_dashes(struct graphics_gc_priv *gc, int width, int offset, unsigned char dash_list[], int n) {
-    if (gc->hpen && gc->dashed == (n > 0))
+    if (gc->dashed == (n > 0))
         return;
     gc->dashed = n > 0;
-    DeleteObject(gc->hpen);
-    gc->hpen = CreatePen(gc->dashed ? PS_DASH : PS_SOLID, gc->line_width, gc->fg_color);
+    gc_drop_pen(gc);
     //    gdk_gc_set_dashes(gc->gc, 0, (gint8 *)dash_list, n);
     //    gdk_gc_set_line_attributes(gc->gc, 1, GDK_LINE_ON_OFF_DASH, GDK_CAP_ROUND, GDK_JOIN_ROUND);
 }
 
 static void gc_set_foreground(struct graphics_gc_priv *gc, struct color *c) {
-    gc->fg_color = RGB(c->r >> 8, c->g >> 8, c->b >> 8);
+    COLORREF colour = RGB(c->r >> 8, c->g >> 8, c->b >> 8);
     gc->fg_alpha = c->a;
-
-    DeleteObject(gc->hpen);
-    DeleteObject(gc->hbrush);
-    gc->hpen = CreatePen(gc->dashed ? PS_DASH : PS_SOLID, gc->line_width, gc->fg_color);
-    gc->hbrush = CreateSolidBrush(gc->fg_color);
+    if (gc->fg_color != colour) {
+        gc->fg_color = colour;
+        gc_drop_pen(gc);
+        if (gc->hbrush)
+            DeleteObject(gc->hbrush);
+        gc->hbrush = NULL;
+    }
     if (gc->gr && c->a < 0xFFFF) {
         gc->gr->transparent_color = *c;
     }
@@ -852,16 +961,29 @@ static struct graphics_gc_priv *gc_new(struct graphics_priv *gr, struct graphics
     gc->fg_alpha = 65535;
     gc->bg_alpha = 0;
     gc->dashed = 0;
-    gc->hpen = CreatePen(PS_SOLID, gc->line_width, gc->fg_color);
-    gc->hbrush = CreateSolidBrush(gc->fg_color);
+    gc->hpen = NULL;
+    gc->hbrush = NULL;
     gc->gr = gr;
     return gc;
 }
 
+#ifdef HAVE_API_WIN32_CE
+/* Whether a shape can go straight into the bitmap. GDI draws the wide and dashed ones. */
+static int can_raster(struct graphics_priv *gr, struct graphics_gc_priv *gc, struct point *p, int count) {
+    return gr->drawn.pixels && gc->line_width <= 1 && !gc->dashed && raster16_fits(p, count);
+}
+#endif
+
 static void draw_lines(struct graphics_priv *gr, struct graphics_gc_priv *gc, struct point *p, int count) {
     int i;
+#ifdef HAVE_API_WIN32_CE
+    if (can_raster(gr, gc, p, count)) {
+        raster16_lines(&gr->drawn, p, count, raster16_colour(gc->fg_color));
+        return;
+    }
+#endif
 
-    HPEN hpenold = SelectObject(gr->hMemDC, gc->hpen);
+    HPEN hpenold = SelectObject(gr->hMemDC, gc_pen(gc));
     int oldbkmode = SetBkMode(gr->hMemDC, TRANSPARENT);
 
     int first = 1;
@@ -878,8 +1000,14 @@ static void draw_lines(struct graphics_priv *gr, struct graphics_gc_priv *gc, st
 }
 
 static void draw_polygon(struct graphics_priv *gr, struct graphics_gc_priv *gc, struct point *p, int count) {
-    HPEN holdpen = SelectObject(gr->hMemDC, gc->hpen);
-    HBRUSH holdbrush = SelectObject(gr->hMemDC, gc->hbrush);
+#ifdef HAVE_API_WIN32_CE
+    if (can_raster(gr, gc, p, count)) {
+        raster16_polygon(&gr->drawn, p, count, raster16_colour(gc->fg_color));
+        return;
+    }
+#endif
+    HPEN holdpen = SelectObject(gr->hMemDC, gc_pen(gc));
+    HBRUSH holdbrush = SelectObject(gr->hMemDC, gc_brush(gc));
     if (sizeof(POINT) != sizeof(struct point)) {
         int i;
         POINT *points = g_alloca(sizeof(POINT) * count);
@@ -962,7 +1090,7 @@ static void draw_polygon_with_holes(struct graphics_priv *gr, struct graphics_gc
 
     /* remeber pen and brush */
     holdpen = SelectObject(gr->hMemDC, linepen);
-    holdbrush = SelectObject(gr->hMemDC, gc->hbrush);
+    holdbrush = SelectObject(gr->hMemDC, gc_brush(gc));
 
     /* calculate y min and max coordinate. We can ignore the holes, as we won't render hole
      * parts "bigger" than the surrounding polygon.*/
@@ -1053,6 +1181,11 @@ static void draw_polygon_with_holes(struct graphics_priv *gr, struct graphics_gc
             int xb;
             xa = (vertexes[i] >> 16);
             xb = (vertexes[i + 1] >> 16);
+            if (gr->drawn.pixels) {
+                /* The line below draws one pixel when both ends are the same. */
+                raster16_rect(&gr->drawn, xa + 1, y, xa == xb ? xa + 2 : xb, y + 1, raster16_colour(gc->fg_color));
+                continue;
+            }
             MoveToEx(gr->hMemDC, xa + 1, y, NULL);
             LineTo(gr->hMemDC, xb, y);
         }
@@ -1071,8 +1204,8 @@ static void draw_polygon_with_holes(struct graphics_priv *gr, struct graphics_gc
 static void draw_polygon_with_holes(struct graphics_priv *gr, struct graphics_gc_priv *gc, struct point *p, int count,
                                     int hole_count, int *ccount, struct point **holes) {
     /* remeber pen and brush */
-    HPEN holdpen = SelectObject(gr->hMemDC, gc->hpen);
-    HBRUSH holdbrush = SelectObject(gr->hMemDC, gc->hbrush);
+    HPEN holdpen = SelectObject(gr->hMemDC, gc_pen(gc));
+    HBRUSH holdbrush = SelectObject(gr->hMemDC, gc_brush(gc));
     /* remember fill mode */
     int holdmode = GetPolyFillMode(gr->hMemDC);
 
@@ -1121,8 +1254,14 @@ static void draw_polygon_with_holes(struct graphics_priv *gr, struct graphics_gc
 #endif
 
 static void draw_rectangle(struct graphics_priv *gr, struct graphics_gc_priv *gc, struct point *p, int w, int h) {
-    HPEN holdpen = SelectObject(gr->hMemDC, gc->hpen);
-    HBRUSH holdbrush = SelectObject(gr->hMemDC, gc->hbrush);
+#ifdef HAVE_API_WIN32_CE
+    if (w >= 0 && h >= 0 && can_raster(gr, gc, p, 1)) {
+        raster16_rect(&gr->drawn, p->x, p->y, p->x + w, p->y + h, raster16_colour(gc->fg_color));
+        return;
+    }
+#endif
+    HPEN holdpen = SelectObject(gr->hMemDC, gc_pen(gc));
+    HBRUSH holdbrush = SelectObject(gr->hMemDC, gc_brush(gc));
 
     Rectangle(gr->hMemDC, p->x, p->y, p->x + w, p->y + h);
 
@@ -1131,7 +1270,7 @@ static void draw_rectangle(struct graphics_priv *gr, struct graphics_gc_priv *gc
 }
 
 static void draw_circle(struct graphics_priv *gr, struct graphics_gc_priv *gc, struct point *p, int r) {
-    HPEN holdpen = SelectObject(gr->hMemDC, gc->hpen);
+    HPEN holdpen = SelectObject(gr->hMemDC, gc_pen(gc));
     HBRUSH holdbrush = SelectObject(gr->hMemDC, GetStockObject(NULL_BRUSH));
 
     r = r / 2;
