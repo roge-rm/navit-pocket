@@ -3,6 +3,7 @@
 #include <glib.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <windows.h>
 
 #define MARKS 24576
@@ -27,6 +28,91 @@ bench_tick pocket_bench_now(void) {
     return now.QuadPart;
 }
 
+/* Samples where the main thread is every 2 ms, for 25 s after a destination is set or the route is
+ * updated. Only runs when profile.txt is beside the settings. Decode with wm_profile.py and the unstripped program. */
+#define SAMPLES 60000
+static struct {
+    unsigned at, pc, lr, from;
+} *samples;
+static LONG sampled;
+static DWORD sample_until;
+
+static void put(bench_tick at, const char *name, int value, unsigned count);
+static unsigned program_start, program_end;
+static unsigned stack_end;
+
+/* The newest return address into the program on the stack, for samples taken inside the system. */
+static unsigned sample_caller(unsigned pc, unsigned lr, const unsigned *stack) {
+    int i, words = (int)(stack_end - ((unsigned)stack & 0x1ffffff)) / 4;
+    pc &= 0x1ffffff;
+    if (pc >= program_start && pc < program_end)
+        return 0;
+    if ((lr & 0x1ffffff) >= program_start && (lr & 0x1ffffff) < program_end)
+        return lr & 0x1ffffff;
+    for (i = 0; i < words && i < 1024; i++) {
+        unsigned at = stack[i] & 0x1ffffff;
+        /* A return address follows a bl, or a mov lr, pc and a jump. */
+        /* Skips what earlier marks left on the stack. */
+        if (at - ((unsigned)&put & 0x1ffffff) < 0xa00)
+            continue;
+        if (!(stack[i] & 3) && at >= program_start + 8 && at < program_end
+            && ((((unsigned *)at)[-1] & 0x0f000000) == 0x0b000000 || ((unsigned *)at)[-2] == 0xe1a0e00f))
+            return at;
+    }
+    return 0;
+}
+
+static DWORD WINAPI sampler(void *thread) {
+    CONTEXT context;
+    MEMORY_BASIC_INFORMATION region;
+    VirtualQuery((void *)&sample_caller, &region, sizeof(region));
+    program_start = ((unsigned)region.AllocationBase & 0x1ffffff) + 0x1000;
+    program_end = ((unsigned)region.BaseAddress & 0x1ffffff) + region.RegionSize;
+    CeSetThreadPriority(GetCurrentThread(), 100);
+    while (sampled < SAMPLES) {
+        Sleep(2);
+        if ((LONG)(sample_until - GetTickCount()) < 0)
+            continue;
+        SuspendThread(thread);
+        context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+        if (GetThreadContext(thread, &context)) {
+            samples[sampled].at = GetTickCount();
+            samples[sampled].pc = context.Pc;
+            samples[sampled].lr = context.Lr;
+            samples[sampled].from = sample_caller(context.Pc, context.Lr, (const unsigned *)context.Sp);
+            sampled++;
+        }
+        ResumeThread(thread);
+    }
+    return 0;
+}
+
+static void pocket_bench_profile(void) {
+    const char *dir = getenv("NAVIT_USER_DATADIR");
+    char *path = dir ? g_strconcat(dir, "/profile.txt", NULL) : NULL;
+    MEMORY_BASIC_INFORMATION region;
+    VirtualQuery(&region, &region, sizeof(region));
+    stack_end = ((unsigned)region.BaseAddress & 0x1ffffff) + region.RegionSize;
+    if (path && file_exists(path))
+        samples = VirtualAlloc(NULL, SAMPLES * sizeof(*samples), MEM_COMMIT, PAGE_READWRITE);
+    g_free(path);
+    if (samples)
+        CreateThread(NULL, 0, sampler, (HANDLE)GetCurrentThreadId(), 0, NULL);
+}
+
+static void save_samples(void) {
+    char *path = samples ? pocket_bench_path_for("prof") : NULL;
+    FILE *file = path ? fopen(path, "w") : NULL;
+    int i, n = sampled;
+    g_free(path);
+    if (!file)
+        return;
+    fprintf(file, "now %lu %x\n", GetTickCount(), (unsigned)&pocket_bench_profile);
+    for (i = 0; i < n; i++)
+        fprintf(file, "%u %x %x %x\n", samples[i].at, samples[i].pc, samples[i].lr, samples[i].from);
+    fclose(file);
+}
+
 static void put(bench_tick at, const char *name, int value, unsigned count) {
     LONG n = InterlockedIncrement(&used) - 1;
     if (n < MARKS) {
@@ -38,6 +124,10 @@ static void put(bench_tick at, const char *name, int value, unsigned count) {
 }
 
 void pocket_bench(const char *name, int value) {
+    if (!strcmp(name, "destination") && !samples)
+        pocket_bench_profile();
+    if (!strcmp(name, "destination") || !strcmp(name, "route_update"))
+        sample_until = GetTickCount() + 25000;
     put(pocket_bench_now(), name, value, 0);
 }
 
@@ -65,8 +155,18 @@ void pocket_bench_flush(void) {
 
 void pocket_bench_memory(void) {
     MEMORYSTATUS status = {sizeof(status)};
+    MEMORY_BASIC_INFORMATION region;
+    char *at = (char *)0x10000;
+    size_t largest = 0;
     GlobalMemoryStatus(&status);
     pocket_bench("free_kb", (int)(status.dwAvailPhys / 1024));
+    /* The largest free piece of the 32 MB the process has. */
+    while (at < (char *)0x2000000 && VirtualQuery(at, &region, sizeof(region)) && region.RegionSize) {
+        if (region.State == MEM_FREE && region.RegionSize > largest)
+            largest = region.RegionSize;
+        at = (char *)region.BaseAddress + region.RegionSize;
+    }
+    pocket_bench("free_region_kb", (int)(largest / 1024));
 }
 
 /* The SD launcher leaves its own start and copy times in shared memory. */
@@ -100,6 +200,7 @@ char *pocket_bench_path_for(const char *name) {
 }
 
 void pocket_bench_save(void) {
+    save_samples();
     LARGE_INTEGER hz;
     char *path = pocket_bench_path_for("bench");
     FILE *file = path ? fopen(path, "w") : NULL;
