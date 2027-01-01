@@ -927,6 +927,11 @@ static struct map_rect_priv *map_rect_new_binfile(struct map_priv *map, struct m
 static void map_rect_destroy_binfile(struct map_rect_priv *mr) {
     while (pop_tile(mr))
         ;
+#ifdef TILE_INDEX
+    /* The first tile stays when the others are popped. */
+    if (mr->tiles[0].index)
+        mr->tiles[0].index->used--;
+#endif
 #ifdef DEBUG_SIZE
     dbg(lvl_debug, "size=%d kb", mr->size / 1024);
 #endif
@@ -1106,11 +1111,11 @@ static struct item *map_rect_get_item_do(struct map_rect_priv *mr, int drawing) 
     }
 }
 
-#if __BYTE_ORDER == __LITTLE_ENDIAN
 static struct item *map_rect_get_item_binfile(struct map_rect_priv *mr) {
     return map_rect_get_item_do(mr, 0);
 }
 
+#if __BYTE_ORDER == __LITTLE_ENDIAN
 #ifdef TILE_INDEX
 static struct item *map_rect_get_item_near_binfile(struct map_rect_priv *mr) {
     return map_rect_get_item_do(mr, 1);
