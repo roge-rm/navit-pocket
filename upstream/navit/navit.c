@@ -519,8 +519,11 @@ static void navit_redraw_route(struct navit *this_, struct route *route, struct 
     if (updated != route_status_path_done_new)
         return;
     if (this_->vehicle) {
+#ifndef HAVE_API_WIN32_CE
+        /* On Windows CE show the new route now instead of at the next fix. */
         if (this_->vehicle->follow_curr == 1)
             return;
+#endif
         if (this_->vehicle->follow_curr <= this_->vehicle->follow)
             this_->vehicle->follow_curr = this_->vehicle->follow;
     }
