@@ -120,6 +120,10 @@ struct display_context {
     struct transformation *trans;
     enum item_type type;
     int maxlen;
+    /* Room for maxlen points and widths, kept between items because freeing big blocks is slow on Windows CE. */
+    struct point *points;
+    int *widths;
+    int room;
 };
 
 #define HASH_SIZE 1024
@@ -2803,6 +2807,24 @@ static void display_context_free(struct display_context *dc) {
     dc->img = NULL;
 }
 
+static void display_context_free_room(struct display_context *dc) {
+    g_free(dc->points);
+    g_free(dc->widths);
+    dc->points = NULL;
+    dc->widths = NULL;
+    dc->room = 0;
+}
+
+/* Makes the point and width buffers fit maxlen. */
+static void display_context_make_room(struct display_context *dc) {
+    if (dc->room == dc->maxlen)
+        return;
+    display_context_free_room(dc);
+    dc->points = g_malloc(sizeof(*dc->points) * dc->maxlen);
+    dc->widths = g_malloc(sizeof(*dc->widths) * dc->maxlen);
+    dc->room = dc->maxlen;
+}
+
 static struct graphics_font *get_font(struct graphics *gra, int size) {
     if (size > 64)
         size = 64;
@@ -3219,8 +3241,9 @@ static void displayitem_draw(struct displayitem *di, struct layout *l, struct di
         width = g_alloca(sizeof(int) * dc->maxlen);
         pa = g_alloca(pa_buf_size);
     } else {
-        width = g_malloc(sizeof(int) * dc->maxlen);
-        pa = g_malloc(pa_buf_size);
+        display_context_make_room(dc);
+        width = dc->widths;
+        pa = dc->points;
     }
 
     while (di) {
@@ -3322,10 +3345,6 @@ static void displayitem_draw(struct displayitem *di, struct layout *l, struct di
 
         di = di->next;
     }
-    if (dc->maxlen >= ALLOCA_COORD_LIMIT) {
-        g_free(width);
-        g_free(pa);
-    }
 }
 /**
  * FIXME
@@ -3392,6 +3411,9 @@ void graphics_draw_itemgra(struct graphics *gra, struct itemgra *itm, struct tra
     dc.trans = t;
     dc.type = type_none;
     dc.maxlen = max_coord;
+    dc.points = NULL;
+    dc.widths = NULL;
+    dc.room = 0;
     while (es) {
         struct element *e = es->data;
         if (e->coord_count) {
@@ -3922,6 +3944,7 @@ void graphics_displaylist_destroy(struct displaylist *displaylist) {
     if (displaylist->dc.trans)
         transform_destroy(displaylist->dc.trans);
     xdisplay_free(displaylist);
+    display_context_free_room(&displaylist->dc);
     g_free(displaylist);
 }
 
@@ -4087,7 +4110,8 @@ int graphics_displayitem_within_dist(struct displaylist *displaylist, struct dis
     if (displaylist->dc.maxlen < ALLOCA_COORD_LIMIT) {
         pa = g_alloca(pa_buf_size);
     } else {
-        pa = g_malloc(pa_buf_size);
+        display_context_make_room(&displaylist->dc);
+        pa = displaylist->dc.points;
     }
 
     count =
@@ -4100,9 +4124,6 @@ int graphics_displayitem_within_dist(struct displaylist *displaylist, struct dis
     } else
         result = within_dist_polygon(p, pa, count, dist);
 
-    if (displaylist->dc.maxlen >= ALLOCA_COORD_LIMIT) {
-        g_free(pa);
-    }
     return result;
 }
 
