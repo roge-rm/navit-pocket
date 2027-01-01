@@ -39,7 +39,7 @@ typedef struct {
     unsigned long ahead, metres, seconds;
     char query[32];
     UIPlace destination, stops[7];
-    int stopCount, adding, scope, regionFailed;
+    int stopCount, adding, scope, regionFailed, tooLarge;
 } UI;
 
 void uiInit(UI *, Engine *, long x, long y);

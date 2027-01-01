@@ -304,7 +304,7 @@ void uiPaint(UI *a,void *c) {
         break;
     case Failed:
         header(a,c,14,"Route",0);
-        label(c,0,110,536,tr("No route found"),WHITE,1);
+        label(c,0,110,536,tr(a->tooLarge ? "Route too large" : "No route found"),WHITE,1);
         commands(a,c,"Map",0,0,"Back");
         break;
     default: listScreen(a,c);
@@ -369,6 +369,7 @@ static void pin(UI *a) {
 }
 
 static void plan(UI *a,UIPlace *p) {
+    int err;
     if (p!=&a->destination) {
         a->stopCount=1;
         a->stops[0]=*p;
@@ -381,7 +382,9 @@ static void plan(UI *a,UIPlace *p) {
     a->destination=*p;
     a->route=0;
     if (a->busy) a->busy(a->owner);
-    if (npItinerary(a->engine,a->startX,a->startY,a->stops,a->stopCount,a->prefs.mode)) {
+    err=npItinerary(a->engine,a->startX,a->startY,a->stops,a->stopCount,a->prefs.mode);
+    a->tooLarge=err==32;
+    if (err) {
         a->screen=Failed;
         return;
     }
@@ -400,7 +403,7 @@ static void plan(UI *a,UIPlace *p) {
 /* Recalculate only the unvisited part. Retry the old trip if a stop cannot be reached. */
 static void editTrip(UI *a,const UIPlace *extra,int remove,int mode) {
     UIPlace old[7];
-    int i,n=a->stopCount,first=npNextStop(a->engine),oldMode=a->prefs.mode;
+    int i,n=a->stopCount,first=npNextStop(a->engine),oldMode=a->prefs.mode,tooLarge;
     long x=a->startX,y=a->startY;
     for (i=0;i<n;i++) old[i]=a->stops[i];
     if (!a->pinned && a->valid) {
@@ -418,6 +421,7 @@ static void editTrip(UI *a,const UIPlace *extra,int remove,int mode) {
     a->stops[a->stopCount++]=a->destination;
     plan(a,&a->destination);
     if (a->route) return;
+    tooLarge=a->tooLarge;
     a->startX=x; a->startY=y;
     a->prefs.mode=oldMode;
     for (i=0;i<n;i++) a->stops[i]=old[i];
@@ -425,6 +429,7 @@ static void editTrip(UI *a,const UIPlace *extra,int remove,int mode) {
     plan(a,&a->destination);
     if (a->route && a->valid && !a->pinned)
         a->cue=npGuide(a->engine,a->fixX,a->fixY,&a->ahead,&a->metres,&a->seconds);
+    a->tooLarge=tooLarge;
     a->screen=Failed;
 }
 

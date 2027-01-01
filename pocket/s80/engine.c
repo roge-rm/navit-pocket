@@ -27,6 +27,13 @@ enum { CloseView, LocalView, WideView, VIEWS };
 #define CITY 2560
 #define STOPPED 99
 #define CROWDED(err) ((err)==19 || (err)==20)
+/* A crowded walking or cycling trip keeps the roads nearest the straight lines between its stops, as
+ * many as the route has junctions for. Nothing narrower than this, about 600 m either side in London. */
+#define CORRIDOR_ROADS 46000UL
+#define NARROWEST 1000
+
+/* From one stop to the next, in map units from the middle of the area with y down. */
+typedef struct { long x, y, dx, dy, length; } Leg;
 
 struct Engine {
     void *context;
@@ -46,9 +53,14 @@ struct Engine {
     long bounds[MAX_TILES][4];
     Word asked;
     int mode, idleStop, wide;
-    /* Where a view and a route last had more roads than fit, and how coarse that route became. */
-    Point crowded, jam;
-    int isCrowded, jammed;
+    /* Where a view last had more roads than fit. */
+    Point crowded;
+    int isCrowded;
+    /* The last crowded trip that worked, and the level it took. */
+    struct { long left, right, bottom, top; int mode, level; } jam;
+    /* How far from its legs a crowded walk keeps roads, or 0, and the roads sorted out so far. */
+    Word corridor, sorted;
+    Leg legs[7];
     /* Where the tiles for a new route were last read. */
     Point ready;
     Place expanded[RESULTS];
@@ -192,14 +204,15 @@ static int begin(Engine *e, Request *r, long x, long y, Word radius, Word least)
             if (!t) return 1;
             memset(t,0,sizeof(*t));
             r->turns=(Word)t;
-            if (!r->regional && radius<=6400 && !(t->extra[0]=(Word)e->alloc(BLOCK))) return 1;
+            if (!r->regional && (radius<=6400 || e->corridor) && !(t->extra[0]=(Word)e->alloc(BLOCK))) return 1;
         }
         r->cache[0]=(Word)e->alloc(BLOCK);
         if (!r->cache[0]) return 1;
         if (r->regional) for (i=REGIONAL_BLOCKS;i<CACHE_BLOCKS;i++)
             if (!(r->cache[i]=(Word)e->alloc(BLOCK))) return 1;
         r->mode=e->mode;
-        r->store=(Word)&e->store;
+        /* Kept tiles come in all at once, more than a crowded walk has room for. */
+        r->store=e->corridor ? 0 : (Word)&e->store;
         r->slack=!r->task ? 4608 : r->regional ? 4000 : 3616;
         /* Views read along a wide route would push out the tiles for the next one. */
         e->store.limit=r->coarse || (!r->task && e->wide && e->view->pathCount) ? 0 : STORE_BLOCKS;
@@ -209,7 +222,7 @@ static int begin(Engine *e, Request *r, long x, long y, Word radius, Word least)
     memset(r->held,0,sizeof(r->held));
     r->refs[0]=e->total-1;
     r->count=1;
-    e->index=e->known=e->left=0;
+    e->index=e->known=e->left=e->sorted=0;
     return 0;
 }
 
@@ -294,10 +307,10 @@ static int step(Engine *e, Request *r, int ahead) {
     PHASE_CLOCK
     if (!e->left) {
         Tile *t;
-        while (!r->task && e->index<r->count && heldTile(r,e->index)) e->index++;
+        while ((!r->task || e->corridor) && e->index<r->count && heldTile(r,e->index)) e->index++;
         if (e->index==r->count) return 0;
         r->index=e->index;
-        if (r->task==ROUTE_AREA) {
+        if (r->task==ROUTE_AREA && !e->corridor) {
             r->op=FETCH;
             err=entry(e,r,allocateBlock);
             e->index=r->index;
@@ -346,10 +359,99 @@ static int step(Engine *e, Request *r, int ahead) {
     return err;
 }
 
+static void setLegs(Engine *e, Request *r) {
+    Word i;
+    for (i=0;i+1<r->pointCount;i++) {
+        Leg *a=e->legs+i;
+        a->x=r->points[i].x-r->originX;
+        a->y=r->originY-r->points[i].y;
+        a->dx=r->points[i+1].x-r->points[i].x;
+        a->dy=r->points[i].y-r->points[i+1].y;
+        if (!a->dx && !a->dy) a->dx=1;
+        a->length=spanLength(a->dx,a->dy);
+    }
+}
+
+/* Whether a shape with these corners may reach into the corridor. */
+static int inCorridor(Engine *e, Word legs, const long *x, const long *y, int n) {
+    Word i;
+    for (i=0;i<legs;i++) {
+        Leg *a=e->legs+i;
+        long side=e->corridor*a->length, end=side+a->length*a->length;
+        int j,left=0,right=0,before=0,after=0;
+        for (j=0;j<n;j++) {
+            long u=x[j]-a->x, v=y[j]-a->y, along=u*a->dx+v*a->dy, across=v*a->dx-u*a->dy;
+            left+=across< -side; right+=across>side;
+            before+=along< -side; after+=along>end;
+        }
+        if (left<n && right<n && before<n && after<n) return 1;
+    }
+    return 0;
+}
+
+/* Keep the roads from a place in the list on that are in the corridor and can be used. */
+static void sortRoads(Engine *e, Request *r, Word from) {
+    Word i, kept=from, legs=r->pointCount-1;
+    for (i=from;i<r->lines;i++) {
+        Line *a=lineAt(r,i);
+        long x[2],y[2];
+        if (!(a->layer & (256U<<r->mode))) continue;
+        x[0]=a->x; x[1]=a->u; y[0]=a->y; y[1]=a->v;
+        if (!inCorridor(e,legs,x,y,2)) continue;
+        if (kept<i) *lineAt(r,kept)=*a;
+        kept++;
+    }
+    r->lines=e->sorted=kept;
+}
+
+/* The same for the turn rules, which don't count for walking. */
+static void sortTurns(Engine *e, Request *r) {
+    Turns *t=(Turns *)r->turns;
+    Word i, kept=0;
+    memset(t->heads,0,sizeof(t->heads));
+    for (i=0;r->mode<2 && i<t->used;i++) {
+        Turn *a=ruleAt(t,i),*b;
+        long *x=a->x+a->count-2, *y=a->y+a->count-2;
+        unsigned slot=turnBucket(*x,*y);
+        if (!inCorridor(e,r->pointCount-1,x,y,1)) continue;
+        b=ruleAt(t,kept++);
+        if (b!=a) *b=*a;
+        b->next=t->heads[slot];
+        t->heads[slot]=kept;
+    }
+    t->used=kept;
+}
+
+/* After each piece of a crowded walk, leave out what it doesn't need and narrow the corridor until
+ * the rest fits. Tiles that no longer reach into it aren't read. */
+static int thin(Engine *e, Request *r) {
+    Word i;
+    sortRoads(e,r,e->sorted);
+    while (r->lines>CORRIDOR_ROADS) {
+        if (e->corridor==NARROWEST) return 19;
+        e->corridor-=e->corridor/8;
+        if (e->corridor<NARROWEST) e->corridor=NARROWEST;
+        sortRoads(e,r,0);
+    }
+    if (((Turns *)r->turns)->used>RULE_LIMIT) sortTurns(e,r);
+    for (i=e->index+!!e->left;i<r->count;i++) if (!heldTile(r,i)) {
+        long *b=e->bounds[i], most=r->radius, x[4], y[4];
+        int j;
+        for (j=0;j<4;j++) {
+            long u=b[j&1 ? 2 : 0]-r->originX, v=r->originY-b[j&2 ? 3 : 1];
+            x[j]=u< -most ? -most : u>most ? most : u;
+            y[j]=v< -most ? -most : v>most ? most : v;
+        }
+        if (!inCorridor(e,r->pointCount-1,x,y,4)) ((Byte *)r->held)[i>>3]|=1<<(i&7);
+    }
+    return 0;
+}
+
 static int finish(Engine *e, Request *r) {
     int err=0;
     while (!err && e->index<r->count) {
         err=step(e,r,1);
+        if (!err && e->corridor) err=thin(e,r);
         if (!err && e->pause && e->index<r->count && e->pause(e->context)) err=STOPPED;
     }
     if (e->ahead) e->ahead(e->context,0,0);
@@ -668,10 +770,12 @@ static Word routeRadius(long span) {
     return span>11000 ? span/2+24000 : span>8000 ? span/2+900 : 5600;
 }
 
+/* Levels of a trip with more roads than fit. Driving keeps fewer small roads away from the stops at
+ * each one, walking and cycling have the corridor. Past 11000 units driving starts at the first. */
 int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
     Request *r,*view;
-    int err,i,full,coarse;
-    long left=x,right=x,bottom=y,top=y,span;
+    int err,i,full,level,first,known;
+    long left=x,right=x,bottom=y,top=y,span,slack;
     if (!e || !stops || count<1 || count>7 || mode<0 || mode>2) return 31;
     npClear(e);
     stop(e);
@@ -695,19 +799,29 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
     if (!r && makeRoom(e)) r=e->alloc(sizeof(*r));
     if (!r) return 32;
     memset(r,0,sizeof(*r));
-    /* Start the way the last crowded trip around here worked out. */
-    coarse=e->jammed && delta(x,e->jam.x)<4608 && delta(y,e->jam.y)<4608 ? e->jammed : 0;
+    first=level=span>11000;
+    /* A trip that takes in most of the last crowded one starts the way that one worked out. */
+    slack=(e->jam.right-e->jam.left>e->jam.top-e->jam.bottom ? e->jam.right-e->jam.left : e->jam.top-e->jam.bottom)/8;
+    known=e->jam.level>first && e->jam.mode==mode &&
+        left<=e->jam.left+slack && right>=e->jam.right-slack &&
+        bottom<=e->jam.bottom+slack && top>=e->jam.top-slack;
+    if (known) level=e->jam.level;
     for (;;) {
         Word radius=routeRadius(span);
         r->task=ROUTE_AREA;
-        r->regional=span>11000 || coarse;
-        r->coarse=coarse ? coarse-1 : 0;
-        if (coarse && span<=11000) radius=span/2+6000;
+        r->regional=level && !mode;
+        r->coarse=r->regional ? level-1 : 0;
+        if (r->regional && span<=11000) radius=span/2+6000;
         r->path=view->path;
         r->weights=view->weights;
         /* A wide area keeps roads by their distance from the stops. */
         setPoints(r,x,y,stops,count,mode);
-        err=loadArea(e,r,(left+right)/2,(bottom+top)/2,radius,0);
+        r->originX=(left+right)/2; r->originY=(bottom+top)/2;
+        /* This much covers the whole area, thin narrows it. */
+        e->corridor=level && mode ? 2*radius : 0;
+        if (e->corridor) setLegs(e,r);
+        err=loadArea(e,r,r->originX,r->originY,radius,0);
+        e->corridor=0;
         if (!err) err=calculate(e,r,x,y,stops,count,mode);
 #ifdef PALM_BENCH
         for (i=0;i<PHASES;i++) { view->spent[i]+=r->spent[i]; r->spent[i]=0; }
@@ -716,12 +830,23 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
         discard(e,r);
         if (!err || err==STOPPED) break;
         if (full && makeRoom(e)) continue;
-        /* Too many roads. Leave out more of the small ones away from the stops. */
-        if (full || coarse==3 || !(CROWDED(err) || err==32)) break;
-        coarse++;
-        e->jam.x=x; e->jam.y=y;
-        e->jammed=coarse;
+        if (full) break;
+        if (known && (err==31 || err==33)) {
+            /* The roads it needs may have been left out. */
+            known=e->jam.level=0;
+            level=first;
+            continue;
+        }
+        if (!(CROWDED(err) || err==32) || level==(mode ? 1 : 3)) break;
+        level++;
     }
+    if (!err && level>first) {
+        e->jam.left=left; e->jam.right=right;
+        e->jam.bottom=bottom; e->jam.top=top;
+        e->jam.mode=mode; e->jam.level=level;
+    }
+    /* The way there may be one of the roads left out. The last level can miss those at the stops too. */
+    if (CROWDED(err) || err==18 || (level>first && (err==31 || (err==33 && level==3)))) err=32;
     e->release(r);
     return err;
 }

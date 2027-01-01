@@ -100,6 +100,7 @@ const char *npText(int french,const char *english) {
         {"Rescan","Actualiser"},
         {"Route from map centre","Trajet depuis le centre de la carte"},
         {"Route here","Aller ici"},
+        {"Route too large","Trajet trop long"},
         {"Route unavailable","Trajet indisponible"},
         {"Route","Trajet"},
         {"Satellites used","Satellites utilis\351s"},

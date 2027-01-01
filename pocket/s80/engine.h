@@ -40,7 +40,7 @@ const char *npResult(Engine *e, int index, long *x, long *y);
 unsigned long npMetres(long x, long y, long destX, long destY);
 /* Modes are driving, cycling and walking in that order. */
 int npRoute(Engine *e, long x, long y, long destX, long destY, int mode);
-/* One to seven stops including the final destination. */
+/* One to seven stops including the final destination. Returns 32 if the trip is too large. */
 int npItinerary(Engine *,long x,long y,const UIPlace *stops,int count,int mode);
 int npNextStop(Engine *);
 #ifdef PALM_BENCH

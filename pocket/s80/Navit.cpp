@@ -343,10 +343,15 @@ public:
     }
     int Key(int key,int repeated) {
         if (iLoading || iDropKeys || iRouting) return 0;
-        if (iBusy) {
-            if (iKeyCount<8 && !(repeated && iKeyCount && iKeys[iKeyCount-1]==key)) iKeys[iKeyCount++]=key;
+        // Keys that are still waiting go first.
+        if (iBusy || iKeyCount) {
+            if (iKeyCount<EKeys && !(repeated && iKeyCount && iKeys[iKeyCount-1]==key)) iKeys[iKeyCount++]=key;
+            if (!iBusy) Done();
             return 0;
         }
+        return Press(key);
+    }
+    int Press(int key) {
 #ifdef PALM_BENCH
         if (key=='/') {
             for (TInt n=0;n<10;n++) { MARK('b',n); Refresh(); MARK('e',n); }
@@ -384,6 +389,8 @@ public:
         if (iRouting) {
             iRouting=EFalse;
             iDropKeys=ETrue;
+            // These were meant for the screen before the route, as the ones pressed during it.
+            iKeyCount=0;
             iIdle->Start(TCallBack(Ready,this));
         }
         Refresh();
@@ -425,7 +432,9 @@ private:
     CPeriodic *iTimer,*iPause;
     CIdle *iAhead,*iLater,*iBreath;
     TUint iBreathed;
-    int iKeys[8],iKeyCount;
+    // Enough to type a whole search while the map loads.
+    enum { EKeys=64 };
+    int iKeys[EKeys],iKeyCount;
     long iSeenX,iSeenY;
     TUint iMoved;
     RFile iDemo;
@@ -496,8 +505,8 @@ TInt CNavitView::Later(TAny *ptr) {
         int key=v->iKeys[0];
         v->iKeyCount--;
         for (int i=0;i<v->iKeyCount;i++) v->iKeys[i]=v->iKeys[i+1];
-        quit=v->Key(key,0);
-        // Key only starts this again if it painted.
+        quit=v->Press(key);
+        // Press only starts this again if it painted.
         if (!quit) v->Done();
     }
     if (quit) v->iApp->CloseL();
