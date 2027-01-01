@@ -380,7 +380,7 @@ static UInt32 step(App *a) {
         r->method = t->method;
         r->crc = t->crc;
         skip = a->index ? 44 : 35;
-        if (!a->left || r->size > 16UL*1024*1024 || (r->size & 3) ||
+        if (!a->left || a->left >= a->dir || r->size > 16UL*1024*1024 || (r->size & 3) ||
             a->offset >= a->dir || a->left+skip > a->dir-a->offset) return 24;
         r->op = DECODE;
         r->begin = 1;
