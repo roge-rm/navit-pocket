@@ -137,13 +137,23 @@ static void raster16_line(const struct raster16 *r, struct point a, struct point
 /* Fills a triangle or a rectangle at any angle. The corners are in sixteenths of a pixel. */
 static void raster16_convex(const struct raster16 *r, const struct point *p, int count, unsigned short c) {
     short left[RASTER16_WIDE_LIMIT], right[RASTER16_WIDE_LIMIT];
-    int top = p[0].y, bottom = p[0].y, i, y;
+    int top = p[0].y, bottom = p[0].y, least = p[0].x, most = p[0].x, i, y;
+    /* Opposite sides of a rectangle have the same slope. */
+    int run[2] = {0, 0}, drop[2] = {0, 0}, steps[2] = {0, 0}, parts[2] = {0, 0};
     for (i = 1; i < count; i++) {
         if (top > p[i].y)
             top = p[i].y;
         if (bottom < p[i].y)
             bottom = p[i].y;
+        if (least > p[i].x)
+            least = p[i].x;
+        if (most < p[i].x)
+            most = p[i].x;
     }
+    /* Most corners are too thin to reach a pixel, or are off to one side. */
+    if ((top + 15) >> 4 == (bottom + 15) >> 4 || (least + 15) >> 4 == (most + 15) >> 4 || bottom <= 0 || most <= 0
+        || top > r->height * 16 || least > r->width * 16)
+        return;
     top = top > 0 ? (top + 15) >> 4 : 0;
     bottom = (bottom + 15) >> 4;
     if (bottom > r->height)
@@ -176,12 +186,20 @@ static void raster16_convex(const struct raster16 *r, const struct point *p, int
             rest -= unit;
             x++;
         }
-        step = across / high;
-        part = (across - step * high) * 16;
-        if (part < 0) {
-            part += unit;
-            step--;
+        if (across != run[i & 1] || high != drop[i & 1]) {
+            step = across / high;
+            part = (across - step * high) * 16;
+            if (part < 0) {
+                part += unit;
+                step--;
+            }
+            run[i & 1] = across;
+            drop[i & 1] = high;
+            steps[i & 1] = step;
+            parts[i & 1] = part;
         }
+        step = steps[i & 1];
+        part = parts[i & 1];
         for (y = first; y < last; y++) {
             if (left[y] > x)
                 left[y] = x;
@@ -251,27 +269,31 @@ static inline void raster16_lines(const struct raster16 *r, const struct point *
 /* The outline of a shape with a wide pen. The outside of each corner is cut straight across. */
 static void raster16_wide_outline(const struct raster16 *r, const struct point *p, int count, int width,
                                   unsigned short c) {
-    int i, j, side;
-    for (i = 0; i < count; i++) {
-        struct point from = p[i ? i - 1 : count - 1], at = p[i], to, half, next, corner[3];
-        if (from.x == at.x && from.y == at.y)
-            continue;
-        half = raster16_half(from, at, width);
+    int i, last = count - 1, next;
+    struct point half;
+    /* Starts with the line that ends at the first point, leaving out points on top of the one before. */
+    while (last > 0 && p[last].x == p[0].x && p[last].y == p[0].y)
+        last--;
+    if (last <= 0)
+        return;
+    half = raster16_half(p[last], p[0], width);
+    for (i = 0; i <= last; i = next) {
+        struct point from = p[i ? i - 1 : last], at = p[i], to, after, corner[3];
+        int side;
         raster16_wide_line(r, from, at, half, c);
-        j = i;
-        do
-            j = j + 1 < count ? j + 1 : 0;
-        while (p[j].x == at.x && p[j].y == at.y);
-        to = p[j];
-        next = raster16_half(at, to, width);
+        for (next = i + 1; next <= last && p[next].x == at.x && p[next].y == at.y; next++)
+            ;
+        to = p[next <= last ? next : 0];
+        after = raster16_half(at, to, width);
         side = (at.x - from.x) * (to.y - at.y) - (at.y - from.y) * (to.x - at.x) > 0 ? -1 : 1;
         corner[0].x = at.x * 16;
         corner[0].y = at.y * 16;
         corner[1].x = corner[0].x + side * half.x;
         corner[1].y = corner[0].y + side * half.y;
-        corner[2].x = corner[0].x + side * next.x;
-        corner[2].y = corner[0].y + side * next.y;
+        corner[2].x = corner[0].x + side * after.x;
+        corner[2].y = corner[0].y + side * after.y;
         raster16_convex(r, corner, 3, c);
+        half = after;
     }
 }
 
