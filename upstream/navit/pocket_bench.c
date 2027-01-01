@@ -28,8 +28,8 @@ bench_tick pocket_bench_now(void) {
     return now.QuadPart;
 }
 
-/* Samples where the main thread is every 2 ms, for 25 s after a destination is set or the route is
- * updated. Only runs when profile.txt is beside the settings. Decode with wm_profile.py and the unstripped program. */
+/* Samples where the main thread is every 2 ms, for 110 s after launch and 25 s after a destination is set or
+ * the route is updated. Only runs when profile.txt is beside the settings. Decode with wm_profile.py and the unstripped program. */
 #define SAMPLES 60000
 static struct {
     unsigned at, pc, lr, from;
@@ -96,6 +96,7 @@ static void pocket_bench_profile(void) {
     if (path && file_exists(path))
         samples = VirtualAlloc(NULL, SAMPLES * sizeof(*samples), MEM_COMMIT, PAGE_READWRITE);
     g_free(path);
+    sample_until = GetTickCount() + 110000;
     if (samples)
         CreateThread(NULL, 0, sampler, (HANDLE)GetCurrentThreadId(), 0, NULL);
 }
@@ -124,7 +125,7 @@ static void put(bench_tick at, const char *name, int value, unsigned count) {
 }
 
 void pocket_bench(const char *name, int value) {
-    if (!strcmp(name, "destination") && !samples)
+    if ((!strcmp(name, "modules") || !strcmp(name, "destination")) && !samples)
         pocket_bench_profile();
     if (!strcmp(name, "destination") || !strcmp(name, "route_update"))
         sample_until = GetTickCount() + 25000;
