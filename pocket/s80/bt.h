@@ -12,11 +12,13 @@ public:
         CBtGps *self=new(ELeave) CBtGps(ui,refresh);
         CleanupStack::PushL(self);
         self->iClock=CPeriodic::NewL(EPriorityLow);
+        self->iShow=CPeriodic::NewL(EPriorityLow);
         CleanupStack::Pop(self);
         return self;
     }
     ~CBtGps() {
         delete iClock;
+        delete iShow;
 #ifdef PALM_BENCH
         delete iFeeder;
         delete iFeed;
@@ -51,9 +53,7 @@ public:
             while (i<iFeed->Length()) {
                 char c=(*iFeed)[i++];
                 if (gpsByte(&iUi,&iParser,c)) {
-                    iLast.UniversalTime();
-                    iUi.btAge=iRetries=0;
-                    iDirty=ETrue;
+                    Parsed();
                     benchMark('f',iUi.fixX);
                 }
                 if (c=='\n') break;
@@ -209,6 +209,7 @@ private:
     }
     void Stop(TInt err) {
         iClock->Cancel();
+        iShow->Cancel();
 #ifdef PALM_BENCH
         if (iFeeder) iFeeder->Cancel();
 #endif
@@ -335,15 +336,41 @@ private:
         } else if (!iBuffer.Length()) Failed(KErrEof);
         else {
             for (TInt n=0;n<iBuffer.Length();n++)
-                if (gpsByte(&iUi,&iParser,(char)iBuffer[n])) {
-                    iLast.UniversalTime();
-                    iUi.btAge=iRetries=0;
-                    iDirty=ETrue;
-                }
+                if (gpsByte(&iUi,&iParser,(char)iBuffer[n])) Parsed();
             Receive();
             return;
         }
         iRefresh.CallBack();
+    }
+    // Wait a moment for the rest of a burst, but not long enough to hold up a steady stream.
+    void Parsed() {
+        iLast.UniversalTime();
+        iUi.btAge=iRetries=0;
+        iDirty=ETrue;
+        TUint now=User::TickCount();
+        if (!iShow->IsActive()) iBurst=now;
+        else if (now-iBurst>6) return;
+        else iShow->Cancel();
+        ShowSoon();
+    }
+    void ShowSoon() {
+        iDue=User::TickCount()+5;
+        iShow->Start(50000,1000000,TCallBack(Show,this));
+    }
+    static TInt Show(TAny *ptr) {
+        ((CBtGps *)ptr)->ShowFix();
+        return 0;
+    }
+    void ShowFix() {
+        iShow->Cancel();
+        // After the UI was blocked, newer sentences are still waiting in the socket.
+        if ((TInt)(User::TickCount()-iDue)>6) {
+            iBurst=User::TickCount();
+            ShowSoon();
+        } else if (iDirty) {
+            iDirty=EFalse;
+            iRefresh.CallBack();
+        }
     }
     static TInt Tick(TAny *ptr) {
         return ((CBtGps *)ptr)->Watch();
@@ -362,10 +389,10 @@ private:
             if (iTicks>=5*iRetries) Discover(); else return 1;
             break;
         case BtReading:
-            // Coalesce RMC and GGA redraws. Void fixes still count as data.
+            // New fixes are shown by iShow. This shows the loss of one.
             CheckAge();
             if (iUi.btAge>=30) Failed(KErrTimedOut);
-            else if (!iDirty) return 1;
+            else if (!iDirty || iShow->IsActive()) return 1;
             iDirty=EFalse;
             break;
         default: return 0;
@@ -375,7 +402,8 @@ private:
     }
     UI &iUi;
     TCallBack iRefresh;
-    CPeriodic *iClock;
+    CPeriodic *iClock,*iShow;
+    TUint iBurst,iDue;
     RNotifier iPicker;
     TBTDeviceSelectionParamsPckg iParams;
     TBTDeviceResponseParamsPckg iReply;
