@@ -1,6 +1,6 @@
 /* Marks are kept in memory and written to the card on exit. They are in 10 ms
  * ticks, so short operations are timed from the emulator's frames instead. */
-#define MARKS 1400
+#define MARKS 1800
 #define FEED_LIMIT 24576UL
 /* The launcher code resource is full, so these go in a second one. */
 #define FAR __attribute__((section("bench")))
