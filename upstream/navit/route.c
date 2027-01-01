@@ -1447,29 +1447,82 @@ static void route_candidate_set(struct route_graph *graph, struct route_graph_po
     c->cost = cost;
 }
 
-/* Points and segments are only ever freed all at once. A block is one 64 KiB region of a WinCE process. */
+/* Points and segments are only ever freed all at once. */
 #define ROUTE_BLOCK_BYTES (65536 - 64)
+#define ROUTE_BLOCK_HEADER (4 * sizeof(void *))
 
 struct route_block {
     struct route_block *next;
-    int used;
-    union {
-        void *align;
-        char bytes[ROUTE_BLOCK_BYTES - 2 * sizeof(void *)];
-    } u;
+    unsigned used;
+    unsigned size; /* bytes after the header that have memory */
+    unsigned most; /* what `size` can grow to */
 };
+
+#ifdef HAVE_API_WIN32_CE
+/* Windows CE puts reservations of 2 MB or more outside the 32 MB the program has for everything else, tiles included. */
+#    define ROUTE_RESERVE (2 * 1024 * 1024)
+#    define ROUTE_SHARED 0x42000000U
+
+static struct route_block *route_block_reserve(void) {
+    char *at = VirtualAlloc(NULL, ROUTE_RESERVE, MEM_RESERVE, PAGE_NOACCESS);
+    struct route_block *block;
+    if (!at)
+        return NULL;
+    if ((unsigned)at < ROUTE_SHARED || !VirtualAlloc(at, 65536, MEM_COMMIT, PAGE_READWRITE)) {
+        VirtualFree(at, 0, MEM_RELEASE);
+        return NULL;
+    }
+    block = (struct route_block *)at;
+    block->size = 65536 - ROUTE_BLOCK_HEADER;
+    block->most = ROUTE_RESERVE - ROUTE_BLOCK_HEADER;
+    return block;
+}
+
+static int route_block_grow(struct route_block *block) {
+    if (block->size == block->most
+        || !VirtualAlloc((char *)block + ROUTE_BLOCK_HEADER + block->size, 65536, MEM_COMMIT, PAGE_READWRITE))
+        return 0;
+    block->size += 65536;
+    return 1;
+}
+#endif
+
+static struct route_block *route_block_new(void) {
+    struct route_block *block;
+#ifdef HAVE_API_WIN32_CE
+    if ((block = route_block_reserve()))
+        return block;
+#endif
+    block = g_malloc(ROUTE_BLOCK_BYTES);
+    block->size = block->most = ROUTE_BLOCK_BYTES - ROUTE_BLOCK_HEADER;
+    return block;
+}
+
+static void route_block_free(struct route_block *block) {
+#ifdef HAVE_API_WIN32_CE
+    if ((unsigned)block >= ROUTE_SHARED) {
+        VirtualFree(block, 0, MEM_RELEASE);
+        return;
+    }
+#endif
+    g_free(block);
+}
 
 static void *route_block_alloc(struct route_block **blocks, int size) {
     struct route_block *block = *blocks;
     void *ret;
     size = (size + sizeof(void *) - 1) & ~(sizeof(void *) - 1);
-    if (!block || block->used + size > sizeof(block->u.bytes)) {
-        block = g_malloc(sizeof(*block));
+#ifdef HAVE_API_WIN32_CE
+    if (block && block->used + size > block->size)
+        route_block_grow(block);
+#endif
+    if (!block || block->used + size > block->size) {
+        block = route_block_new();
         block->next = *blocks;
         block->used = 0;
         *blocks = block;
     }
-    ret = block->u.bytes + block->used;
+    ret = (char *)block + ROUTE_BLOCK_HEADER + block->used;
     block->used += size;
     return ret;
 }
@@ -1478,7 +1531,7 @@ static void route_blocks_free(struct route_block **blocks) {
     while (*blocks) {
         struct route_block *block = *blocks;
         *blocks = block->next;
-        g_free(block);
+        route_block_free(block);
     }
 }
 
@@ -3173,8 +3226,9 @@ static int route_graph_point_is_newer(struct route_graph *this, struct route_gra
                                       struct route_graph_point *b) {
     struct route_block *block;
     for (block = this->point_blocks; block; block = block->next) {
-        int has_a = (char *)a >= block->u.bytes && (char *)a < block->u.bytes + block->used;
-        int has_b = (char *)b >= block->u.bytes && (char *)b < block->u.bytes + block->used;
+        const char *start = (char *)block + ROUTE_BLOCK_HEADER, *end = start + block->used;
+        int has_a = (char *)a >= start && (char *)a < end;
+        int has_b = (char *)b >= start && (char *)b < end;
         if (has_a || has_b)
             return has_a && (!has_b || a > b);
     }
