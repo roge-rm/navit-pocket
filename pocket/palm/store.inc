@@ -21,7 +21,7 @@ typedef struct {
 } Kit;
 typedef char KitFits[sizeof(Kit) <= 4*STORE_WORDS ? 1 : -1];
 
-static Kit *kitOf(Request *r) {
+static Kit *storage(Request *r) {
     Kit *k;
     Word i;
     if (!r->store) return 0;
@@ -43,9 +43,14 @@ static void dropBlock(Kit *k, Word block) {
     for (i=0; i<KEPT; i++) if (k->kept[i].id != NO_TILE && (k->kept[i].blocks & (1U<<block))) k->kept[i].id = NO_TILE;
 }
 
+/* The stored tiles use the full margin. Keep the blocks available to the heap. */
+static Kit *kitOf(Request *r) {
+    return swap(r->regional) == REGIONAL_TIGHT ? 0 : storage(r);
+}
+
 /* Give a block back when the heap runs out. */
 static Word storeBlock(Request *r) {
-    Kit *k = kitOf(r);
+    Kit *k = storage(r);
     Store *s;
     Word i, n;
     if (!k) return 0;

@@ -91,10 +91,11 @@ static void benchRoute(RFs &fs,Engine *engine) {
 // The same bookmarks and settings on every device.
 static void benchPlaces(UI &ui) {
     static const UIPlace spots[]={{-12678211,6630900,"Airside Link NE"},{-12629973,7032240,"Edmonton Airport"},
-                                  {-13766,6708214,"Kings Cross"}};
+                                  {-13766,6708214,"Kings Cross"},{-12619650,7076749,"Edmonton"}};
     Mem::FillZ(&ui.prefs,sizeof(ui.prefs));
-    ui.prefs.saved.count=3;
+    ui.prefs.saved.count=4;
     ui.prefs.saved.places[0]=spots[0];
     ui.prefs.saved.places[1]=spots[1];
     ui.prefs.saved.places[2]=spots[2];
+    ui.prefs.saved.places[3]=spots[3];
 }

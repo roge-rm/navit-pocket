@@ -53,7 +53,7 @@ struct Engine {
     Tile tiles[MAX_TILES];
     long bounds[MAX_TILES][4];
     Word asked;
-    int mode, idleStop, wide;
+    int mode, idleStop, wide, extendView;
     /* Where a view last had more roads than fit. */
     Point crowded;
     int isCrowded;
@@ -556,7 +556,7 @@ static Word areaFor(Engine *e,long x,long y,int extent) {
     Word radius=radiusFor(extent);
     if (radius!=4608 || !inCrowd(e,x,y)) return radius;
     if (extent>4000) return 2*extent+1024;
-    return extent+384<CITY ? CITY : extent+384;
+    return extent+576<CITY ? CITY : extent+576;
 }
 
 static int covers(Engine *e,Request *r,long x,long y,int extent) {
@@ -590,7 +590,11 @@ int npView(Engine *e, int w, int h, long x, long y, int shift) {
     int err=-1,extent;
     if (!e || w<1 || h<1 || w>640 || h>640 || shift<0 || shift>5) return 1;
     extent=reach(w,h,shift);
-    r=findView(e,x,y,extent);
+    /* A tall movement can still fit the much shorter side of a landscape map. */
+    r=e->view;
+    if (!r->count || r->radius>5000 || delta(r->originX,x)+(((w/2)+4)<<shift)>(long)r->radius ||
+        delta(r->originY,y)+(((h/2)+4)<<shift)>(long)r->radius)
+        r=findView(e,x,y,extent);
     if (r) { show(e,r); return 0; }
     MARK('o',areaFor(e,x,y,extent));
     r=e->next;
@@ -755,7 +759,8 @@ static int calculate(Engine *e,Request *r,long x,long y,const UIPlace *stops,int
 #ifdef PALM_BENCH
         view->gap=r->gap;
 #endif
-        e->wide=r->regional && !r->coarse;
+        e->wide=r->regional==1 && !r->coarse;
+        e->extendView=e->wide && view->radius==CITY;
         e->ready=view->points[0];
     }
     return err;
@@ -773,7 +778,7 @@ static Word routeRadius(long span) {
 
 /* Levels of a trip with more roads than fit. Driving keeps fewer small roads away from the stops at
  * each one, walking and cycling have the corridor. Past 11000 units driving starts at the first. */
-int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
+static int itinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode,int rerouting) {
     Request *r,*view;
     int err,i,full,level,first,known,tried=0;
     long left=x,right=x,bottom=y,top=y,span,slack;
@@ -806,12 +811,21 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
     known=e->jam.level>first && e->jam.mode==mode &&
         left<=e->jam.left+slack && right>=e->jam.right-slack &&
         bottom<=e->jam.bottom+slack && top>=e->jam.top-slack;
+    /* After a missed turn a shorter trip in the same city can still need the regional roads. */
+    if (rerouting && !mode && e->jam.level==1 && !e->jam.mode && e->wide && !first &&
+        count==1 && e->view->pointCount==2 &&
+        stops[0].x==e->view->points[1].x && stops[0].y==e->view->points[1].y &&
+        delta(x,e->ready.x)<1500 && delta(y,e->ready.y)<1500) known=1;
     if (known) level=e->jam.level;
     for (;;) {
         Word radius=routeRadius(span);
         r->task=ROUTE_AREA;
         r->regional=level && !mode;
         r->coarse=r->regional ? level-1 : 0;
+        if (level>=4) {
+            r->regional=REGIONAL_TIGHT;
+            r->coarse=level-4;
+        }
         if (r->regional && span<=11000) radius=span/2+6000;
         r->path=view->path;
         r->weights=view->weights;
@@ -843,19 +857,26 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
             tried=0;
             continue;
         }
-        if (!(CROWDED(err) || err==32) || level==(mode ? 1 : 3)) break;
-        level++;
+        if (level==4 && span<=50000 && (CROWDED(err) || err==31 || err==32 || err==33)) level=5;
+        else if (first && (level==2 || level==3) && (err==31 || err==33)) level=4;
+        else if ((CROWDED(err) || err==32) && level<(mode ? 1 : first ? 4 : 3)) level++;
+        else break;
         tried=0;
     }
-    if (!err && level>first) {
+    /* Nearby trips can need roads beyond the tighter margin. */
+    if (!err && level>first && level<4) {
         e->jam.left=left; e->jam.right=right;
         e->jam.bottom=bottom; e->jam.top=top;
         e->jam.mode=mode; e->jam.level=level;
     }
     /* The way there may be one of the roads left out. The last level can miss those at the stops too. */
-    if (CROWDED(err) || err==18 || (level>first && (err==31 || (err==33 && level==3)))) err=32;
+    if (CROWDED(err) || err==18 || (level>first && (err==31 || (err==33 && level>=3)))) err=32;
     e->release(r);
     return err;
+}
+
+int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
+    return itinerary(e,x,y,stops,count,mode,0);
 }
 
 int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
@@ -878,7 +899,7 @@ int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
     was.mode=e->mode; was.nextStop=e->nextStop;
     memcpy(copy,e->path,points*sizeof(Point));
     memcpy(copy+points*sizeof(Point),e->weights,points);
-    err=npItinerary(e,x,y,stops,count,mode);
+    err=itinerary(e,x,y,stops,count,mode,1);
     if (!err && npGuide(e,x,y,0,0,0)<0) err=31;
     if (err) {
         memcpy(&e->view->path,was.state,sizeof(was.state));
@@ -937,6 +958,11 @@ int npIdle(Engine *e, int w, int h, int shift, int still, int onMap) {
         long most=still ? room/8 : room/2;
         if (onMap && room>0 && (delta(x,v->originX)>most || delta(y,v->originY)>most))
             radius=v->radius<CITY ? areaFor(e,x,y,extent) : v->radius;
+        /* Give the small first view room for side streets while the driver is still. */
+        if (e->extendView && still && onMap && v->pathCount && v->radius==CITY && extent<CITY) {
+            e->extendView=0;
+            radius=CITY+192;
+        }
         for (i=4;still && !radius && i<6;i++) {
             Word size=areaFor(e,x,y,reach(w,h,i));
             if (!findView(e,x,y,reach(w,h,i)) && (onMap || viewOf(size)!=viewOf(v->radius))) {

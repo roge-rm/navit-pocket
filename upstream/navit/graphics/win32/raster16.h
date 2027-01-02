@@ -170,6 +170,37 @@ static void raster16_convex(const struct raster16 *r, const struct point *p, int
     bottom = (bottom + 15) >> 4;
     if (bottom > r->height)
         bottom = r->height;
+    /* Short road edges and their joins repeat at different places. Keep their unclipped row spans
+     * relative to the first corner. Drawing runs on the UI thread. */
+    struct spans {
+        int dx, dy, ex, ey, fx, fy;
+        signed char left[12], right[12];
+    };
+    static struct spans saved[512];
+    struct spans *save = NULL;
+    int origin = p[0].x >> 4;
+    if (bottom - top <= 12 && top > 0 && bottom < r->height && least >= 0 && most <= r->width * 16
+        && most - least <= 1024) {
+        int dx = p[1].x - p[0].x, dy = p[1].y - p[0].y;
+        int ex = p[2].x - p[0].x, ey = p[2].y - p[0].y;
+        int fx = (count == 3 ? 1 : 17) + (p[0].x & 15), fy = p[0].y & 15;
+        save = &saved[((unsigned)dx * 19 + dy * 37 + ex * 43 + ey * 71 + fx) % 512];
+        /* For rectangles the fourth corner follows from the other three. Triangles start at a whole pixel. */
+        if (save->fx == fx && save->fy == fy && save->dx == dx && save->dy == dy && save->ex == ex && save->ey == ey) {
+            int x;
+            row = r->pixels + top * r->stride + origin;
+            for (i = 0; i < bottom - top; i++, row += r->stride)
+                for (x = save->left[i]; x < save->right[i]; x++)
+                    row[x] = c;
+            return;
+        }
+        save->dx = dx;
+        save->dy = dy;
+        save->ex = ex;
+        save->ey = ey;
+        save->fx = fx;
+        save->fy = fy;
+    }
     /* Each row crosses one side that goes down and one that goes up. */
     for (i = 0; i < count; i++) {
         const struct point *a = &p[i ? i - 1 : count - 1], *b = &p[i], *t;
@@ -227,6 +258,10 @@ static void raster16_convex(const struct raster16 *r, const struct point *p, int
             from = 0;
         if (to > r->width)
             to = r->width;
+        if (save) {
+            save->left[y - top] = from - origin;
+            save->right[y - top] = to - origin;
+        }
         if (to - from > 8)
             raster16_span(row + from, to - from, c);
         else

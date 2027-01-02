@@ -23,7 +23,7 @@ To update, quit Navit and replace just `Navit.prc`. Favourites, history and sett
 
 Drag to pan or tap the right edge to show the zoom buttons. Tap **+** or **−** to zoom or use the up and down keys. The buttons hide after four seconds. Tap **Zoom** under **Menu** → **Settings** to keep them on screen.
 
-Zooming out over a very dense city such as central London can show **Map error**. Zoom in again to get the map back.
+When you zoom out in a dense city, the map may show only the main roads. Zoom in to see the smaller streets.
 
 The top row of **Menu** opens the map, travel modes and route, then has the power button to quit.
 

@@ -1,7 +1,7 @@
 /* Limits of the area being loaded in native byte order, and how far it has come. */
 typedef struct {
     int cx, cy, radius, points, px[8], py[8], west, east, south, north, slack;
-    Word task, access, used, count;
+    Word task, access, used, count, tight;
 #ifdef NP_NATIVE_WORDS
     Word coarse;
 #endif
@@ -26,6 +26,7 @@ static void startLoad(Request *r, Load *l) {
 #ifdef NP_NATIVE_WORDS
     l->coarse = r->coarse;
 #endif
+    l->tight = swap(r->regional) == REGIONAL_TIGHT;
     l->points = r->regional ? swap(r->pointCount) : 0;
     l->west = l->south = 20015087;
     l->east = l->north = -20015087;
@@ -41,6 +42,20 @@ static void startLoad(Request *r, Load *l) {
 /* Keep local streets near the stops and larger roads between them. */
 static int boxDetail(const Load *l, int left, int bottom, int right, int top) {
     int i, detail = -1;
+#ifdef NP_NATIVE_WORDS
+    /* In a dense city keep connecting streets between the stops, including roundabouts. */
+    if (l->tight && l->coarse) {
+        if (left > l->east+3200 || right < l->west-3200 ||
+            bottom > l->north+3200 || top < l->south-3200) return -1;
+        for (i=0; i<l->points; i++)
+            if (left <= l->px[i]+1500 && right >= l->px[i]-1500 &&
+                bottom <= l->py[i]+1500 && top >= l->py[i]-1500) return 18;
+        return 9;
+    }
+#endif
+    /* On a crowded trip keep the streets near each stop and cut back the outer margin. */
+    if (l->tight && (left > l->east+8000 || right < l->west-8000 ||
+                     bottom > l->north+8000 || top < l->south-8000)) return -1;
     for (i=0; i<l->points; i++) {
         int px = l->px[i], py = l->py[i];
         int dx = left > px ? left-px : px-right;

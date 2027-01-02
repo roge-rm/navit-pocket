@@ -51,6 +51,7 @@ const char *npText(int french,const char *english) {
         {"Find","Chercher"},
         {"Finding serial port","Recherche du port s\351rie"},
         {"GPS demo","D\351mo GPS"},
+        {"GPS disconnected","GPS d\351connect\351"},
         {"GPS fix","Position GPS"},
         {"Guidance paused","Guidage en pause"},
         {"History","Historique"},

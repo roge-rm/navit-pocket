@@ -42,7 +42,7 @@ def transform(source: bytes) -> bytes:
     for status, icon, label in ((-1, "no_route", "No route found"),
                                 (1, "position_wait", "Waiting for GPS"),
                                 (2, "calculating", "Calculating route"),
-                                (3, "recalculating", "Recalculating route")):
+                                (3, "recalculating", "Rerouting...")):
         when = f"navigation.guidance_status=={status}"
         add("navigation_status", 0, 0, "20%", 44, when,
             icon_w="32", icon_h="32", icon_src=f"status_{icon}_wh")

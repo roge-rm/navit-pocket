@@ -768,6 +768,11 @@ static void route_path_update_done(struct route *this, int new_graph) {
             route_status.u.num = route_status_path_done_incremental;
         else
             route_status.u.num = route_status_path_done_new;
+    } else if (new_graph && this->graph->busy && this->graph->compact && !this->graph->failed) {
+        /* A short drive can still need a long detour. Let the flood return before freeing its graph. */
+        this->link_path = 0;
+        this->graph->retry = this;
+        return;
     } else
         route_status.u.num = route_status_not_found;
     this->link_path = 0;
@@ -1029,7 +1034,8 @@ static struct map_selection *route_rect_add(struct map_selection *sel, int order
  * @param count number of route points
  * @param proifle vehicleprofile
  */
-static struct map_selection *route_calc_selection(struct coord *c, int count, struct vehicleprofile *profile) {
+static struct map_selection *route_calc_selection(struct coord *c, int count, struct vehicleprofile *profile,
+                                                  int *compact) {
     struct map_selection *ret = NULL;
     int i;
     struct coord_rect r;
@@ -1045,6 +1051,21 @@ static struct map_selection *route_calc_selection(struct coord *c, int count, st
     depth = profile->route_depth;
     if (!depth)
         depth = "4:25%,8:40000,18:10000";
+#ifdef HAVE_API_WIN32_CE
+    /* On short drives leave room to redraw the map while building the graph.
+     * Keep all streets within 2000 map units of each stop. */
+    if (compact && r.rl.x - r.lu.x <= 10000 && r.lu.y - r.rl.y <= 10000
+        && !strcmp(depth, "4:10%,8:20000,12:6000,18:2000")) {
+        MEMORYSTATUS memory = {sizeof(memory)};
+        GlobalMemoryStatus(&memory);
+        if (memory.dwAvailPhys < 20 * 1024 * 1024) {
+            *compact = 1;
+            depth = r.rl.x - r.lu.x <= 2000 && r.lu.y - r.rl.y <= 2000
+                        ? "4:10%,8:6000,12:3000,18:2000"
+                        : "4:10%,8:8000,12:3000,18:2000";
+        }
+    }
+#endif
     depth = str = g_strdup(depth);
 
     while ((tok = strtok(str, ",")) != NULL) {
@@ -1080,7 +1101,7 @@ struct map_selection *route_get_selection(struct route *this_) {
         c[i++] = dst->c;
         tmp = g_list_next(tmp);
     }
-    return route_calc_selection(c, i, this_->vehicleprofile);
+    return route_calc_selection(c, i, this_->vehicleprofile, NULL);
 }
 
 /**
@@ -3692,6 +3713,7 @@ static void route_graph_process_restrictions(struct route_graph *this) {
  * @param cancel True if the process was aborted before completing, false if it completed normally
  */
 void route_graph_build_done(struct route_graph *rg, int cancel) {
+    int async = rg->idle_ev != NULL;
     dbg(lvl_debug, "cancel=%d", cancel);
     if (rg->idle_ev)
         event_remove_idle(rg->idle_ev);
@@ -3718,6 +3740,11 @@ void route_graph_build_done(struct route_graph *rg, int cancel) {
             callback_call_0(rg->done_cb);
     }
     rg->busy = 0;
+    if (!cancel && rg->retry) {
+        struct route *route = rg->retry;
+        route->current_dst = route_get_dst(route);
+        route_graph_update(route, route->route_graph_flood_done_cb, async);
+    }
 }
 
 static void route_graph_build_idle(struct route_graph *rg, struct vehicleprofile *profile) {
@@ -3812,12 +3839,12 @@ static void route_graph_set_wanted(struct route_graph *this, struct vehicleprofi
  * @return The new route graph.
  */
 static struct route_graph *route_graph_build(struct mapset *ms, struct coord *c, int count, struct callback *done_cb,
-                                             int async, struct vehicleprofile *profile) {
+                                             int async, struct vehicleprofile *profile, int retry) {
     struct route_graph *ret = g_new0(struct route_graph, 1);
 
     dbg(lvl_debug, "enter");
 
-    ret->sel = route_calc_selection(c, count, profile);
+    ret->sel = route_calc_selection(c, count, profile, retry ? NULL : &ret->compact);
     ret->h = mapset_open(ms);
     ret->done_cb = done_cb;
     ret->busy = 1;
@@ -3855,6 +3882,7 @@ static void route_graph_update(struct route *this, struct callback *cb, int asyn
     int i = 0;
     GList *tmp;
 
+    int retry = this->graph && this->graph->retry;
     pocket_bench_flush();
     pocket_bench("graph_begin", async);
     route_status.type = attr_route_status;
@@ -3871,7 +3899,7 @@ static void route_graph_update(struct route *this, struct callback *cb, int asyn
         c[i++] = dst->c;
         tmp = g_list_next(tmp);
     }
-    this->graph = route_graph_build(this->ms, c, i, this->route_graph_done_cb, async, this->vehicleprofile);
+    this->graph = route_graph_build(this->ms, c, i, this->route_graph_done_cb, async, this->vehicleprofile, retry);
     if (!async) {
         while (this->graph->busy)
             route_graph_build_idle(this->graph, this->vehicleprofile);

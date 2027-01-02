@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "btstate.h"
 #define NP_TRANSLATIONS
 #include "language.h"
 #define tr(text) npText(a->prefs.french,text)
@@ -161,9 +162,17 @@ void uiReroute(UI *a) {
     if (a->valid) follow(a,a->fixX,a->fixY);
 }
 
+static int gpsDisconnected(UI *a) {
+    return !a->demo && a->btState==BtOff && a->btError && !a->receiver;
+}
+
 static void gpsStatus(UI *a,void *c) {
     char buf[24],*s;
-    if (!a->valid) {
+    if (gpsDisconnected(a) || a->btState==BtRetry || a->btState==BtSearching || a->btState==BtConnecting) {
+        const char *status=gpsDisconnected(a) ? "GPS disconnected" :
+                           a->btState==BtRetry ? "Reconnecting" : "Connecting";
+        label(c,145,186,a->route ? 374 : 228,tr(status),0xffc578UL,1);
+    } else if (!a->valid) {
         label(c,138,186,202,tr("No GPS fix"),0xffc578UL,1);
         if (a->sats>=0) {
             number(buf,a->sats);
@@ -214,7 +223,7 @@ static void mapScreen(UI *a,void *c) {
     if (a->route) {
         box(c,0,0,536,28,NAVY);
         label(c,262,14,266,a->stops[npNextStop(a->engine)].name,WHITE,0);
-        if (a->receiver && !a->valid) {
+        if ((a->receiver && !a->valid) || gpsDisconnected(a)) {
             icon(c,19,14,4);
             label(c,38,14,210,tr("Guidance paused"),WHITE,0);
             gpsStatus(a,c);
@@ -227,7 +236,11 @@ static void mapScreen(UI *a,void *c) {
             distance(a,buf,a->ahead);
             label(c,161,14,88,buf,MINT,0);
         }
-        if (a->cue<0 || a->cue==5) {
+        if (a->cue==OFF_ROUTE) {
+            if (a->valid) gpsStatus(a,c);
+            return;
+        }
+        if (a->cue<0) {
             label(c,145,186,374,tr("Route unavailable"),0xffc578UL,1);
             return;
         }
@@ -238,7 +251,7 @@ static void mapScreen(UI *a,void *c) {
         duration(buf,a->seconds);
         label(c,435,186,99,buf,WHITE,0);
     } else {
-        if (a->receiver) gpsStatus(a,c);
+        if (a->receiver || gpsDisconnected(a)) gpsStatus(a,c);
         else label(c,145,186,250,tr(a->pinned ? "Start set" : "Type to search"),MINT,1);
         distance(a,buf,npMetres(a->x,a->y,a->x+(64L<<a->shift),a->y));
         label(c,382,186,73,buf,WHITE,1);

@@ -98,7 +98,7 @@ typedef struct {
     UInt16 opened, modeParent, source, offsetRow, stopIndex, count, mode, routeError;
     Place selected, itinerary[8], matches[RESULTS];
     UInt16 matchCount;
-    Boolean expanded;
+    Boolean expanded, menuMap;
     UInt16 mapLoad, seedCount, seedIndex;
     Place seeds[5];
     Char region[49], pending[49];
@@ -108,7 +108,7 @@ typedef struct {
     UInt32 pathCount, gap, distance, remaining, travelCost;
     Receiver gps;
     UInt16 port, linkError;
-    Boolean connected, follow, sleeping;
+    Boolean connected, follow, sleeping, rerouting;
     UInt32 lastPoll, lastFix, progress, cue, ahead, legEnd[8], lastRoute;
     UInt16 missed, nextStop;
     Boolean guidanceOn, pendingGPS;
@@ -559,10 +559,13 @@ static UInt32 reopen(App *a) {
     return openMap(a);
 }
 
+/* Wider than the tile store limit of 6400, with main roads only. */
+#define CITY_RADIUS 6800
+
 static Boolean coversAt(App *a, Request *cache, UInt16 shift) {
     Request *v = a->view;
     Int32 dx = v->x-cache->originX, dy = v->y-cache->originY;
-    return !cache->regional && (shift == 5) == (cache->radius > 5000) &&
+    return !cache->regional && (cache->radius == CITY_RADIUS ? shift == 4 : (shift == 5) == (cache->radius > 5000)) &&
         (dx<0 ? -dx : dx) + ((UInt32)a->w<<shift) <= cache->radius &&
         (dy<0 ? -dy : dy) + ((UInt32)(a->h-BAR)<<shift) <= cache->radius;
 }
@@ -659,6 +662,7 @@ static void update(App *a) {
 static void resize(App *a) {
     RectangleType rect;
     Err err;
+    a->menuMap = false;
     WinGetDisplayExtent(&a->w,&a->h);
     RctSetRectangle(&rect,0,0,a->w,a->h);
     WinSetBounds(FrmGetWindowHandle(a->form),&rect);
@@ -683,6 +687,15 @@ static void resize(App *a) {
 
 static void action(App *a, UInt16 id) {
     Request *v = a->view;
+    /* A direct return from the menu can reuse a stationary map. */
+    if (id == back && a->opened == menu && a->menuMap) {
+        a->menuMap = a->adding = false;
+        a->routeError = 0;
+        a->opened = idle;
+        paint(a);
+        return;
+    }
+    a->menuMap = id == menu && !a->opened && !a->connected && a->loaded && !loading(a) && !a->error;
     switch (id) {
     case back: a->routeError = 0; a->opened = idle; break;
     case retry: break;
@@ -787,7 +800,7 @@ static void pollGPS(App *a) {
     if (a->opened==gpsPanel) paint(a);
     else if (!a->opened && a->loaded) {
         if (a->gps.valid && !loading(a) && a->count>1) {
-            if (a->pendingGPS) routeFromGPS(a);
+            if (a->pendingGPS) routeFromGPS(a,false);
             else if (a->guidanceOn) trackRoute(a);
         }
         if (wasValid && a->gps.valid && old.x==a->gps.pos.x && old.y==a->gps.pos.y &&
@@ -797,6 +810,70 @@ static void pollGPS(App *a) {
             a->view->y=a->gps.pos.y;
             update(a);
         } else paint(a);
+    }
+}
+
+static void readMore(App *a) MORE;
+static void readMore(App *a) {
+    UInt32 err = step(a);
+    /* If local streets fill the view, retry with the main roads at the same zoom. */
+    if ((err == 19 || err == 20) && !a->next->task && a->next->radius == 4608) {
+        UInt16 quiet = a->quiet;
+        a->next->radius = CITY_RADIUS;
+        err = reopen(a);
+        a->quiet = quiet;
+        if (!err) return;
+    }
+    if (a->quiet) {
+        if (err || a->index == a->next->count) idleDone(a,err);
+        return;
+    }
+    a->touched=TimGetTicks();
+    if (err == 1 && dropSpare(a) && !(err = reopen(a))) return;
+    if (a->mapLoad) {
+        if (err || a->index == a->next->count) {
+            MARK('l',a->index);
+            changeMap(a,a->mapLoad,err);
+            render(a);
+            MARK_PHASES();
+        } else progress(a);
+        return;
+    }
+    if ((err == 19 || err == 20) && a->next->regional == 1) {
+        a->next->regional = REGIONAL_TIGHT;
+        if (!(err = reopen(a))) return;
+    }
+    if (a->next->task) {
+        if (err || a->index == a->next->count) {
+            MARK('l',a->index);
+            finishArea(a,err);
+            if (!a->opened) update(a);
+            else paint(a);
+            MARK_PHASES();
+        } else progress(a);
+        return;
+    }
+    a->error = err;
+    if (a->error || a->index == a->next->count) {
+        if (!a->error) {
+            Request *old = a->view;
+            swapView(a,&a->next);
+            trim(a->view,a->view->lines);
+            trimPlaces(a->view,a->view->placeCount);
+            if (a->routeError == 1) a->routeError = 0;
+            if (a->opened == results || a->opened == nearby)
+                findLocal(a,a->opened == nearby);
+            a->loaded = true;
+            /* Zooming back is quicker with the old view at hand. */
+            if (a->spare && old->lines && !old->regional && (old->radius==8800) != (a->view->radius==8800)) {
+                a->next = a->spare;
+                a->spare = old;
+            }
+        }
+        closeMap(a);
+        MARK('l',a->error);
+        render(a);
+        MARK_PHASES();
     }
 }
 
@@ -881,54 +958,7 @@ static void eventLoop(App *a) {
             if (id == pan || (id && id == controls(a,false,e.screenX,e.screenY))) action(a,id);
             else paint(a);
         } else if (e.eType == nilEvent && a->file && !a->pressed) {
-            UInt32 err = step(a);
-            if (a->quiet) {
-                if (err || a->index == a->next->count) idleDone(a,err);
-                continue;
-            }
-            a->touched=TimGetTicks();
-            if (err == 1 && dropSpare(a) && !(err = reopen(a))) continue;
-            if (a->mapLoad) {
-                if (err || a->index == a->next->count) {
-                    MARK('l',a->index);
-                    changeMap(a,a->mapLoad,err);
-                    render(a);
-                    MARK_PHASES();
-                } else progress(a);
-                continue;
-            }
-            if (a->next->task) {
-                if (err || a->index == a->next->count) {
-                    MARK('l',a->index);
-                    finishArea(a,err);
-                    if (!a->opened) update(a);
-                    else paint(a);
-                    MARK_PHASES();
-                } else progress(a);
-                continue;
-            }
-            a->error = err;
-            if (a->error || a->index == a->next->count) {
-                if (!a->error) {
-                    Request *old = a->view;
-                    swapView(a,&a->next);
-                    trim(a->view,a->view->lines);
-                    trimPlaces(a->view,a->view->placeCount);
-                    if (a->routeError == 1) a->routeError = 0;
-                    if (a->opened == results || a->opened == nearby)
-                        findLocal(a,a->opened == nearby);
-                    a->loaded = true;
-                    /* Zooming back is quicker with the old view at hand. */
-                    if (a->spare && old->lines && !old->regional && (old->radius>5000) != (a->view->radius>5000)) {
-                        a->next = a->spare;
-                        a->spare = old;
-                    }
-                }
-                closeMap(a);
-                MARK('l',a->error);
-                render(a);
-                MARK_PHASES();
-            }
+            readMore(a);
         } else if (e.eType == frmUpdateEvent || e.eType == winEnterEvent) paint(a);
     }
 }

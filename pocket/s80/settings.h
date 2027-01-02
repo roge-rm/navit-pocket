@@ -29,7 +29,7 @@ static void shortcutsScreen(UI *a,void *c) {
 
 static void aboutScreen(UI *a,void *c) {
     header(a,c,22,"About",0);
-    label(c,0,59,536,"Navit Pocket 0.18.0",WHITE,1);
+    label(c,0,59,536,"Navit Pocket 0.19.0",WHITE,1);
     label(c,0,88,536,"github.com/roge-rm/navit-pocket",MINT,1);
     label(c,0,126,536,tr("\251 OpenStreetMap contributors"),WHITE,1);
     label(c,0,155,536,"openstreetmap.org/copyright",MINT,1);

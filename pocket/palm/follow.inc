@@ -1,4 +1,4 @@
-static void routeFromGPS(App *a) {
+static void routeFromGPS(App *a, Boolean automatic) {
     a->pendingGPS=false;
     if (loading(a) || a->error || !a->loaded) { a->opened=trip; a->routeError=1; return; }
     if (a->nextStop>1 && a->nextStop<a->count) {
@@ -14,7 +14,7 @@ static void routeFromGPS(App *a) {
     a->lastRoute=TimGetTicks();
     a->pathCount=a->distance=0;
     a->opened=trip;
-    preview(a);
+    preview(a,automatic);
     if (a->routeError) a->guidanceOn=false;
 }
 
@@ -49,7 +49,7 @@ static void trackRoute(App *a) {
     if (a->cue!=offRoute) a->missed=0;
     else if (newMiss(&a->gps) && ++a->missed>=3 && TimGetTicks()-a->lastRoute>=5*SysTicksPerSecond()) {
         MARK('R',a->missed);
-        routeFromGPS(a);
+        routeFromGPS(a,true);
     }
 }
 

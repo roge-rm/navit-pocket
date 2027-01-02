@@ -82,9 +82,10 @@ def package(maptool: Path, runtime: Path, output: Path, version: str) -> None:
         docs.mkdir(parents=True)
         shutil.copyfile(ROOT / "README.md", docs / "README.md")
         (docs / "docs").mkdir()
-        for name in ("build", "install", "maps", "navigation", "palm"):
+        for name in ("build", "install", "maps", "navigation", "palm", "series80"):
             shutil.copyfile(ROOT / f"docs/{name}.md", docs / f"docs/{name}.md")
-        for image in ("landscape", "menu", "nearby", "route", "palm-menu", "palm-nearby", "palm-turn"):
+        for image in ("menu", "fr-travel", "route", "palm-menu", "palm-preview", "palm-turn",
+                      "s80-day", "s80-menu", "s80-night"):
             name = f"navit-pocket-{image}.png"
             shutil.copyfile(ROOT / "docs" / name, docs / "docs" / name)
         (docs / "upstream").mkdir()

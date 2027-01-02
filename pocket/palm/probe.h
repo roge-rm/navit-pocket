@@ -26,6 +26,7 @@ enum { straightAhead, turnLeft, turnRight, turnBack, atEnd, offRoute };
 #define PER_BLOCK 768
 #define WORK_BLOCKS 40
 #define RULE_LIMIT 1024
+#define REGIONAL_TIGHT 2
 #define REGIONAL_BLOCKS 13
 
 typedef struct { long x, y; } Point;

@@ -141,6 +141,8 @@ struct route_graph_segment {
  * each segment.
  */
 struct route_graph {
+    int compact;                     /**< A short drive with smaller road margins */
+    struct route *retry;             /**< Rebuild at full depth when the current callback returns */
     int point_count; /**< Upper bound for cycle detection when following a path. */
     struct route_candidate *candidates;
     struct item_hash *usual_roads; /**< Roads to discourage until the next stop or graph rebuild. */

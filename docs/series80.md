@@ -8,7 +8,7 @@
 
 Tested in Frond on the Nokia 9300i and 9500 with simulated GPS. This unsigned preview uses a test UID and has not been tested on hardware.
 
-1. Copy [Navit.sis](https://github.com/roge-rm/navit-pocket/releases/download/v0.18.0/Navit.sis) to an MMC. Extract a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest) and copy its `maps` folder into `Navit` on the card. You should have `D:\Navit\maps\map.bin`.
+1. Copy [Navit.sis](https://github.com/roge-rm/navit-pocket/releases/latest/download/Navit.sis) to an MMC. Extract a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest) and copy its `maps` folder into `Navit` on the card. You should have `D:\Navit\maps\map.bin`.
 2. Open **Office** → **File manager** and open the SIS. Choose **Communicator** to keep the app on the phone when you change cards. Only install the SIS if you trust its source.
 3. Add **Navit Pocket** to **Desk** and open it.
 
@@ -35,7 +35,7 @@ Choose **Route here** on a result to start guidance. Open **Route** → **Stops*
 
 If you leave the planned route, the app works out a new one from where you are and keeps your remaining stops.
 
-Drives can be much longer than the 11 km of earlier versions. In very dense cities such as central London they are limited to about 13 km.
+In a city with many streets, the length of a drive depends on how much of the map fits in memory. If you see **Route too large**, try a nearer destination.
 
 ## Maps
 
@@ -51,4 +51,6 @@ Use a Bluetooth Classic serial GPS receiver that sends NMEA.
 2. If the receiver needs pairing, choose **Pair**. Select it in the phone’s list, enter its PIN and close the pairing window. In Frond, choose **Frond GPS** and use the default PIN `1234`.
 3. In Navit Pocket’s **Receivers** list, choose the receiver and press **Connect**. Use **Rescan** if it hasn’t appeared yet.
 
-The GPS screen shows connection status, fix, satellites used and speed when available. A lost fix pauses guidance. **Disconnect** ends the connection. **Change** lets you choose another receiver.
+The GPS screen shows connection status, fix, satellites used and speed when available. A lost fix pauses guidance. If the Bluetooth connection drops, the phone tries to reconnect. If the map shows **GPS disconnected**, open **GPS** and choose **Connect**. Your remaining stops stay on the route.
+
+**Disconnect** ends the connection. **Change** lets you choose another receiver.

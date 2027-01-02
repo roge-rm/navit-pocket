@@ -267,12 +267,16 @@ static void keys(App *a, Panel *p) {
     cell(a,p,submit,NULL,a->w*3/4,bottom,a->w/4,BAR);
 }
 
+static const Char *routeMessage(App *a) {
+    return a->rerouting ? LANG("Rerouting...","Nouvel itin\351raire...") : LANG("Calculating...","Calcul...");
+}
+
 static const Char *notice(App *a) {
     switch (a->routeError) {
     case 1: return LANG("Loading map...","Chargement...");
     case 2: return LANG("Zoom in first","Zoomez d'abord");
     case 3: return LANG("Choose a destination","Choisir une destination");
-    case 4: return LANG("Calculating...","Calcul...");
+    case 4: return routeMessage(a);
     case 7: return LANG("Stops full","Trajet complet");
     case 6: return LANG("Map unavailable","Carte indisponible");
     case 5: return LANG("Favourites full","Favoris complets");
@@ -334,7 +338,7 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
         break;
     case waiting:
         heading = a->mapLoad ? LANG("Loading map...","Chargement...") :
-                  a->next->task != ROUTE_AREA ? LANG("Searching...","Recherche...") : LANG("Calculating...","Calcul...");
+                  a->next->task != ROUTE_AREA ? LANG("Searching...","Recherche...") : routeMessage(a);
         if (draw) {
             StrPrintF(summary,LANG("%ld tiles read","%ld tuiles lues"),a->index);
             text(a->w/2,a->h/2,summary);
@@ -592,13 +596,13 @@ static void calculatePath(App *a, Request *r) {
     a->readyX = a->itinerary[0].x;
     a->readyY = a->itinerary[0].y;
     a->gap = r->gap;
+    a->travelCost=r->travelCost;
 #ifdef PALM_BENCH
     a->routeTick=TimGetTicks();
     MemMove(a->legEnd,r->legEnd,sizeof(a->legEnd));
 #endif
     if (a->guidanceOn) {
         a->remaining=r->distance;
-        a->travelCost=r->travelCost;
         a->progress=a->missed=a->cue=a->ahead=0;
         a->nextStop=1;
         MemMove(a->legEnd,r->legEnd,sizeof(a->legEnd));
@@ -613,10 +617,11 @@ static void calculatePath(App *a, Request *r) {
     if (a->guidanceOn && a->gps.valid) followRoute(a);
 }
 
-static void preview(App *a) {
+static void preview(App *a, Boolean automatic) {
     Request *v = a->view;
     Int32 left, right, top, bottom, x, y, span;
     UInt16 i;
+    a->rerouting = automatic;
     if (a->count < 2) { a->routeError = 3; return; }
     if (a->quiet) closeMap(a);
     if (a->error || a->file || !a->loaded) { a->routeError = a->error ? 6 : 1; return; }
@@ -818,7 +823,7 @@ static void navigate(App *a, UInt16 id) {
         v->shift=3;
         if (a->gps.valid) {
             v->x=a->gps.pos.x; v->y=a->gps.pos.y;
-            if (a->pendingGPS && !loading(a)) routeFromGPS(a);
+            if (a->pendingGPS && !loading(a)) routeFromGPS(a,false);
         }
         return;
     case gpsPanel: a->gpsParent=a->opened; a->opened=gpsPanel; return;
@@ -833,11 +838,11 @@ static void navigate(App *a, UInt16 id) {
         a->pathCount = a->distance = 0;
         a->opened = trip;
         if ((id==calculate || id==setEnd) && a->follow && a->count>1) {
-            if (a->gps.valid) routeFromGPS(a);
+            if (a->gps.valid) routeFromGPS(a,false);
             else { a->pendingGPS=true; a->opened=idle; }
             return;
         }
-        if (id == calculate || id == setEnd) preview(a);
+        if (id == calculate || id == setEnd) preview(a,false);
     }
 }
 

@@ -3304,8 +3304,8 @@ msgstr "Aucun itinéraire"
 msgid "Calculating route"
 msgstr "Calcul en cours"
 
-msgid "Recalculating route"
-msgstr "Nouveau calcul"
+msgid "Rerouting..."
+msgstr "Nouvel itinéraire..."
 
 msgid "Travel"
 msgstr "Trajet"

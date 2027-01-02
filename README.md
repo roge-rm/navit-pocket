@@ -1,97 +1,114 @@
 # Navit Pocket
 
-Offline GPS navigation for Palm OS 5, Windows Mobile and Pocket PC. An unsigned developer preview is available for Nokia Series 80. Search for an address, find a place nearby or plan a trip by car, by bike or on foot.
-
-<p align="center">
-  <img src="docs/navit-pocket-landscape.png" alt="Night driving near Calgary Airport, keeping right in 1.6 km with 13 km remaining" width="320">
-</p>
+Offline GPS navigation for Palm OS 5, Windows Mobile, Pocket PC 2003 and Nokia Series 80. Search for a place, add stops and get directions in English or French by car, by bike or on foot.
 
 [Download Navit Pocket](https://github.com/roge-rm/navit-pocket/releases/latest) · [Ready-made maps](https://github.com/roge-rm/navit-pocket-maps/releases/latest) · [PDA apps](https://hunke.ws/pda/) · [Discord](https://discord.gg/9Wun47jGC6)
 
-[Quick start](#quick-start) · [Supported devices](#supported-devices) · [Map Builder](#map-builder) · [Controls](#controls) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+<p align="center">
+  <img src="docs/navit-pocket-s80-day.png" alt="Nokia 9500 showing the route from Calgary Airport to Airside Link NE and a left turn in 1.6 km" width="640">
+</p>
+
+[Quick start](#quick-start) · [Supported devices](#supported-devices) · [Install](#install) · [Map Builder](#map-builder) · [Plan a trip](#plan-a-trip) · [Controls](#controls) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 ## Quick start
 
-All versions use the same maps. If you already have `navit/maps/map.bin` on your SD card, you can keep it.
-
-### Palm OS 5
-
-1. Download [Navit.prc](https://github.com/roge-rm/navit-pocket/releases/latest/download/Navit.prc) and copy it to `PALM/Launcher` on your SD card.
-2. Extract a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest) and drag its `maps` folder into `navit` at the root of the card. Create the folders if needed.
-3. In Applications, choose the card and open **Navit**. You can [plan a trip or connect a Bluetooth receiver](docs/palm.md).
-
-### Nokia Series 80
-
-1. Copy [Navit.sis](https://github.com/roge-rm/navit-pocket/releases/download/v0.18.0/Navit.sis) to an MMC. This developer preview is unsigned and uses a test UID.
-2. Put the map at `Navit/maps/map.bin` on the card. Open the SIS in **Office** → **File manager** and add Navit Pocket to **Desk**.
-3. Press **Esc** on the map for the menu. See the [Series 80 guide](docs/series80.md) for keyboard controls and Bluetooth GPS.
-
-### Windows Mobile and Pocket PC
-
-1. Download [Map Builder for Windows or Linux](https://github.com/roge-rm/navit-pocket/releases/latest), extract it and [open Map Builder](#map-builder).
-2. Under **Install or update**, choose a region, select your card or a folder on your computer and click **Install**.
-3. If you chose a folder, drag the new `navit` folder to the card or internal storage.
-4. Open `navit/navit.exe` on the handheld and [set up GPS](docs/navigation.md#set-up-gps).
-
-Already have a map? Use the [handheld installer](docs/install.md#install-on-the-handheld) to install or update the app, or [copy the portable version](docs/install.md#copy-the-files-yourself).
+1. Get [Navit.prc for Palm OS](https://github.com/roge-rm/navit-pocket/releases/latest/download/Navit.prc), [Navit.sis for Series 80](https://github.com/roge-rm/navit-pocket/releases/latest/download/Navit.sis) or [Map Builder for Windows Mobile](#map-builder).
+2. Pick a [ready-made map](https://github.com/roge-rm/navit-pocket-maps/releases/latest) or choose a region in Map Builder. All three versions use the same maps.
+3. [Install Navit Pocket](#install) and open it on the handheld.
+4. [Plan a trip](#plan-a-trip). You can browse and plan without GPS. Connect a receiver for directions as you travel.
 
 ## Supported devices
 
-| Handheld | Storage | GPS |
-|---|---|---|
-| Palm OS 5 | SD card | Bluetooth |
-| Nokia 9300i and 9500 (preview) | MMC or phone memory | Bluetooth |
-| Windows Mobile or Pocket PC 2003 | Internal storage or SD card | Built-in or Bluetooth on a COM port |
+| Platform | Tested in Frond | Storage | GPS |
+|---|---|---|---|
+| [Palm OS 5](docs/palm.md) | Palm T\|X, Treo 650 GSM, Zire 72 | SD card | Bluetooth |
+| [Nokia Series 80](docs/series80.md) | Nokia 9300i and 9500 | MMC or phone memory | Bluetooth |
+| [Pocket PC 2003 and Windows Mobile 5 and 6](docs/install.md) | HP iPAQ h4350, rx5915 and 210 | SD card or internal storage | Built-in or Bluetooth on a COM port |
 
-The Palm and Windows Mobile versions use a touchscreen. The [Series 80 version](docs/series80.md#keyboard) uses the keyboard and the four buttons beside the screen. You can browse maps and plan trips without a GPS receiver. For live directions, use a receiver that sends NMEA.
+I tested the current apps in Frond, including Bluetooth navigation on the T\|X and both Nokias. Earlier versions also ran on a physical Windows Mobile 5 handheld. I haven’t tested on Palm or Nokia hardware.
 
-I tested the Series 80 build in Frond on the Nokia 9300i and 9500 with a virtual Bluetooth GPS receiver. I haven’t tested either phone on hardware.
+## Install
 
-I tested Bluetooth navigation in Frond on a Palm T\|X and opened maps from a FAT16 card on a Treo 650 GSM and Zire 72. I haven’t tested on Palm hardware.
+If your card already has `navit/maps/map.bin`, keep it. Otherwise extract the map ZIP and copy its `maps` folder into `navit` at the root of the card. Map Builder can do this for you on Windows Mobile.
 
-Windows Mobile tests in Frond covered Pocket PC 2003, Windows Mobile 5 and Windows Mobile 6 on the HP iPAQ h4350, rx5915 and 210. Earlier versions have also run on a physical Windows Mobile 5 handheld.
+### Palm OS 5
+
+Copy `Navit.prc` to `PALM/Launcher` on the SD card or install it with HotSync. Use FAT16 on the Treo 650 and Zire 72. In **Applications**, choose the card if needed and open **Navit**. See [installing and updating on Palm](docs/palm.md#install).
+
+### Nokia Series 80
+
+The Series 80 developer preview is unsigned and uses a test UID. Copy `Navit.sis` to the MMC and open it in **Office** → **File manager**. Choose **Communicator** to keep the app on the phone when you change cards. Add **Navit Pocket** to **Desk** and open it. See [installing and updating on Series 80](docs/series80.md#install).
+
+### Windows Mobile and Pocket PC
+
+In [Map Builder](#map-builder), choose **Install or update**, pick a region and select your card or a folder on your computer. Click **Install**. If you chose a folder, copy the resulting `navit` folder to the card or internal storage. Open `navit/navit.exe` on the handheld.
+
+You can also use the [handheld installer](docs/install.md#install-on-the-handheld) to add a **Today** shortcut or [copy the portable version](docs/install.md#copy-the-files-yourself).
 
 ## Map Builder
 
-Choose a region to see the map date, download size and space needed on the handheld. Map Builder includes Java, the map converter, the Windows Mobile app and its map updater.
+[Download Map Builder](https://github.com/roge-rm/navit-pocket/releases/latest) for your computer and extract the archive. It includes Java, the map converter, the Windows Mobile app and its map updater.
 
 | Computer | Open after extracting |
 |---|---|
 | Windows x64 | `Navit Pocket Map Builder.exe` |
 | Ubuntu 24.04 x64 or Debian 13 amd64 | `bin/Navit Pocket Map Builder` |
 
-On Windows, save card images on an NTFS drive. The Linux package is built on Ubuntu 24.04 and tested on Debian 13.
+Choose a region to see the map date, download size and space needed on the handheld. On Windows, save card images on an NTFS drive. The Linux package is built on Ubuntu 24.04 and tested on Debian 13.
 
 [Make a custom map](docs/maps.md#make-a-map) · [Update a map](docs/maps.md#update-a-map) · [Keep several regions on one card](docs/maps.md#keep-several-regions-on-one-card) · [Switch maps on Palm](docs/palm.md#switch-maps)
 
+## Plan a trip
+
+Open **Search** for an address or **Nearby** for places around the map centre. On Series 80 you can start typing on the map. Pick a result, then choose **Go here** on Palm, **Route here** on Nokia or **Set as destination** on Windows Mobile.
+
+Open **Route** to add stops. With a GPS receiver that sends NMEA, Navit Pocket follows your position and works out a new route if you miss a turn.
+
+| Guide | Plan a route | Connect a receiver |
+|---|---|---|
+| Palm OS | [Set the start and preview a trip](docs/palm.md#try-a-route) | [Bluetooth GPS](docs/palm.md#bluetooth-gps) |
+| Series 80 | [Search farther away and add stops](docs/series80.md#plan-a-route) | [Pair a receiver](docs/series80.md#bluetooth-gps) |
+| Windows Mobile | [Reorder stops and try another route](docs/navigation.md#plan-a-trip) | [Choose a GPS port](docs/navigation.md#set-up-gps) |
+
+Windows Mobile also has spoken directions and [GPX recording and playback](docs/navigation.md#gpx-tracks). You can [remove a point](docs/navigation.md#use-the-map) or [repeat a search](docs/navigation.md#find-a-place).
+
 ## Controls
 
-On Palm and Windows Mobile, drag the map to look around. Dragging or tapping the right edge shows **+** and **−** for four seconds. The up and down keys also zoom.
-
-| On the map | Palm OS | Windows Mobile |
+| On the map | Palm OS and Windows Mobile | Nokia Series 80 |
 |---|---|---|
-| Add a stop or clear the route | [Bottom left](docs/palm.md#try-a-route) | [Bottom left](docs/navigation.md#plan-a-trip) |
-| Change travel mode | **Menu** → signpost | **Menu** → signpost |
-| Check reception | **Menu** → [**GPS**](docs/palm.md#bluetooth-gps) | **Menu** → [**GPS**](docs/navigation.md#set-up-gps) |
-| Quit | **Menu** → power symbol | **Menu** → power symbol |
+| Open the menu | Tap the three lines at bottom right | **Esc** |
+| Look around | Drag the map | Arrow keys |
+| Zoom | Tap **+** or **−**, or use the up and down keys | **+** or **−** |
+| Manage stops or clear the route | Tap the route line at bottom left | **Esc** then **3** |
+| Change travel mode | **Menu** → signpost | **Esc** then **8** |
+| Check GPS reception | **Menu** → **GPS** | **Esc** then **7** |
+| Quit | **Menu** → power symbol | **Menu** → **Quit** |
 
-Tap the three lines at the bottom right for **Menu**. On Windows Mobile you can also [remove a point](docs/navigation.md#use-the-map) or [repeat a search](docs/navigation.md#find-a-place).
-
-Windows Mobile also has spoken directions, [GPX recording and playback](docs/navigation.md#gpx-tracks) and an optional [Today shortcut](docs/install.md#install-on-the-handheld).
+On a touchscreen, drag the map or tap the right edge to show the zoom buttons for four seconds. On Nokia, use the four buttons beside the screen for the commands next to them. Press **Space** to return to your position. See [keyboard shortcuts](docs/series80.md#keyboard).
 
 ## Screenshots
 
+### Nokia Series 80
+
+| Nokia 9300i · Main menu |
+|:---:|
+| <img src="docs/navit-pocket-s80-menu.png" alt="Eight numbered menu choices with Open, Map, Centre and Quit beside the screen" width="640"> |
+
+| Nokia 9500 · Night driving in French |
+|:---:|
+| <img src="docs/navit-pocket-s80-night.png" alt="Night map with a left turn in 549 metres and 1.8 km remaining" width="640"> |
+
 ### Palm T\|X
 
-| Main menu | Nearby | Turn guidance |
+| Main menu | Calgary to Edmonton Airport | Turn guidance |
 |:---:|:---:|:---:|
-| <img src="docs/navit-pocket-palm-menu.png" alt="Palm main menu with Search, Nearby, Favourites, History, GPS and Settings" width="160"> | <img src="docs/navit-pocket-palm-nearby.png" alt="Places near Calgary Airport with distances in metres" width="160"> | <img src="docs/navit-pocket-palm-turn.png" alt="Right turn in 300 metres with 5.1 km remaining and estimated arrival time" width="160"> |
+| <img src="docs/navit-pocket-palm-menu.png" alt="Palm menu with Search, Nearby, Favourites, History, GPS and Settings" width="160"> | <img src="docs/navit-pocket-palm-preview.png" alt="Preview of a 262 km drive past Red Deer" width="160"> | <img src="docs/navit-pocket-palm-turn.png" alt="Left turn in 404 metres with 1.9 km remaining" width="160"> |
 
-### Windows Mobile 5
+### HP iPAQ rx5915 · Windows Mobile 5
 
-| Main menu | Nearby | Turn guidance |
+| Main menu | Travel modes in French | Night driving |
 |:---:|:---:|:---:|
-| <img src="docs/navit-pocket-menu.png" alt="Windows Mobile main menu with map, travel, compass and quit shortcuts" width="160"> | <img src="docs/navit-pocket-nearby.png" alt="Nearby places with search and category buttons" width="160"> | <img src="docs/navit-pocket-route.png" alt="Day route with the next turn, remaining distance and arrival time" width="160"> |
+| <img src="docs/navit-pocket-menu.png" alt="Windows Mobile menu with map, travel, compass and quit shortcuts" width="160"> | <img src="docs/navit-pocket-fr-travel.png" alt="French controls for driving, cycling, walking, trips, compass and tracks" width="160"> | <img src="docs/navit-pocket-route.png" alt="Right turn in 100 metres near Barlow Trail with 12 km remaining" width="160"> |
 
 ## Build from source
 

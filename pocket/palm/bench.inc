@@ -119,12 +119,14 @@ static void benchStart(App *a) {
     UInt32 size;
     FileRef f;
     SysSetAutoOffTime(0);
-    a->saved.count=2;
-    MemSet(spots,2*sizeof(Place),0);
+    a->saved.count=3;
+    MemSet(spots,3*sizeof(Place),0);
     spots[0].x=-12678211L; spots[0].y=6630900L;
     StrCopy(spots[0].name,"Airside Link NE");
     spots[1].x=-12629973L; spots[1].y=7032240L;
     StrCopy(spots[1].name,"Edmonton Airport");
+    spots[2].x=-12619650L; spots[2].y=7076749L;
+    StrCopy(spots[2].name,"Edmonton");
     a->recent.count=0;
     a->pinned=false;
     a->french=a->night=false;

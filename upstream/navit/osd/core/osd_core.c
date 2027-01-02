@@ -4059,7 +4059,7 @@ static struct osd_priv *osd_text_new(struct navit *nav, struct osd_methods *meth
     if (attr) {
         const char *label = attr->u.str;
 #ifdef HAVE_API_WIN32_CE
-        this->calculation = !strcmp(label, "Calculating route") || !strcmp(label, "Recalculating route");
+        this->calculation = !strcmp(label, "Calculating route") || !strcmp(label, "Rerouting...");
         if (*label && !strstr(label, "${"))
             label = _(label);
 #endif
