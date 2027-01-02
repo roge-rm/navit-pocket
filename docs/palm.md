@@ -14,14 +14,14 @@ To update, quit Navit and replace just `Navit.prc`. Favourites, history and sett
 
 ## Try a route
 
-1. Open **Menu** and tap **Search**. Enter a street, house number or place name. Tap **Find**. Try `1601` for 1601 Airport Road NE.
-2. Choose a result and tap **Go here**. The first route starts at the map centre. To change the start, tap a map point or a result and choose **Start here**.
-3. Tap **Route**, then tap the travel mode to choose between **Driving**, **Cycling** and **Walking**. Tap **Preview** to recalculate.
-4. To visit another place on the way, select it and tap **Add stop**. Use **Route** → **Stops** to move or remove an intermediate stop. Tap **Preview** after editing. **Clear route** keeps the start.
+1. Open **Menu** and tap **Search**. Type `1601 Airport Rd NE, Calgary` and tap **Find**. You can also enter a street, a town, a postal code or a business name.
+2. Pick a result and tap **Go here**. To plan a trip first, open **Route**. Tap **From** to change the start and **To** to choose your destination. Navit uses your GPS position when available unless you set a start yourself.
+3. Choose **Driving**, **Cycling** or **Walking**. Tap **Add stop** for places to visit on the way. In **Stops** you can move or remove them.
+4. Tap **Calculate** after editing the trip. **Preview** shows the route again. Tap **Start guidance** to navigate from your GPS position. If your receiver is disconnected, the GPS screen opens.
 
 **Nearby** orders places by straight-line distance from the map centre. A road route can be much longer. **Save favourite** adds the place to **Favourites**. Tap a favourite and choose **Remove** to delete it. **History** keeps the last 16 destinations with a successful route.
 
-Drag to pan or tap the right edge to show the zoom buttons. Tap **+** or **−** to zoom or use the up and down keys. The buttons hide after four seconds. Tap **Zoom** under **Menu** → **Settings** to keep them on screen.
+Drag to pan. Tap **+** or **−** to zoom or use the up and down keys. **Menu** → **Settings** → **Zoom** lets you hide the buttons after four seconds. Tap the right edge to show them again.
 
 When you zoom out in a dense city, the map may show only the main roads. Zoom in to see the smaller streets.
 
@@ -49,17 +49,17 @@ The list holds the main map and up to 39 extra regions. An extra region opens ne
 
 ## Find another town
 
-Open **Menu** → **Search**, type a town name and tap **Towns**. This searches towns and districts across the active map. Choose a result and tap **Show** to see the map or **Search here** to look for a street or address nearby. Try Edmonton, then search for `101` with **Find**.
+Open **Menu** → **Search**, type `Edmonton` and tap **Find**. Tap **Show** to see the town or **Search here** to look nearby. You can also enter `101 Street NW, Edmonton` in one go. **Towns** limits the list to towns and districts.
 
 The town search uses the country index in the map. It can find a distant town even when the trip is too long to calculate. To plan a local trip there, use **Start here** on a point near the destination first.
 
 ## Preview a longer drive
 
-Select **Driving** in **Route**. From the default airport start, search for `Nisku` with **Towns** and tap **Go here**. The map shows the route, its length, both endpoints and larger towns along the way. Tap **+** to zoom in. The overview uses only roads from the routing graph. At street level the app loads the full local map again. Open **Route** and tap the distance to recalculate and see the whole trip.
+Select **Driving** in **Route**. From the default airport start, search for `Nisku` with **Find** and tap **Go here**. The map shows the route, its length, both endpoints and larger towns along the way. Tap **+** to zoom in. The overview uses only roads from the routing graph. At street level the app loads the full local map again. Open **Route** and tap **Preview** to see the whole trip. If the overview roads have left memory, the preview shows just the route and endpoints.
 
 ## Coverage
 
-Search starts in the detailed area in memory, up to about 5.8 km across at Calgary. At closer zoom levels a fresh map view loads about 2.5 km across. Tap **Farther** to search an area about 12.6 km across around the map centre. If there are no local matches, the search expands automatically. Try `Airside Link` from the airport. Tap **Cancel** to return to the first results. Pan to load a different area. Zoom in from the overview to search. Up to 40 matches are shown. A street result uses a nearby vertex on that street. House numbers and business names depend on the map.
+**Find** checks the [search index](maps.md#make-a-map) in the active map. With an older map, it searches locally, then widens the area if needed. **Farther** searches about 12.6 km across at Calgary. Up to 40 matches are shown. A street result takes you to a point on the street.
 
 A trip can have six intermediate stops. The local graph checks travel permissions, one-way roads and mapped turn restrictions. Points snap to an accessible segment within about 300 m. Longer drives load local roads around each stop and highways and ramps between stops. This can miss routes that depend on secondary roads. Dense areas, many stops and wide detours can exceed the memory limits. Cycling and walking still use the local graph, with stops within about 6.9 km east to west and north to south at Calgary.
 

@@ -16,7 +16,7 @@ To include a map, extract a [map ZIP](https://github.com/roge-rm/navit-pocket-ma
 
 ### Copy the files yourself
 
-Extract the [app ZIP ending in `-runtime.zip`](https://github.com/roge-rm/navit-pocket/releases/latest) and a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest). Drag `maps` into `navit`, then drag `navit` onto your card or device. Open `navit.exe` in either location. This copy starts near Calgary Airport. To move to your region, tap **Search**, choose the country, find a town and tap **View on map**.
+Extract the [app ZIP ending in `-runtime.zip`](https://github.com/roge-rm/navit-pocket/releases/latest) and a [map ZIP](https://github.com/roge-rm/navit-pocket-maps/releases/latest). Drag `maps` into `navit`, then drag `navit` onto your card or device. Open `navit.exe` in either location. This copy starts near Calgary Airport. To move to your region, tap **Search**, enter a town, tap the magnifying glass, pick a result and tap **View on map**.
 
 ## Update Navit
 
@@ -28,7 +28,7 @@ To update from a computer with Map Builder, follow these steps.
 2. Under **Install or update**, select your card in **Cards**. If you just inserted it, click **Rescan**. You can also choose **Update Navit** and browse to the existing `navit` folder.
 3. Choose **Update Navit** and confirm the update.
 
-This installs the version bundled with Map Builder and keeps your maps, bookmarks, History, tracks and settings. It replaces `navit.xml`. Keep custom settings in `navit.xml.local`.
+This installs the version bundled with Map Builder and keeps your maps, Favourites, History, tracks and settings. It replaces `navit.xml`. Keep custom settings in `navit.xml.local`.
 
 If the computer can’t open your device’s storage, copy the whole `navit` folder to your computer, update that copy and copy it back. Keep a backup until you’ve opened the updated app. This also works for map changes.
 

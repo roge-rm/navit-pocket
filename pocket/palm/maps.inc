@@ -99,7 +99,7 @@ static void changeMap(App *a, UInt16 stage, UInt32 err) {
         trimPlaces(r,r->placeCount);
         a->loaded = true;
         a->nextStop=1;
-        a->pendingGPS=a->guidanceOn=a->follow=false;
+        a->manualStart=a->pendingGPS=a->guidanceOn=a->follow=false;
         a->error = a->distance = a->pathCount = a->gap = 0;
         a->count = 1;
         a->home = a->itinerary[0] = a->pendingCentre;

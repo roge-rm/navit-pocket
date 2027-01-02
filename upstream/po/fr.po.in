@@ -3155,8 +3155,8 @@ msgstr "Guyane Française"
 #~ "\n"
 #~ "Amusez-vous avec Navit!"
 
-#~ msgid "Searching..."
-#~ msgstr "Recherche..."
+msgid "Searching..."
+msgstr "Recherche..."
 
 #~ msgid "Backing up..."
 #~ msgstr "Sauvegarde..."
@@ -3540,3 +3540,78 @@ msgstr "Effacer les recherches"
 
 msgid "Reset order"
 msgstr "Ordre initial"
+
+msgid "Detect"
+msgstr "Détecter"
+
+msgid "Connect"
+msgstr "Relier"
+
+msgid "No GPS port found"
+msgstr "Aucun port GPS trouvé"
+
+msgid "Go here"
+msgstr "Aller ici"
+
+msgid "Start here (pause GPS)"
+msgstr "Départ ici (GPS en pause)"
+
+msgid "Start here"
+msgstr "Départ ici"
+
+msgid "Save favourite"
+msgstr "Enregistrer un favori"
+
+msgid "Cut favourite"
+msgstr "Couper le favori"
+
+msgid "Rename favourite"
+msgstr "Renommer le favori"
+
+msgid "Copy favourite"
+msgstr "Copier le favori"
+
+msgid "Paste favourite"
+msgstr "Coller le favori"
+
+msgid "Delete favourite"
+msgstr "Supprimer le favori"
+
+msgid "New folder"
+msgstr "Nouveau dossier"
+
+msgid "Favourite %s"
+msgstr "Favori %s"
+
+msgid "Favourites as stops"
+msgstr "Favoris comme étapes"
+
+msgid "Near map centre"
+msgstr "Près du centre"
+
+msgid "Near this point"
+msgstr "Près de ce point"
+
+msgid "Start guidance"
+msgstr "Démarrer le guidage"
+
+msgid "Favourite"
+msgstr "Favori"
+
+msgid "From"
+msgstr "Départ"
+
+msgid "To"
+msgstr "Arrivée"
+
+msgid "Use GPS"
+msgstr "Utiliser le GPS"
+
+msgid "Travel mode"
+msgstr "Mode de trajet"
+
+msgid "+ Insert here"
+msgstr "+ Insérer ici"
+
+msgid "No route. Change destination"
+msgstr "Changer de destination"

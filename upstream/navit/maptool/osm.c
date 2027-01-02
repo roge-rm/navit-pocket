@@ -120,6 +120,7 @@ enum attr_strings_type {
     attr_string_house_number,
     attr_string_label,
     attr_string_postal,
+    attr_string_city,
     attr_string_population,
     attr_string_county_name,
     attr_string_last,
@@ -1220,6 +1221,8 @@ void osm_add_tag(char *k, char *v) {
         attr_strings_save(attr_string_email, v);
         level = 5;
     }
+    if (pocket_index_enabled && !g_strcmp0(k, "addr:city"))
+        attr_strings_save(attr_string_city, v);
     if (!g_strcmp0(k, "addr:suburb")) {
         attr_strings_save(attr_string_district_name, v);
         level = 5;
@@ -1892,6 +1895,8 @@ void osm_end_way(struct maptool_osm *osm) {
             if (flags_attr_value != *def_flags)
                 add_flags = 1;
         }
+        if (pocket_index_enabled && def_flags)
+            item_bin_add_attr_string(item_bin, attr_osm_is_in, attr_strings[attr_string_city]);
         item_bin_add_attr_string(item_bin, def_flags ? attr_street_name : attr_label, attr_strings[attr_string_label]);
         item_bin_add_attr_string(item_bin, attr_district_name, attr_strings[attr_string_district_name]);
         item_bin_add_attr_string(item_bin, attr_street_name_systematic,
@@ -1934,6 +1939,10 @@ void osm_end_way(struct maptool_osm *osm) {
             item_bin_add_coord(item_bin, coord_buffer, coord_count);
             item_bin_add_attr_string(item_bin, attr_label, attr_strings[attr_string_label]);
             item_bin_add_attr_string(item_bin, attr_house_number, attr_strings[attr_string_house_number]);
+            if (pocket_index_enabled) {
+                item_bin_add_attr_string(item_bin, attr_osm_is_in, attr_strings[attr_string_city]);
+                item_bin_add_attr_string(item_bin, attr_postal, attr_strings[attr_string_postal]);
+            }
             item_bin_add_attr_string(item_bin, attr_district_name, attr_strings[attr_string_district_name]);
             item_bin_add_attr_string(item_bin, attr_street_name, attr_strings[attr_string_street_name]);
             item_bin_add_attr_string(item_bin, attr_phone, attr_strings[attr_string_phone]);
@@ -1987,6 +1996,8 @@ void osm_end_node(struct maptool_osm *osm) {
         item_bin_add_attr_string(item_bin, attr_ref, attr_strings[attr_string_ref]);
         item_bin_add_attr_string(item_bin, attr_exit_to, attr_strings[attr_string_exit_to]);
         item_bin_add_attr_string(item_bin, attr_debug, debug_attr_buffer);
+        if (pocket_index_enabled && !item_is_town(*item_bin))
+            item_bin_add_attr_string(item_bin, attr_osm_is_in, attr_strings[attr_string_city]);
         postal = attr_strings[attr_string_postal];
         if (postal) {
             char *sep = strchr(postal, ',');

@@ -50,6 +50,10 @@ struct route_data {
  */
 struct gui_priv {
     struct navit *nav;
+#ifdef HAVE_API_WIN32_CE
+    struct vehicle *paused_receiver;
+    struct pcoord manual_start;
+#endif
     struct attr self;
     struct window *win;
     struct graphics *gra;
@@ -97,6 +101,9 @@ struct gui_priv {
                                         *  values of -1 indicate no value was specified in the config file.
                                         */
     struct event_idle *idle;
+#ifdef WINCE
+    struct pocket_find *find;
+#endif
     struct callback *motion_cb, *button_cb, *resize_cb, *keypress_cb, *window_closed_cb, *idle_cb,
         *motion_timeout_callback;
     struct event_timeout *motion_timeout_event;
@@ -165,6 +172,9 @@ struct gui_priv {
 };
 
 struct menu_data {
+#ifdef HAVE_API_WIN32_CE
+    int picking_start;
+#endif
     struct widget *search_list;
     struct widget *keyboard;
     struct widget *button_bar;
@@ -235,6 +245,7 @@ void gui_internal_menu_vehicle_settings(struct gui_priv *this, struct vehicle *v
 void gui_internal_cmd_vehicle_settings(struct gui_priv *this, struct widget *wm, void *data);
 void gui_internal_evaluate(struct gui_priv *this, const char *command);
 #ifdef HAVE_API_WIN32_CE
+void pocket_start_guidance(struct gui_priv *this, struct widget *button, void *data);
 void pocket_remove_stop_menu(struct gui_priv *this);
 #endif
 void gui_internal_enter(struct gui_priv *this, int ignore);
@@ -252,4 +263,10 @@ void gui_internal_route_screen_free(struct gui_priv *this_, struct widget *w);
 void gui_internal_populate_route_table(struct gui_priv *this, struct navit *navit);
 void plugin_init(void);
 /* end of prototypes */
+#endif
+
+#ifdef HAVE_API_WIN32_CE
+#define POCKET_LABEL(original, mobile) _(mobile)
+#else
+#define POCKET_LABEL(original, mobile) _(original)
 #endif

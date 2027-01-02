@@ -40,6 +40,7 @@ struct Engine {
     void *context;
     void *(*alloc)(Word);
     void (*release)(void *);
+    Word fileSize;
     int (*readAt)(void *,Word,void *,Word);
     void (*ahead)(void *,Word,Word);
     int (*pause)(void *);
@@ -148,6 +149,7 @@ Engine *npOpen(void *context, void *(*alloc)(Word), void (*release)(void *),
     e->alloc=alloc;
     e->release=release;
     e->readAt=readAt;
+    e->fileSize=size;
     e->directory=le32(h+48);
     e->total=le32(h+32);
     for (i=0;i<VIEWS;i++) e->held[i]=e->areas+i;
@@ -642,36 +644,80 @@ int npDraw(Engine *e, Pixel *pixels, int w, int h, long x, long y, int shift, in
     return err;
 }
 
-int npSearch(Engine *e, const char *query, int scope) {
+static int searchRead(void *context,Word pos,void *data,Word size) {
+    Engine *e=context;
+    if (e->pause && e->pause(e->context)) return 0;
+    return e->readAt(e->context,pos,data,size);
+}
+
+static int searchArea(Engine *e,const char *query,int scope,long x,long y,int exact) {
     int i, n=0;
     Request *r;
-    if (!e || !query) return 0;
-    e->expandedCount=0;
-    if (scope<2) r=e->view;
+    if (!exact) e->expandedCount=0;
+    if (scope<npWider) r=e->view;
     else {
+        if (e->pause && e->pause(e->context)) return 0;
         stop(e);
         /* The wider search borrows decode buffers, keeping the drawn area intact. */
         r=e->alloc(sizeof(*r));
         if (!r) return 0;
         memset(r,0,sizeof(*r));
-        r->x=e->view->x; r->y=e->view->y;
-        r->task=scope==3 ? TOWN_INDEX : SEARCH_AREA;
+        r->x=x; r->y=y;
+        r->task=scope==npTowns ? TOWN_INDEX : SEARCH_AREA;
     }
-    for (i=0;i<31 && query[i];i++) r->query[i]=query[i];
+    for (i=0;i<(int)sizeof(r->query)-1 && query[i];i++) r->query[i]=query[i];
     r->query[i]=0;
-    if (scope<2) {
+    if (scope<npWider) {
         r->nearby=scope;
         findPlaces(r);
         return r->resultCount;
     }
-    if (!loadArea(e,r,r->x,r->y,scope==3 ? 0 : 10000,0)) {
-        if (scope==3) n=r->placeCount;
+    if (!loadArea(e,r,r->x,r->y,scope==npTowns ? 0 : 10000,0)) {
+        if (scope==npTowns) n=r->placeCount;
         else { findPlaces(r); n=r->resultCount; }
-        for (i=0;i<n;i++) e->expanded[i]=*placeAt(r,scope==3 ? (Word)i : r->results[i]);
+        if (exact && n && (np_match(query,placeAt(r,0)->name) ||
+                           np_match(placeAt(r,0)->name,query))) n=0;
+        for (i=0;i<n;i++) e->expanded[i]=*placeAt(r,scope==npTowns ? (Word)i : r->results[i]);
     }
     discard(e,r);
     e->release(r);
-    e->expandedCount=n ? n : -1;
+    if (!exact || n) e->expandedCount=n ? n : -1;
+    return n;
+}
+
+int npSearch(Engine *e,const char *query,int scope) {
+    char place[96], town[96];
+    long x,y;
+    int i,j,n;
+    NpSearch *work;
+    if (!e || !query) return 0;
+    x=e->view->x;
+    y=e->view->y;
+    if (scope!=npAutomatic || !*query) return searchArea(e,query,scope==npAutomatic ? npLocal : scope,x,y,0);
+    stop(e);
+    work=e->alloc(sizeof(*work));
+    if (work) {
+        n=np_lookup(work,e,searchRead,e->fileSize,query,x,y,RESULTS);
+        for (i=0;i<n;i++) {
+            Place *p=e->expanded+i;
+            p->x=work->hits[i].x;
+            p->y=work->hits[i].y;
+            p->kind=work->hits[i].kind;
+            for (j=0;j<(int)sizeof(p->name)-1 && work->hits[i].name[j];j++)
+                p->name[j]=work->hits[i].name[j];
+            p->name[j]=0;
+        }
+        e->release(work);
+        if (n>0) return e->expandedCount=n;
+    }
+    n=searchArea(e,query,npLocal,x,y,0);
+    if (!n) n=searchArea(e,query,npWider,x,y,0);
+    /* A prefix such as Edmonton Trail can hide the town. */
+    if (n && np_match(query,npResult(e,0,0,0)) && searchArea(e,query,npTowns,x,y,1))
+        return e->expandedCount;
+    if (!n && np_split(query,place,town) && searchArea(e,town,npTowns,x,y,1))
+        n=searchArea(e,place,npWider,e->expanded[0].x,e->expanded[0].y,0);
+    if (!n) n=searchArea(e,query,npTowns,x,y,0);
     return n;
 }
 
@@ -879,7 +925,7 @@ int npItinerary(Engine *e,long x,long y,const UIPlace *stops,int count,int mode)
     return itinerary(e,x,y,stops,count,mode,0);
 }
 
-int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
+static int tryRoute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode,unsigned long *metres,unsigned long *seconds) {
     /* The route and how far along it is, which move with the view on screen. */
     struct {
         Byte state[offsetof(Request,nearby)-offsetof(Request,path)];
@@ -900,8 +946,8 @@ int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
     memcpy(copy,e->path,points*sizeof(Point));
     memcpy(copy+points*sizeof(Point),e->weights,points);
     err=itinerary(e,x,y,stops,count,mode,1);
-    if (!err && npGuide(e,x,y,0,0,0)<0) err=31;
-    if (err) {
+    if (!err && npGuide(e,x,y,0,metres,seconds)<0) err=31;
+    if (err || metres) {
         memcpy(&e->view->path,was.state,sizeof(was.state));
         memcpy(e->path,copy,points*sizeof(Point));
         memcpy(e->weights,copy+points*sizeof(Point),points);
@@ -912,6 +958,14 @@ int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
     }
     e->release(copy);
     return err;
+}
+
+int npReroute(Engine *e,long x,long y,const UIPlace *stops,int count,int mode) {
+    return tryRoute(e,x,y,stops,count,mode,0,0);
+}
+
+int npPreview(Engine *e,long x,long y,const UIPlace *stops,int count,int mode,unsigned long *metres,unsigned long *seconds) {
+    return tryRoute(e,x,y,stops,count,mode,metres,seconds);
 }
 
 /* On a wide route, read the tiles another route from here would need every kilometre or so.

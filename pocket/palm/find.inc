@@ -1,23 +1,10 @@
-static unsigned char fold(unsigned char c) {
-    if (c >= 'a' && c <= 'z') return c-32;
-    if (c < 192) return c;
-    c &= 223;
-    if (c <= 197) return 'A';
-    if (c == 199) return 'C';
-    if (c >= 200 && c <= 203) return 'E';
-    if (c >= 204 && c <= 207) return 'I';
-    if (c >= 210 && c <= 214) return 'O';
-    if (c >= 217 && c <= 220) return 'U';
-    return c;
-}
+#ifndef NP_NATIVE_WORDS
+#define NP_TEXT_ONLY
+#endif
+#include "pocket_search.h"
 
 static int matchName(const char *name, const char *query) {
-    int i, j;
-    for (i=0; name[i]; i++) {
-        for (j=0; query[j] && fold(name[i+j]) == fold(query[j]); j++) {}
-        if (!query[j]) return !i ? 0 : name[i-1] == ' ' ? 1 : 2;
-    }
-    return 3;
+    return np_match(name,query);
 }
 
 static Word findPlaces(Request *r) {
@@ -35,11 +22,6 @@ static Word findPlaces(Request *r) {
         dx = (int)(swap(p->x)-swap(r->x));
         dy = (int)(swap(p->y)-swap(r->y));
         if (dx < -16000 || dx > 16000 || dy < -16000 || dy > 16000) continue;
-        /* Prefer a complete first word, e.g. 101 Street before 10111. */
-        if (!rank && r->query[0]) {
-            for (j=0; r->query[j]; j++) {}
-            if (p->name[j] && p->name[j] != ' ') rank = 1;
-        }
         score = (r->nearby ? 0 : rank<<29) + dx*dx + dy*dy;
         for (j=0; j<count && scores[j]<=score; j++) {}
         if (j == RESULTS) continue;

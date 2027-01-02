@@ -46,7 +46,7 @@ enum { idle, pan, minus, plus, centre, menu, back, language, rotate, area, quit,
        savePlace, forget, showPlace, setStart, setEnd, addStop, removeStop, clearRoute,
        earlier, later, changeMode, calculate, prevPage, nextPage, erase, space, submit,
        returnPage, wider, waiting, towns, searchHere, maps, gpsPanel, gpsLink, followGPS,
-       lightOption, zoomOption, chooseMode, driveMode, rideMode, walkMode, chooseStop, keyBase=100, rowBase=200 };
+       lightOption, zoomOption, chooseMode, driveMode, rideMode, walkMode, chooseStop, pickFrom, pickTo, useFix, showRoute, guideNow, keyBase=100, rowBase=200 };
 
 enum { readHome=1, readTowns, locateTown, readyMap };
 
@@ -87,7 +87,9 @@ typedef struct {
     FormType *form;
     Coord w, h, downX, downY, dx, dy;
     UInt16 pressed, overview, gpsParent;
-    Boolean night, pinned, zoomShown, edgeTap, dragged, adding;
+    Boolean night, pinned, zoomShown, edgeTap, dragged;
+    UInt8 adding;
+    Boolean manualStart, reserved[3];
     UInt32 zoomTick;
     BitmapType *icon;
     BitmapTypeV3 *small;
@@ -115,7 +117,8 @@ typedef struct {
     UInt16 quiet, idleStop;
     UInt32 touched, painted, regional;
     Int32 readyX, readyY;
-    Char query[32];
+    Char query[96], street[96];
+    UInt32 searchStep;
     Request a, b;
 } App;
 typedef char AlignedRequests[(sizeof(App)%4 || sizeof(Request)%4) ? -1 : 1];
@@ -641,7 +644,7 @@ static void update(App *a) {
         return;
     }
     a->error = 0;
-    if (v->shift > 5 && v->regional) { closeMap(a); render(a); return; }
+    if (v->shift > 5 && (v->regional || a->pathCount)) { closeMap(a); render(a); return; }
     if (a->loaded && covers(a,v)) {
         if (!a->quiet) closeMap(a);
     } else if (a->spare && a->spare->lines && covers(a,a->spare)) {
@@ -998,6 +1001,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr params, UInt16 flags) {
     a->view->shift = 4;
     PrefGetAppPreferences('rmrf',15,&a->french,&len,true);
     len=sizeof(Boolean);
+    a->pinned=true;
     PrefGetAppPreferences('rmrf',20,&a->pinned,&len,true);
     len=sizeof(Boolean);
     PrefGetAppPreferences('rmrf',21,&a->night,&len,true);

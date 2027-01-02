@@ -307,7 +307,11 @@ struct widget *gui_internal_keyboard_do(struct gui_priv *this, struct widget *wk
         KEY("/");
         KEY("(");
         KEY(")");
+#ifdef WINCE
+        KEY(",");
+#else
         KEY("=");
+#endif
         KEY("?");
         KEY(":");
         KEY("_");

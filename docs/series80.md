@@ -29,13 +29,18 @@ Use the arrow keys to move the map, **+** and **−** to zoom and **Enter** to c
 
 ## Plan a route
 
-Type a name or street number on the map. For places farther away, choose **More** → **Wider area** or **Towns**. Choose **Show** to browse around a result. To plan a trip from there, press **Enter** on the map and choose **Start here**.
+Start typing on the map. Try `1601 Airport Rd NE, Calgary`, `Red Deer` or a business name. Local results appear first. Pause for the search to check the rest of the map. Under **More**, **Towns** limits results to towns and **Wider area** searches around the map centre.
 
-Choose **Route here** on a result to start guidance. Open **Route** → **Stops** to add up to six intermediate stops or remove one. **Clear route** ends guidance. Choose driving, cycling or walking in **Settings**. Walking and cycling routes are for local trips.
+Choose **Go here** to route to a result or **Show** to see it on the map.
+
+1. Open **Route**. Use up and down to select a row and press **Enter** to change it. **From** uses GPS when available. You can also choose the map centre or search for a start.
+2. Choose **To**. On **Travel mode**, press left or right to switch between driving, cycling and walking.
+3. In **Stops**, select a place and choose **Add stop** to insert a stop before it. Use left and right to move a stop. You can add up to six.
+4. Choose **Calculate** to preview the distance and time, then **Start** or **Edit**. **Clear route** ends guidance.
 
 If you leave the planned route, the app works out a new one from where you are and keeps your remaining stops.
 
-In a city with many streets, the length of a drive depends on how much of the map fits in memory. If you see **Route too large**, try a nearer destination.
+If you see **Route too large**, choose **Edit** and try a shorter trip. If Navit can’t find a route, choose **Map** or **Search** and pick a point near a road. Walking and cycling routes are for local trips.
 
 ## Maps
 

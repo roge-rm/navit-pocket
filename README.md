@@ -60,15 +60,17 @@ Choose a region to see the map date, download size and space needed on the handh
 
 ## Plan a trip
 
-Open **Search** for an address or **Nearby** for places around the map centre. On Series 80 you can start typing on the map. Pick a result, then choose **Go here** on Palm, **Route here** on Nokia or **Set as destination** on Windows Mobile.
+Open **Search** and type an address such as `1601 Airport Rd NE, Calgary`, a town or a business name. On Series 80 you can start typing on the map. **Nearby** lists places around the map centre.
 
-Open **Route** to add stops. With a GPS receiver that sends NMEA, Navit Pocket follows your position and works out a new route if you miss a turn.
+Pick a result and choose **Go here**. To plan a trip first, open **Route**, choose **From** and **To**, then pick **Driving**, **Cycling** or **Walking**.
+
+Add stops in the order you want to visit them. With a GPS receiver that sends NMEA, Navit Pocket follows your position and works out a new route if you miss a turn.
 
 | Guide | Plan a route | Connect a receiver |
 |---|---|---|
 | Palm OS | [Set the start and preview a trip](docs/palm.md#try-a-route) | [Bluetooth GPS](docs/palm.md#bluetooth-gps) |
 | Series 80 | [Search farther away and add stops](docs/series80.md#plan-a-route) | [Pair a receiver](docs/series80.md#bluetooth-gps) |
-| Windows Mobile | [Reorder stops and try another route](docs/navigation.md#plan-a-trip) | [Choose a GPS port](docs/navigation.md#set-up-gps) |
+| Windows Mobile | [Reorder stops and try another route](docs/navigation.md#plan-a-trip) | [Connect a receiver](docs/navigation.md#set-up-gps) |
 
 Windows Mobile also has spoken directions and [GPX recording and playback](docs/navigation.md#gpx-tracks). You can [remove a point](docs/navigation.md#use-the-map) or [repeat a search](docs/navigation.md#find-a-place).
 
@@ -80,11 +82,11 @@ Windows Mobile also has spoken directions and [GPX recording and playback](docs/
 | Look around | Drag the map | Arrow keys |
 | Zoom | Tap **+** or **−**, or use the up and down keys | **+** or **−** |
 | Manage stops or clear the route | Tap the route line at bottom left | **Esc** then **3** |
-| Change travel mode | **Menu** → signpost | **Esc** then **8** |
+| Change travel mode | Open **Route** and tap a mode | **Esc** then **3**, select **Travel mode** and press left or right |
 | Check GPS reception | **Menu** → **GPS** | **Esc** then **7** |
 | Quit | **Menu** → power symbol | **Menu** → **Quit** |
 
-On a touchscreen, drag the map or tap the right edge to show the zoom buttons for four seconds. On Nokia, use the four buttons beside the screen for the commands next to them. Press **Space** to return to your position. See [keyboard shortcuts](docs/series80.md#keyboard).
+Touchscreen zoom buttons stay visible by default. If you set them to hide, tap the right edge to show them again. On Nokia, use the four buttons beside the screen for the commands next to them. Press **Space** to return to your position. See [keyboard shortcuts](docs/series80.md#keyboard).
 
 ## Screenshots
 

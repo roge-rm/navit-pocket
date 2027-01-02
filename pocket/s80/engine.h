@@ -33,7 +33,7 @@ int npIdle(Engine *e, int w, int h, int shift, int still, int onMap);
 int npView(Engine *e, int w, int h, long x, long y, int shift);
 /* Native RGB565, one map unit per pixel at shift 0, up to shift 5. */
 int npDraw(Engine *e, unsigned short *pixels, int w, int h, long x, long y, int shift, int night);
-/* Scope: local, nearby POIs, wider area, towns in this region. */
+enum { npLocal, npNearby, npWider, npTowns, npAutomatic };
 int npSearch(Engine *e, const char *query, int scope);
 /* Copy the name before the next search, redraw or route. */
 const char *npResult(Engine *e, int index, long *x, long *y);
@@ -44,6 +44,7 @@ int npRoute(Engine *e, long x, long y, long destX, long destY, int mode);
 int npItinerary(Engine *,long x,long y,const UIPlace *stops,int count,int mode);
 /* The same, but the route there was stays as it is, with its progress, unless this one works. */
 int npReroute(Engine *,long x,long y,const UIPlace *stops,int count,int mode);
+int npPreview(Engine *,long x,long y,const UIPlace *stops,int count,int mode,unsigned long *metres,unsigned long *seconds);
 /* What routes return when the npPause function stopped them. */
 #define NP_STOPPED 99
 int npNextStop(Engine *);

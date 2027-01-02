@@ -48,7 +48,14 @@ static void gui_internal_search_house_number(struct gui_priv *this, struct widge
     gui_internal_search(this, _("House number"), "House number", 0);
 }
 
+#ifdef HAVE_API_WIN32_CE
+static void pocket_find_end(struct gui_priv *this);
+#endif
+
 void gui_internal_search_idle_end(struct gui_priv *this) {
+#ifdef HAVE_API_WIN32_CE
+    pocket_find_end(this);
+#endif
     if (this->idle) {
         event_remove_idle(this->idle);
         this->idle = NULL;
@@ -365,6 +372,10 @@ static void gui_internal_show_matches(struct gui_priv *this, struct widget *sear
     graphics_draw_mode(this->gra, draw_mode_end);
 }
 
+#ifdef HAVE_API_WIN32_CE
+#include "pocket_find.h"
+#endif
+
 static void gui_internal_search_idle(struct gui_priv *this, char *wm_name, struct widget *search_list, void *param) {
     char *result_main_label = NULL, *result_sublabel = NULL, *item_name = NULL, *widget_name = NULL, *search_text;
     struct search_list_result *res;
@@ -473,6 +484,18 @@ static void gui_internal_search_changed(struct gui_priv *this, struct widget *wm
     dbg(lvl_debug, "%s now '%s'", wm->name, wm->text);
 
     gui_internal_search_idle_end(this);
+#ifdef HAVE_API_WIN32_CE
+    if (!strcmp(wm->name, "Address")) {
+        if (wm->reason == gui_internal_reason_keypress_finish && wm->text && *wm->text) {
+            pocket_find_submit(this, NULL, wm);
+            return;
+        }
+        if (!wm->text || !*wm->text)
+            pocket_recent_rows(this, search_list, wm, "Address", pocket_find_repeat);
+        gui_internal_show_matches(this, search_list);
+        return;
+    }
+#endif
     if (wm->text && g_utf8_strlen(wm->text, -1) > 0) {
         struct attr search_attr;
 
@@ -644,6 +667,14 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
         keyboard_mode = VKBD_NUMERIC | VKBD_FLAG_2;
     }
 #ifdef WINCE
+#ifdef HAVE_API_WIN32_CE
+    if (!strcmp(type, "Address")) {
+        wb = gui_internal_image_new(this, image_new_xs(this, "gui_select_town"));
+        wb->func = pocket_find_guided;
+        wb->state |= STATE_SENSITIVE;
+        gui_internal_widget_append(we, wb);
+    }
+#endif
     if (we->children) {
         struct widget *previous = we->children->data;
         previous->w = previous->h = 28;
@@ -655,6 +686,14 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
 #ifdef WINCE
     wk->flags |= flags_query;
     wk->h = 28;
+#ifdef HAVE_API_WIN32_CE
+    if (!strcmp(type, "Address")) {
+        wnext = gui_internal_image_new(this, image_new_xs(this, "gui_search"));
+        wnext->w = wnext->h = 28;
+        wnext->func = pocket_find_submit;
+        wnext->data = wk;
+    }
+#endif
     if (!strcmp(type, "Town") || !strcmp(type, "Street")) {
         struct widget *complete = gui_internal_label_new(this, "»");
         complete->w = complete->h = 28;
@@ -687,7 +726,10 @@ void gui_internal_search(struct gui_priv *this, const char *what, const char *ty
     wk->func = gui_internal_search_changed;
     wk->name = g_strdup(type);
 #ifdef HAVE_API_WIN32_CE
-    pocket_address_rows(this, wl, wk);
+    if (!strcmp(type, "Address"))
+        pocket_recent_rows(this, wl, wk, type, pocket_find_repeat);
+    else
+        pocket_address_rows(this, wl, wk);
 #endif
     if (this->keyboard)
         gui_internal_widget_append(w, gui_internal_keyboard(this, keyboard_mode));

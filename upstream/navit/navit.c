@@ -1630,8 +1630,10 @@ static void pocket_restore_zoom_buttons(struct navit *nav) {
     if (fp) {
         nav->zoom_pinned = fgetc(fp) == '1' && fgetc(fp) == EOF;
         fclose(fp);
-        pocket_zoom_visibility(nav, nav->zoom_pinned);
+    } else {
+        nav->zoom_pinned = 1;
     }
+    pocket_zoom_visibility(nav, nav->zoom_pinned);
 }
 #endif
 
@@ -3138,6 +3140,13 @@ static int navit_set_attr_do(struct navit *this_, struct attr *attr, int init) {
     }
     if (attr_updated && !init) {
         callback_list_call_attr_2(this_->attr_cbl, attr->type, this_, attr);
+#ifdef HAVE_API_WIN32_CE
+        if (attr->type == attr_vehicle) {
+            struct attr follow = {.type = attr_follow};
+            if (navit_get_attr(this_, attr_follow, &follow, NULL))
+                callback_list_call_attr_2(this_->attr_cbl, attr_follow, this_, &follow);
+        }
+#endif
         if (attr->type == attr_osd_configuration)
             graphics_draw_mode(this_->gra, draw_mode_end);
     }
@@ -3208,6 +3217,12 @@ int navit_get_attr(struct navit *this_, enum attr_type type, struct attr *attr, 
         attr->u.displaylist = this_->displaylist;
         return (attr->u.displaylist != NULL);
     case attr_follow:
+#ifdef HAVE_API_WIN32_CE
+        if (!this_->vehicle && this_->vehicles) {
+            attr->u.num = 2;
+            break;
+        }
+#endif
         if (!this_->vehicle)
             return 0;
         attr->u.num = this_->vehicle->follow_curr;

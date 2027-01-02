@@ -8,7 +8,7 @@ test -n "$out"
 mkdir -p "$out"/{s80,palm,zlib}
 cp "$src"/{*.cpp,*.c,*.h,Navit.mmp,Navit.rss,Navit.pkg,bld.inf} "$out/s80/"
 cp "$src"/../palm/{*.inc,map.c,receiver.h,probe.h,bench.h} "$out/palm/"
-cp "$navit"/{item_def,attr_def}.h "$out/s80/"
+cp "$navit"/{item_def,attr_def,pocket_search}.h "$out/s80/"
 cp "$navit"/support/zlib/{*.h,inflate.c,inffast.c,inftrees.c,crc32.c,adler32.c} "$out/zlib/"
 python3 "$src/icons.py" > "$out/s80/icons.inc"
 python3 "$src/north.py" > "$out/s80/north.inc"

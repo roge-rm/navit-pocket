@@ -93,10 +93,7 @@ static void addTown(Request *r, PlaceState *p, const char *name) {
         p->y < -20015087L || p->y > 20015087L) return;
     rank = matchName(name,r->query);
     if (rank == 3) return;
-    if (!rank && r->query[0]) {
-        for (i=0; r->query[i]; i++) {}
-        if (!name[i]) rank = -1;
-    }
+    if (!rank && r->query[0] && !matchName(r->query,name)) rank = -1;
     dx = (p->x-(long)swap(r->x)) >> 13;
     dy = (p->y-(long)swap(r->y)) >> 13;
     score = ((Word)(rank+1)<<28) + dx*dx + dy*dy;

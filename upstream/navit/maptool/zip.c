@@ -340,6 +340,9 @@ int zip_write_directory(struct zip_info *info) {
         0x0,
     };
 
+    /* Keep every tile number and the final index member unchanged for older apps. */
+    if (pocket_index_enabled)
+        info->offset += pocket_index_write(info->res2);
     fseek(info->dir, 0, SEEK_SET);
     zip_write_file_data(info, info->dir);
     if (info->zip64) {

@@ -1,5 +1,19 @@
 #include "pocket_reception.h"
 
+/* Planning from a map point pauses tracking but the serial receiver is still running. */
+static int pocket_receiver(struct gui_priv *gui, struct attr *a) {
+    if (navit_get_attr(gui->nav, attr_vehicle, a, NULL))
+        return 1;
+    a->type = attr_vehicle;
+    a->u.vehicle = gui->paused_receiver;
+    return a->u.vehicle != NULL;
+}
+
+static int pocket_follow_gps(struct gui_priv *gui, char *function, struct attr **in, struct attr ***out) {
+    pocket_start_guidance(gui, NULL, NULL);
+    return 0;
+}
+
 struct pocket_diagnostics {
     struct gui_priv *gui;
     struct widget *page, *rows;
@@ -99,7 +113,7 @@ static void pocket_gps_update(struct pocket_diagnostics *d) {
     struct attr a;
     if (!top || top->data != d->page)
         return;
-    struct vehicle *v = navit_get_attr(gui->nav, attr_vehicle, &a, NULL) ? a.u.vehicle : NULL;
+    struct vehicle *v = pocket_receiver(gui, &a) ? a.u.vehicle : NULL;
     struct pocket_reception gps = pocket_reception_read(v);
     int port = v && vehicle_get_attr(v, attr_source, &a, NULL) ? vehicle_gps_port(a.u.str) : -1;
     char lines[7][52] = {{0}}, text[384] = {0};
@@ -133,9 +147,9 @@ static void pocket_gps_update(struct pocket_diagnostics *d) {
             g_snprintf(lines[2] + strlen(lines[2]), sizeof(lines[2]) - strlen(lines[2]), " / %d", gps.visible);
         if (vehicle_get_attr(v, attr_position_acquisition_time, &a, NULL)) {
             if (!gps.fix)
-                g_snprintf(lines[1], sizeof(lines[1]), "%s   %d s", _("No fix"), a.u.num);
+                g_snprintf(lines[1], sizeof(lines[1]), "%s   %d s", _("No fix"), (int)a.u.num);
             else
-                g_snprintf(lines[3], sizeof(lines[3]), "%s   %d s", _("First fix"), a.u.num);
+                g_snprintf(lines[3], sizeof(lines[3]), "%s   %d s", _("First fix"), (int)a.u.num);
         }
         if (!d->compact && gps.visible) {
             struct attr sat;
@@ -227,7 +241,7 @@ static void pocket_gps_signal_menu(struct gui_priv *gui, struct widget *button, 
 
 static void pocket_gps_reconnect(struct gui_priv *gui, struct widget *button, void *data) {
     struct attr a, request = {.type = attr_serial_reconnect, .u.num = 1};
-    if (navit_get_attr(gui->nav, attr_vehicle, &a, NULL))
+    if (pocket_receiver(gui, &a))
         vehicle_set_attr(a.u.vehicle, &request);
 }
 
@@ -254,7 +268,7 @@ static void pocket_gps_start_choice(struct gui_priv *gui, struct widget *button,
 
 static void pocket_gps_start_menu(struct gui_priv *gui, struct widget *button, void *data) {
     struct attr a, source;
-    if (!navit_get_attr(gui->nav, attr_vehicle, &a, NULL)
+    if (!pocket_receiver(gui, &a)
         || !vehicle_get_attr(a.u.vehicle, attr_source, &source, NULL))
         return;
     int port = vehicle_gps_port(source.u.str);
@@ -290,7 +304,7 @@ static void pocket_gps_diagnostics(struct gui_priv *gui) {
     struct widget *box = gui_internal_box_new(gui, gravity_center | orientation_vertical | flags_expand | flags_fill);
     gui_internal_widget_append(menu, box);
     pocket_gps_rows(gui, box, 0);
-    if (navit_get_attr(gui->nav, attr_vehicle, &a, NULL)
+    if (pocket_receiver(gui, &a)
         && vehicle_get_attr(a.u.vehicle, attr_position_serial_link, &link, NULL)) {
         struct widget *row = gui_internal_box_new(gui, gravity_center | orientation_horizontal);
         row->spx = 6;

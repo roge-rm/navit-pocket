@@ -52,6 +52,7 @@ static const Char *modeName(App *a) {
     return LANG("Driving","Voiture");
 }
 
+static const Char *caption(App *a, UInt16 id) MORE;
 static const Char *caption(App *a, UInt16 id) {
     switch (id) {
     case chooseMode: return modeName(a);
@@ -75,14 +76,17 @@ static const Char *caption(App *a, UInt16 id) {
     case forget: return LANG("Remove","Supprimer");
     case showPlace: return LANG("Show","Afficher");
     case setStart: return LANG("Start here","D\351part ici");
-    case setEnd: return LANG("Go here","Aller ici");
+    case setEnd: return a->adding==setEnd ? LANG("Set destination","Destination") : LANG("Go here","Aller ici");
     case addStop: return LANG("Add stop","Ajouter");
     case removeStop: return LANG("Remove stop","Retirer");
     case earlier: return LANG("Earlier","Monter");
     case later: return LANG("Later","Descendre");
     case clearRoute: return LANG("Clear route","Effacer");
     case changeMode: return modeName(a);
-    case calculate: return LANG("Preview","Aper\347u");
+    case calculate: return LANG("Calculate","Calculer");
+    case showRoute: return LANG("Preview","Aper\347u");
+    case guideNow: return LANG("Start guidance","Guidage GPS");
+    case useFix: return LANG("GPS position","Position GPS");
     case prevPage: return "<";
     case nextPage: return ">";
     case erase: return "<-";
@@ -126,17 +130,19 @@ static void cell(App *a, Panel *p, UInt16 id, const Char *s, Coord x, Coord y, C
     if (p->x >= x && p->x < x+w && p->y >= y && p->y < y+h) p->hit = id;
 }
 
+#include "stops.inc"
+
 static UInt16 rows(App *a) {
     if (a->opened == favourites) return a->saved.count;
     if (a->opened == history) return a->recent.count;
-    if (a->opened == stops) return a->count;
+    if (a->opened == stops) return tripRows(a);
     return a->matchCount;
 }
 
 static Place *row(App *a, UInt16 i) {
     if (a->opened == favourites) return &a->saved.entries[i];
     if (a->opened == history) return &a->recent.entries[i];
-    if (a->opened == stops) return a->itinerary+i;
+    if (a->opened == stops) return tripRow(a,i);
     return a->matches+i;
 }
 
@@ -248,7 +254,7 @@ static void listPanel(App *a, Panel *p) {
     if (a->offsetRow+page<n) cell(a,p,nextPage,NULL,4*a->w/5,bottom,a->w/5,BAR);
 }
 
-static const Char keyNames[] = "1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM'./";
+static const Char keyNames[] = "1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM'.,";
 
 static void keys(App *a, Panel *p) {
     UInt16 i;
@@ -280,9 +286,9 @@ static const Char *notice(App *a) {
     case 7: return LANG("Stops full","Trajet complet");
     case 6: return LANG("Map unavailable","Carte indisponible");
     case 5: return LANG("Favourites full","Favoris complets");
-    case 31: return LANG("No local route","Pas de trajet local");
-    case 32: return LANG("Route too large","Trajet trop long");
-    case 33: return LANG("Outside local roads","Hors du r\351seau local");
+    case 31: return LANG("Try another road","Changer de route");
+    case 32: return LANG("Shorten trip","Raccourcir");
+    case 33: return LANG("Pick a road","Viser une route");
     default: return NULL;
     }
 }
@@ -290,7 +296,7 @@ static const Char *notice(App *a) {
 static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
     Panel p;
     static const UInt8 mainIcons[]={0,1,2,3,4,5}, settingsIcons[]={22,23,24,0,25,26};
-    static const UInt8 modes[]={17,18,19}, routeIcons[]={0,21,13,14,4,20};
+    static const UInt8 modes[]={17,18,19};
     const UInt8 *icons=NULL;
     UInt16 ids[10], n = 0, i, columns = 2, lines;
     const Char *heading = caption(a,a->opened), *warning;
@@ -324,9 +330,11 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
         ids[n++]=driveMode; ids[n++]=rideMode; ids[n++]=walkMode;
         break;
     case chooseStop:
+        heading=caption(a,a->adding);
         icons=mainIcons;
         ids[n++]=search; ids[n++]=nearby;
         ids[n++]=favourites; ids[n++]=history;
+        if (a->adding==setStart && a->gps.valid) { icons=NULL; ids[n++]=useFix; }
         break;
     case maps:
         if (a->count > 1) heading = LANG("Switch clears route","Changer efface le trajet");
@@ -350,7 +358,7 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
         listPanel(a,&p);
         break;
     case nearby:
-        heading = LANG("Nearby - direct","\300 proximit\351");
+        heading = LANG("From map centre","Centre carte");
         listPanel(a,&p);
         break;
     case stops: case favourites: case history:
@@ -359,7 +367,7 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
     case detail:
         heading = a->selected.name;
         if (a->adding) {
-            ids[n++]=addStop; ids[n++]=showPlace;
+            ids[n++]=a->adding; ids[n++]=showPlace;
             if (a->selected.kind==4) ids[n++]=searchHere;
             ids[n++]=returnPage;
             break;
@@ -371,21 +379,38 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
             ids[n++] = setEnd; ids[n++] = showPlace;
         }
         ids[n++] = setStart;
-        if (a->source == stops && a->stopIndex && a->stopIndex < a->count-1) ids[n++] = removeStop;
-        else if (a->count > 1 && a->count < 8 && a->source != stops) ids[n++] = addStop;
-        if (a->source == stops && a->stopIndex && a->stopIndex < a->count-1) {
+        if (a->source == stops && a->stopIndex && a->stopIndex < tripRows(a)-1) ids[n++] = removeStop;
+        else if (a->count > 1 && tripRows(a) < 8 && a->source != stops) ids[n++] = addStop;
+        if (a->source == stops && a->stopIndex && a->stopIndex < tripRows(a)-1) {
             if (a->stopIndex > 1) ids[n++] = earlier;
-            if (a->stopIndex+2 < a->count) ids[n++] = later;
+            if (a->stopIndex+2 < tripRows(a)) ids[n++] = later;
         }
         ids[n++] = locate(&a->saved,&a->selected)<a->saved.count ? forget : savePlace;
         ids[n++] = returnPage;
         break;
     case trip:
-        icons=routeIcons;
-        if (a->count > 1) heading = a->itinerary[a->count-1].name;
-        ids[n++]=chooseStop; ids[n++]=stops;
-        ids[n++]=chooseMode; ids[n++]=calculate;
-        ids[n++]=gpsPanel; ids[n++]=clearRoute;
+        {
+            Coord h=height/6;
+            const Char *from=!a->manualStart && a->gps.valid && !a->pathCount ? "GPS" : a->itinerary[0].name;
+            StrPrintF(summary,LANG("From  %s","De  %s"),from);
+            cell(a,&p,pickFrom,summary,0,BAR,a->w,h);
+            StrPrintF(summary,LANG("To  %s","Vers  %s"),a->count>1 ? a->itinerary[a->count-1].name : caption(a,search));
+            cell(a,&p,pickTo,summary,0,BAR+h,a->w,h);
+            for (i=0;i<3;i++) {
+                Coord x0=i*a->w/3, x1=(i+1)*a->w/3;
+                cell(a,&p,driveMode+i,NULL,x0,BAR+2*h,x1-x0,h);
+                if (draw && i==a->mode) fill(x0,BAR+3*h-3,x1-x0-1,2,TEAL);
+            }
+            height-=3*h;
+            if (a->pathCount) {
+                distanceText(a,summary,a->distance);
+                heading=summary;
+            }
+        }
+        ids[n++]=gpsPanel; ids[n++]=stops;
+        ids[n++]=a->count>1 ? chooseStop : search; ids[n++]=clearRoute;
+        ids[n++]=a->pathCount ? showRoute : calculate;
+        ids[n++]=a->guidanceOn ? followGPS : guideNow;
         break;
     }
     warning=notice(a);
@@ -409,6 +434,9 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
         toolbar=false;
     } else if (draw) {
         fill(0,0,a->w,BAR,TEAL);
+        if (a->opened==keyboard && heading==a->query)
+            while (*heading && FntCharsWidth(heading,StrLen(heading))>a->w-(toolbar ? 2*side : 0)-4)
+                heading++;
         if (!toolbar) fitted(0,BAR/2,a->w,heading);
         else fitted(side,BAR/2,a->w-2*side,heading);
     }
@@ -423,26 +451,25 @@ static UInt16 panel(App *a, Boolean draw, Coord x, Coord y) {
         if (y>=0 && y<BAR) p.hit=x<side ? left : x>=a->w-side ? right : idle;
     }
     if (!n) return p.hit;
-    if (a->w>a->h && (n==6 || n==3)) columns=3;
+    if (a->opened!=trip && a->w>a->h && (n==6 || n==3)) columns=3;
     lines = (n+columns-1)/columns;
     for (i=0; i<n; i++) {
-        Coord top = BAR+height*(i/columns)/lines;
-        Coord bottom = BAR+height*(i/columns+1)/lines;
+        Coord top = (a->opened==trip ? a->h-height : BAR)+height*(i/columns)/lines;
+        Coord bottom = (a->opened==trip ? a->h-height : BAR)+height*(i/columns+1)/lines;
         Coord left = (i%columns)*a->w/columns;
         Coord w = (i+1==n ? a->w : (i%columns+1)*a->w/columns)-left;
         Coord cx=left+w/2, cy=(top+bottom)/2;
         if (draw && icons) {
             Boolean pressed=a->pressed==ids[i];
             fill(left,top,w-1,bottom-top-1,pressed ? 0x146c80UL : NAVY);
-            if (ids[i]!=zoomOption && !(ids[i]==calculate && a->distance)) {
+            if (ids[i]!=zoomOption) {
                 drawIcon(a,icons[i],cx,cy-6,pressed);
                 FntSetFont(stdFont);
                 fitted(left,cy+11,w,caption(a,ids[i]));
                 FntSetFont(boldFont);
             } else {
-                fitted(left,cy-6,w,ids[i]==zoomOption ? "Zoom" : caption(a,calculate));
-                if (ids[i]==zoomOption) StrCopy(summary,caption(a,zoomOption));
-                else distanceText(a,summary,a->distance);
+                fitted(left,cy-6,w,"Zoom");
+                StrCopy(summary,caption(a,zoomOption));
                 FntSetFont(stdFont);
                 fitted(left,cy+6,w,summary);
                 FntSetFont(boldFont);
@@ -486,11 +513,11 @@ static void selectPoint(App *a) {
     a->routeError = 0;
 }
 
-static Boolean localData(App *a) {
+static Boolean searchReady(App *a, Boolean local) {
     if (a->quiet) closeMap(a);
     if (a->error) a->routeError = 6;
     else if (a->file || !a->loaded) a->routeError = 1;
-    else if (a->view->radius > 5000) a->routeError = 2;
+    else if (local && a->view->radius > 5000) a->routeError = 2;
     return !a->routeError;
 }
 
@@ -498,7 +525,7 @@ static void collect(App *a, Request *v, Boolean businesses) {
     UInt16 i;
     v->op = FIND;
     v->nearby = businesses;
-    StrCopy(v->query, businesses ? "" : a->query);
+    if (v->task != SEARCH_AREA) StrCopy(v->query, businesses ? "" : a->query);
     PceNativeCall(a->fn,v);
     a->expanded = v->task == SEARCH_AREA;
     a->matchCount = v->resultCount;
@@ -537,10 +564,82 @@ static void startArea(App *a, UInt32 task, Int32 x, Int32 y, UInt32 radius) {
     } else a->opened = waiting;
 }
 
+#define NP_FN MORE
+#include "../../upstream/navit/pocket_search.h"
+#undef NP_FN
+
+static MORE int searchRead(void *context, unsigned long pos, void *buf, unsigned long len) {
+    return readAt((App *)context,pos,buf,len);
+}
+
+static MORE Boolean indexedSearch(App *a) {
+    UInt32 size, iter = vfsIteratorStart;
+    UInt16 vol;
+    NpSearch *work;
+    int i, n = 0;
+    while (iter != vfsIteratorStop && !VFSVolumeEnumerate(&vol,&iter)) {
+        a->file = regionFile(vol,a->region);
+        if (a->file) break;
+    }
+    if (!a->file) return false;
+    a->position = ~0UL;
+    work = (NpSearch *)grab(a,sizeof(*work));
+    if (work) {
+        if (!VFSFileSize(a->file,&size))
+            n = np_lookup(work,a,searchRead,size,a->query,a->view->x,a->view->y,RESULTS);
+        for (i=0; i<n; i++) {
+            Place *p = a->matches+i;
+            p->x = work->hits[i].x;
+            p->y = work->hits[i].y;
+            p->kind = work->hits[i].kind;
+            StrNCopy(p->name,work->hits[i].name,sizeof(p->name)-1);
+            p->name[sizeof(p->name)-1] = 0;
+        }
+        MemPtrFree(work);
+    }
+    VFSFileClose(a->file);
+    a->file = 0;
+    if (n<=0) return false;
+    a->expanded = true;
+    a->matchCount = n;
+    a->offsetRow = 0;
+    a->opened = results;
+    return true;
+}
+
+enum { widerStep=1, townStep, streetStep, exactTownStep };
+
+static MORE void nextSearch(App *a) {
+    Char town[96];
+    UInt16 step = a->searchStep;
+    a->searchStep = 0;
+    if (step==widerStep && a->matchCount && np_match(a->query,a->matches[0].name)) {
+        startArea(a,TOWN_INDEX,a->view->x,a->view->y,0);
+        a->searchStep = exactTownStep;
+    } else if (step==townStep && a->matchCount) {
+        a->searchStep = streetStep;
+        startArea(a,SEARCH_AREA,a->matches[0].x,a->matches[0].y,10000);
+        StrCopy(a->next->query,a->street);
+        a->matchCount = 0;
+    } else if (!a->matchCount) {
+        startArea(a,TOWN_INDEX,a->view->x,a->view->y,0);
+        if (step==widerStep && np_split(a->query,a->street,town)) {
+            a->searchStep = townStep;
+            StrCopy(a->next->query,town);
+        }
+    }
+}
+
 static void findLocal(App *a, Boolean businesses) {
     collect(a,a->view,businesses);
-    if (!businesses && !a->matchCount && a->query[0] && !loading(a))
+    if (!businesses && !a->matchCount && a->query[0] && !loading(a)) {
         startArea(a,SEARCH_AREA,a->view->x,a->view->y,10000);
+        a->searchStep = widerStep;
+    } else if (!businesses && a->matchCount && a->query[0] && !loading(a) &&
+               np_match(a->query,a->matches[0].name)) {
+        startArea(a,TOWN_INDEX,a->view->x,a->view->y,0);
+        a->searchStep = exactTownStep;
+    }
 }
 
 static void fitRoute(App *a) {
@@ -651,8 +750,15 @@ static void finishArea(App *a, UInt32 err) {
     a->opened = r->task == ROUTE_AREA ? trip : r->task == TOWN_INDEX ? keyboard : results;
     if (err) a->routeError = err == 19 || err == 20 ? 32 : 6;
     else if (r->task == TOWN_INDEX) {
-        a->matchCount = r->placeCount;
-        MemMove(a->matches,(Place *)r->places[0],a->matchCount*sizeof(Place));
+        Place *townsFound = (Place *)r->places[0];
+        /* Avoid treating a direction such as NE as a town name. */
+        Boolean exact = r->placeCount && !np_match(r->query,townsFound->name)
+                        && !np_match(townsFound->name,r->query);
+        if (a->searchStep==townStep && !exact) a->matchCount = 0;
+        else if (a->searchStep!=exactTownStep || exact) {
+            a->matchCount = r->placeCount;
+            MemMove(a->matches,townsFound,a->matchCount*sizeof(Place));
+        }
         a->offsetRow = 0;
         a->expanded = true;
         a->opened = results;
@@ -674,6 +780,8 @@ static void finishArea(App *a, UInt32 err) {
     }
     if (a->routeError && r->task==ROUTE_AREA) a->guidanceOn=false;
     closeMap(a);
+    if (!err && a->searchStep) nextSearch(a);
+    else a->searchStep = 0;
 }
 
 #include "follow.inc"
@@ -682,6 +790,7 @@ static void navigate(App *a, UInt16 id) {
     Request *v = a->view;
     UInt16 i;
     a->routeError = 0;
+    a->searchStep = 0;
     if (id >= rowBase) {
         i = id-rowBase;
         if (i >= rows(a)) return;
@@ -711,13 +820,13 @@ static void navigate(App *a, UInt16 id) {
         if (a->file) a->routeError = 1;
         else listMaps(a);
         break;
-    case chooseStop:
-        if (a->count==8) { a->routeError=7; break; }
-        a->adding=a->count>1;
+    case pickFrom: case pickTo: case chooseStop:
+        if (id==chooseStop && tripRows(a)==8) { a->routeError=7; break; }
+        a->adding=id==pickFrom ? setStart : id==pickTo ? setEnd : addStop;
         a->opened=chooseStop;
         break;
     case chooseMode: a->modeParent=a->opened; a->opened=chooseMode; break;
-    case search: a->opened = keyboard; a->query[0] = 0; break;
+    case search: if (a->opened==trip) a->adding=setEnd; a->opened = keyboard; a->query[0] = 0; break;
     case erase: i = StrLen(a->query); if (i) a->query[i-1]=0; break;
     case space: append(a,' '); break;
     case towns:
@@ -725,10 +834,11 @@ static void navigate(App *a, UInt16 id) {
         else startArea(a,TOWN_INDEX,v->x,v->y,0);
         break;
     case wider:
-        if (localData(a)) startArea(a,SEARCH_AREA,v->x,v->y,10000);
+        if (searchReady(a,true)) startArea(a,SEARCH_AREA,v->x,v->y,10000);
         break;
     case nearby: case submit:
-        if (!localData(a)) break;
+        if (!searchReady(a,id==nearby)) break;
+        if (id==submit && *a->query && indexedSearch(a)) break;
         findLocal(a,id == nearby);
         break;
     case favourites: case history: case stops:
@@ -775,25 +885,54 @@ static void navigate(App *a, UInt16 id) {
         a->pendingGPS=a->follow=false;
         v->x = a->selected.x; v->y = a->selected.y; v->shift = 3;
         a->opened = idle; break;
-    case setStart: a->follow=false; a->itinerary[0] = a->selected; break;
+    case showRoute:
+        if (a->pathCount) {
+            a->follow=false;
+            fitRoute(a);
+            if (!a->regional && v->shift>5) v->shift=5;
+            a->opened=idle;
+        }
+        return;
+    case guideNow:
+        if (a->count<2) { a->routeError=3; return; }
+        if (!a->connected) { a->gpsParent=trip; a->opened=gpsPanel; return; }
+        a->manualStart=false;
+        a->follow=true;
+        a->opened=idle;
+        if (a->gps.valid && !loading(a)) routeFromGPS(a,false);
+        else a->pendingGPS=true;
+        return;
+    case useFix:
+        if (!a->gps.valid) { a->opened=gpsPanel; a->gpsParent=trip; return; }
+        a->selected.x=a->gps.pos.x; a->selected.y=a->gps.pos.y;
+        a->selected.kind=0;
+        StrCopy(a->selected.name,"GPS");
+        id=setStart;
+        a->manualStart=false;
+        a->itinerary[0]=a->selected;
+        break;
+    case setStart: a->manualStart=true; a->follow=false; a->itinerary[0] = a->selected; break;
     case setEnd:
         if (a->count == 1) a->count++;
         a->itinerary[a->count-1] = a->selected;
         break;
     case addStop:
-        if (a->count < 2 || a->count >= 8) return;
+        if (a->count < 2 || tripRows(a) >= 8) return;
+        remainingTrip(a);
         a->itinerary[a->count] = a->itinerary[a->count-1];
         a->itinerary[a->count-1] = a->selected;
         a->count++;
         break;
     case removeStop:
-        if (!a->stopIndex || a->stopIndex+1 >= a->count) return;
+        if (!a->stopIndex || a->stopIndex+1 >= tripRows(a)) return;
+        remainingTrip(a);
         a->count--;
         MemMove(a->itinerary+a->stopIndex,a->itinerary+a->stopIndex+1,(a->count-a->stopIndex)*sizeof(Place));
         break;
     case earlier: case later:
         i = id == earlier ? a->stopIndex-1 : a->stopIndex+1;
-        if (!i || i+1 >= a->count) return;
+        if (!i || i+1 >= tripRows(a)) return;
+        remainingTrip(a);
         a->itinerary[a->stopIndex] = a->itinerary[i];
         a->itinerary[i] = a->selected;
         break;
@@ -806,7 +945,7 @@ static void navigate(App *a, UInt16 id) {
     case calculate: break;
     case clearRoute:
         a->count = 1;
-        if (v->regional) {
+        if (v->regional || v->shift>5) {
             v->x = a->itinerary[0].x;
             v->y = a->itinerary[0].y;
             v->shift = 3;
@@ -832,17 +971,28 @@ static void navigate(App *a, UInt16 id) {
     }
     if (id == calculate || id == setEnd || id == addStop || id == removeStop ||
         id == earlier || id == later || id == changeMode || id == clearRoute || id == setStart) {
+        Boolean planning=a->adding==setEnd;
         a->adding=false;
-        if (id!=calculate) a->nextStop=1;
+        remainingTrip(a);
         a->pendingGPS=a->guidanceOn=false;
         a->pathCount = a->distance = 0;
+        if (!v->regional && v->shift>5) v->shift=5;
         a->opened = trip;
-        if ((id==calculate || id==setEnd) && a->follow && a->count>1) {
+        if (id==setEnd && !planning && a->follow && a->count>1) {
             if (a->gps.valid) routeFromGPS(a,false);
             else { a->pendingGPS=true; a->opened=idle; }
             return;
         }
-        if (id == calculate || id == setEnd) preview(a,false);
+        if (id == calculate || (id == setEnd && !planning)) {
+            a->follow=false;
+            if (a->gps.valid && !a->manualStart) {
+                a->itinerary[0].x=a->gps.pos.x;
+                a->itinerary[0].y=a->gps.pos.y;
+                a->itinerary[0].kind=0;
+                StrCopy(a->itinerary[0].name,"GPS");
+            }
+            preview(a,false);
+        }
     }
 }
 
@@ -888,7 +1038,7 @@ static void markers(App *a) {
         Int32 x = a->w/2 + ((a->itinerary[i].x-r->x)>>(r->shift+1));
         Int32 y = (a->h-BAR)/2 + ((r->y-a->itinerary[i].y)>>(r->shift+1));
         if (x<5 || x>a->w-5 || y<6 || y>a->h-BAR-6) continue;
-        if (r->regional && r->shift > 5 && (!i || i+1 == a->count)) {
+        if (r->shift > 5 && (!i || i+1 == a->count)) {
             const Char *name = a->itinerary[i].name;
             Coord width = FntCharsWidth(name,StrLen(name))+8, left;
             Coord labelY = y < (a->h-BAR)/2 ? y-14 : y+14;

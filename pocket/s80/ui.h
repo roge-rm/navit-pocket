@@ -39,8 +39,13 @@ typedef struct {
     int receiver, valid, speed, sats, paused;
     int mapError, pinned, route, cue;
     unsigned long ahead, metres, seconds;
-    char query[32];
+    char query[96];
+    int pendingSearch;
     UIPlace destination, stops[7];
+    UIPlace draft[7], origin;
+    int original[7];
+    int draftCount, draftMode, customStart, field, insert, planning;
+    unsigned long previewMetres, previewSeconds;
     int stopCount, adding, scope, regionFailed, tooLarge;
     /* Seconds off the route in a row, whether an automatic route is being worked out and
      * whether the last one failed, and how long after the last route, at routedAt, there can be one.
@@ -63,8 +68,10 @@ int uiRerouteDue(UI *);
 void uiReroute(UI *);
 void uiPaint(UI *, void *canvas);
 int uiKey(UI *, int key);
+void uiSearchPending(UI *);
 
 void box(void *, int x, int y, int w, int h, unsigned long rgb);
+/* A negative centred value keeps the end of a long search visible. */
 void label(void *, int x, int y, int width, const char *text, unsigned long rgb, int centred);
 void icon(void *, int x, int y, int index);
 int drawMap(void *, Engine *, long x, long y, int shift, int night);

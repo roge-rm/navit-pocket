@@ -376,10 +376,15 @@ static void pocket_reset_categories(struct gui_priv *this, struct widget *button
     }
 }
 
+static const char *pocket_near_origin(struct gui_priv *this, struct pcoord centre) {
+    struct coord *map = transform_get_center(navit_get_trans(this->nav));
+    return centre.x == map->x && centre.y == map->y ? _("Near map centre") : _("Near this point");
+}
+
 static void pocket_place_picker(struct gui_priv *this, struct pcoord centre) {
     const char *order[] = {NULL, "fuel", "restaurant", "parking", "charging_station", "hotel", "shopping",
                                   "hospital", "bank", "bus_stop", "peak", "unknown"};
-    struct widget *menu = gui_internal_menu(this, _("Nearby"));
+    struct widget *menu = gui_internal_menu(this, pocket_near_origin(this, centre));
     struct widget *table = gui_internal_widget_table_new(this, gravity_left_top | flags_fill | flags_expand
                                                          | orientation_vertical, 1);
     struct pocket_recents list;
@@ -934,7 +939,7 @@ void gui_internal_cmd_pois(struct gui_priv *this, struct widget *wm, void *data)
         param->sel, param->selnb, param->pagenb, param->dist, param->filterstr, param->AddressFilterType);
 
 #ifdef HAVE_API_WIN32_CE
-    wb = gui_internal_menu(this, param->named ? _("Nearby") : pocket_category(isel));
+    wb = gui_internal_menu(this, param->named ? pocket_near_origin(this, wm->c) : pocket_category(isel));
 #else
     wb = gui_internal_menu(this, isel ? isel->name : _("POIs"));
 #endif

@@ -177,7 +177,7 @@ final class MapBuild {
         Path maptool = kit.resolve("tools").resolve(FilesSupport.windows() ? "maptool.exe" : "maptool");
         if (!Files.isRegularFile(maptool)) throw new IOException("The Map Builder package is missing maptool");
         Set<String> included = selectedDetails(profile, details);
-        var options = new ArrayList<>(List.of("--protobuf", "--ignore-unknown", "--unknown-country",
+        var options = new ArrayList<>(List.of("--protobuf", "--ignore-unknown", "--unknown-country", "--pocket-search",
                 "--threads", "1", "--timestamp", date + "T00:00:00"));
         if (country != null && !country.isBlank()) options.addAll(List.of("--default-country", country));
 

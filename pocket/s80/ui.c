@@ -11,7 +11,7 @@
 #define RULE 0x27516aUL
 #define ROWS 6
 
-enum { MapView, MainMenu, Search, Nearby, Trip, Saved, Recent, Regions, GpsView, Settings, PointMenu, Failed, Stops, AddStop, More, About, Shortcuts };
+enum { MapView, MainMenu, Search, Nearby, Trip, Saved, Recent, Regions, GpsView, Settings, PointMenu, Failed, Stops, AddStop, More, About, Shortcuts, Origin, Preview };
 enum { Up=256, Down, Left, Right, Key1, Key2, Key3, Key4, SaveResult };
 static const char *const modes[]={"Driving","Cycling","Walking"};
 static const char *const titles[]={"Search","Nearby","Route","Favourites","History","Maps","GPS","Settings"};
@@ -63,7 +63,7 @@ static void header(UI *a,void *c,int glyph,const char *title,const char *detail)
     box(c,0,0,536,32,TEAL);
     icon(c,19,16,glyph);
     label(c,38,16,137,tr(title),WHITE,0);
-    if (detail) label(c,176,16,276,detail,WHITE,0);
+    if (detail) label(c,176,16,276,detail,WHITE,detail==a->query ? -1 : 0);
 }
 
 static void centreMark(void *c) {
@@ -98,7 +98,7 @@ static void routed(UI *a,unsigned long wait) {
 
 void uiEndDemo(UI *a) {
     int demo=a->demo;
-    a->adding=a->missed=0;
+    a->planning=a->adding=a->missed=0;
     a->demo=a->valid=a->receiver=a->paused=0;
     a->screen=MapView;
     /* Without a receiver the trip stays where it was. */
@@ -263,9 +263,9 @@ static void mapScreen(UI *a,void *c) {
 
 static const char *result(UI *a,int i,long *x,long *y) {
     if (a->screen==Stops) {
-        *x=a->stops[i].x;
-        *y=a->stops[i].y;
-        return a->stops[i].name;
+        *x=a->draft[i].x;
+        *y=a->draft[i].y;
+        return a->draft[i].name;
     }
     if (a->screen==Saved || a->screen==Recent) {
         UIBook *b=a->screen==Saved ? &a->prefs.saved : &a->prefs.recent;
@@ -282,14 +282,16 @@ static void listScreen(UI *a,void *c) {
     end=number(buf,a->count ? a->selected+1 : 0);
     *end++='/';
     number(end,a->count);
-    if (a->screen==Stops) header(a,c,14,"Stops",0);
+    if (a->screen==Stops) header(a,c,14,"Stops",tr("Left/right to move"));
     else if (a->screen==Regions) header(a,c,23,"Maps",a->regionFailed ? tr("Cannot open map") : 0);
-    else if (a->screen==Search) header(a,c,0,a->scope==3 ? "Towns" : a->scope==2 ? "Wider area" : "Search",
-                                      a->length ? a->query : tr("Type a name"));
-    else header(a,c,symbols[a->screen-Search],titles[a->screen-Search],a->adding ? tr("Add stop") : 0);
+    else if (a->screen==Search) header(a,c,0,a->scope==npTowns ? "Towns" : a->scope==npWider ? "Wider area" : "Search",
+                                      a->length ? a->query : tr("Address or name"));
+    else if (a->screen==Nearby) header(a,c,1,"Nearby",tr("Around map centre"));
+    else header(a,c,symbols[a->screen-Search],titles[a->screen-Search],a->adding ? tr(a->adding==1 ? "Add stop" : a->adding==2 ? "From" : "To") : 0);
     label(c,460,16,76,buf,MINT,1);
     if (!a->count) {
-        label(c,0,112,536,tr(a->screen==Saved ? "No favourites" :
+        label(c,0,112,536,tr(a->screen==Search && a->pendingSearch ? "Searching..." :
+              a->screen==Saved ? "No favourites" :
               a->screen==Recent ? "No recent destinations" :
               a->screen==Regions ? "No maps found" : "No matches"),MINT,1);
         commands(a,c,0,a->screen==Regions ? "Rescan" : 0,a->screen==Search ? "More" : 0,"Back");
@@ -308,16 +310,16 @@ static void listScreen(UI *a,void *c) {
             if (i==a->regionIndex) label(c,437,top+14,96,tr("Current"),MINT,1);
         } else if (a->screen==Stops) {
             label(c,437,top+14,96,tr(i==a->count-1 ? "Destination" :
-                  i==npNextStop(a->engine) ? "Next" : i<npNextStop(a->engine) ? "Passed" : ""),MINT,1);
+                  i==0 ? "Next" : ""),MINT,1);
         } else {
             distance(a,buf,npMetres(a->x,a->y,x,y));
             label(c,437,top+14,96,buf,MINT,1);
         }
     }
     if (a->screen==Regions) commands(a,c,"Open","Rescan",0,"Back");
-    else if (a->screen==Stops) commands(a,c,a->count-npNextStop(a->engine)<7 ? "Add stop" : 0,"Show",
-                                         a->selected>=npNextStop(a->engine) && a->selected<a->count-1 ? "Remove" : 0,"Back");
-    else commands(a,c,a->adding ? "Add stop" : "Route here",a->adding ? 0 : "Show",
+    else if (a->screen==Stops) commands(a,c,a->count<7 ? "Add stop" : 0,"Change",
+                                         a->selected<a->count-1 ? "Remove" : 0,"Back");
+    else commands(a,c,a->adding ? (a->adding==1 ? "Add stop" : "Select") : "Go here",a->adding ? 0 : "Show",
                   a->screen==Search ? "More" : a->adding ? 0 : a->screen==Nearby ? "Save" : "Remove","Back");
 }
 
@@ -325,7 +327,7 @@ static void listScreen(UI *a,void *c) {
 #include "settings.h"
 
 void uiPaint(UI *a,void *c) {
-    int i,mode=a->prefs.mode;
+    int i;
     char buf[24];
     if (a->screen==MapView) { mapScreen(a,c); return; }
     box(c,0,0,536,200,NAVY);
@@ -337,8 +339,9 @@ void uiPaint(UI *a,void *c) {
         commands(a,c,"Wider area","Towns",a->count && !a->adding ? "Save" : 0,"Back");
         break;
     case AddStop:
-        header(a,c,14,"Add stop",tr("Final destination"));
-        label(c,0,110,536,a->destination.name,WHITE,1);
+        header(a,c,14,a->adding==1 ? "Add stop" : a->adding==2 ? "From" : "To",0);
+        label(c,0,85,536,tr(a->adding==1 ? "Insert before" : "Choose a place"),MINT,1);
+        if (a->adding==1) label(c,12,125,512,a->draft[a->insert].name,WHITE,1);
         commands(a,c,"Search","Nearby","Favourites","Back");
         break;
     case MainMenu:
@@ -359,28 +362,44 @@ void uiPaint(UI *a,void *c) {
     case About: aboutScreen(a,c); break;
     case Shortcuts: shortcutsScreen(a,c); break;
     case Trip:
-        header(a,c,14,"Route",tr(modes[mode]));
-        if (a->route) {
-            label(c,22,77,492,a->destination.name,WHITE,1);
-            distance(a,buf,a->metres);
-            label(c,0,135,268,buf,MINT,1);
-            duration(buf,a->seconds);
-            label(c,268,135,268,buf,MINT,1);
-            commands(a,c,"Stops","Destination","Clear route","Back");
-        } else {
-            label(c,0,110,536,tr(a->pinned ? "Start set" : "Route from map centre"),WHITE,1);
-            commands(a,c,"Search","Nearby",a->pinned ? "Clear start" : "Set start","Back");
+        header(a,c,14,"Route",tr("Enter to change"));
+        for (i=0;i<4;i++) {
+            int y=33+i*41;
+            box(c,0,y,536,40,i==a->field ? TEAL : NAVY);
+            label(c,12,y+20,138,tr(i==0 ? "From" : i==1 ? "To" : i==2 ? "Travel mode" : "Stops"),MINT,0);
+            number(buf,a->draftCount ? a->draftCount-1 : 0);
+            label(c,154,y+20,372,i==0 ? (a->customStart ? (a->origin.name[0] ? a->origin.name : tr("Start set")) :
+                  tr(a->valid ? "GPS position" : "Map centre")) :
+                  i==1 ? (a->draftCount ? a->draft[a->draftCount-1].name : tr("Choose a place")) :
+                  i==2 ? tr(modes[a->draftMode]) : buf,WHITE,0);
         }
+        commands(a,c,a->draftCount ? "Stops" : "To",a->draftCount ? "Calculate" : 0,
+                 a->route ? "Clear route" : "Change","Back");
+        break;
+    case Origin:
+        header(a,c,14,"From",0);
+        label(c,0,110,536,tr(a->valid ? "GPS position" : "No GPS fix"),WHITE,1);
+        commands(a,c,a->valid ? "GPS" : 0,"Map centre","Search","Back");
+        break;
+    case Preview:
+        header(a,c,14,"Preview",tr(modes[a->draftMode]));
+        label(c,22,77,492,a->draft[a->draftCount-1].name,WHITE,1);
+        distance(a,buf,a->previewMetres);
+        label(c,0,135,268,buf,MINT,1);
+        duration(buf,a->previewSeconds);
+        label(c,268,135,268,buf,MINT,1);
+        commands(a,c,"Start","Edit",0,"Back");
         break;
     case PointMenu:
         header(a,c,24,"Map centre",0);
         label(c,0,110,536,tr("Use this point"),WHITE,1);
-        commands(a,c,"Set start",a->pinned ? "Route here" : 0,"Save","Back");
+        commands(a,c,"Set start",a->pinned || a->valid ? "Go here" : 0,"Save","Back");
         break;
     case Failed:
         header(a,c,14,"Route",0);
-        label(c,0,110,536,tr(a->tooLarge ? "Route too large" : "No route found"),WHITE,1);
-        commands(a,c,"Map",0,0,"Back");
+        label(c,0,75,536,tr(a->tooLarge ? "Route too large" : "No route found"),WHITE,1);
+        label(c,0,125,536,tr(a->tooLarge ? "Try a nearer destination" : "Choose a point near a road"),MINT,1);
+        commands(a,c,"Map","Edit","Search","Back");
         break;
     default: listScreen(a,c);
     }
@@ -430,7 +449,7 @@ static void show(UI *a,long x,long y) {
 }
 
 static void clearRoute(UI *a) {
-    a->route=a->stopCount=a->adding=0;
+    a->planning=a->route=a->stopCount=a->adding=0;
     a->pinned=a->missed=0;
     npClear(a->engine);
 }
@@ -452,7 +471,7 @@ static void plan(UI *a,UIPlace *p) {
     a->adding=0;
     if (p!=&a->destination && !a->pinned) {
         a->startX=a->x; a->startY=a->y;
-        if (a->valid && !a->paused) { a->startX=a->fixX; a->startY=a->fixY; }
+        if (a->valid) { a->startX=a->fixX; a->startY=a->fixY; }
     }
     a->destination=*p;
     a->route=0;
@@ -512,19 +531,42 @@ static void openList(UI *a,int screen) {
     a->screen=screen;
     a->selected=a->length=0;
     a->query[0]=0;
-    a->scope=0;
-    if (screen==Regions) {
+    a->pendingSearch=0;
+    a->scope=npLocal;
+    if (screen==Trip) {
+        int i;
+        a->planning=1;
+        a->customStart=a->pinned;
+        a->origin.x=a->startX;
+        a->origin.y=a->startY;
+        a->origin.name[0]=0;
+        a->draftMode=a->prefs.mode;
+        a->draftCount=0;
+        a->field=1;
+        if (a->route)
+            for (i=npNextStop(a->engine);i<a->stopCount;i++) {
+                a->original[a->draftCount]=i;
+                a->draft[a->draftCount++]=a->stops[i];
+            }
+    } else if (screen==Regions) {
         a->regionFailed=0;
         if (a->scanRegions) a->scanRegions(a->owner);
         a->count=a->regionName ? a->regionCount : 0;
         if (a->regionIndex>=0 && a->regionIndex<a->count) a->selected=a->regionIndex;
     } else if (screen==Stops) {
-        a->count=a->stopCount;
-        a->selected=npNextStop(a->engine);
+        a->count=a->draftCount;
     } else if (screen==Saved) a->count=a->prefs.saved.count;
     else if (screen==Recent) a->count=a->prefs.recent.count;
     else if (screen==Search || screen==Nearby)
         a->count=npSearch(a->engine,a->query,screen==Nearby);
+}
+
+void uiSearchPending(UI *a) {
+    if (a->pendingSearch && a->screen==Search) {
+        a->pendingSearch=0;
+        a->selected=0;
+        a->count=npSearch(a->engine,a->query,npAutomatic);
+    }
 }
 
 static void listKey(UI *a,int key) {
@@ -534,16 +576,35 @@ static void listKey(UI *a,int key) {
     if (a->screen==Search && (key==8 || (key>=32 && key<=255))) {
         if (key==8) {
             if (a->length) a->length--;
-        } else if (a->length<31) a->query[a->length++]=(char)key;
+        } else if (a->length<(int)sizeof(a->query)-1) a->query[a->length++]=(char)key;
         a->query[a->length]=0;
         a->selected=0;
-        a->scope=0;
-        a->count=npSearch(a->engine,a->query,0);
+        a->scope=npLocal;
+        a->count=npSearch(a->engine,a->query,npLocal);
+        a->pendingSearch=a->length>=2;
         return;
     }
+    if (a->pendingSearch && !a->count && (key==Key1 || key==13)) {
+        uiSearchPending(a);
+        return;
+    }
+    a->pendingSearch=0;
     if (a->screen==Search && key==Key3) { a->screen=More; return; }
     if (a->screen==Regions && key==Key2) { openList(a,Regions); return; }
     if (!a->count) return;
+    if (a->screen==Stops && (key==Left || key==Right)) {
+        int dest=a->selected+(key==Left ? -1 : 1);
+        if (dest>=0 && dest<a->count-1 && a->selected<a->count-1) {
+            i=a->original[dest];
+            a->original[dest]=a->original[a->selected];
+            a->original[a->selected]=i;
+            p=a->draft[dest];
+            a->draft[dest]=a->draft[a->selected];
+            a->draft[a->selected]=p;
+            a->selected=dest;
+        }
+        return;
+    }
     if (key==Down || key==Up || key==Left || key==Right) {
         a->selected+=key==Down ? 1 : key==Up ? -1 : key==Left ? -ROWS : ROWS;
         if (a->selected<0) a->selected=0;
@@ -563,10 +624,17 @@ static void listKey(UI *a,int key) {
         return;
     }
     if (a->screen==Stops) {
-        if ((key==Key1 || key==13) && a->count-npNextStop(a->engine)<7) a->screen=AddStop;
-        if (key==Key2) show(a,a->stops[a->selected].x,a->stops[a->selected].y);
-        if (key==Key3 && a->selected>=npNextStop(a->engine) && a->selected<a->count-1) {
-            editTrip(a,0,a->selected,a->prefs.mode);
+        if (((key==Key1 || key==13) && a->count<7) || key==Key2) {
+            a->insert=a->selected;
+            a->adding=key==Key2 ? 4 : 1;
+            a->screen=AddStop;
+        }
+        if (key==Key3 && a->selected<a->count-1) {
+            for (i=a->selected;i<a->count-1;i++) {
+                a->draft[i]=a->draft[i+1];
+                a->original[i]=a->original[i+1];
+            }
+            a->count=--a->draftCount;
         }
         return;
     }
@@ -585,8 +653,28 @@ static void listKey(UI *a,int key) {
     for (;i<56;i++) p.name[i]=0;
     if (key==Key1 || key==13) {
         if (a->adding) {
-            if (a->stopCount<1 || a->stopCount-npNextStop(a->engine)>=7) return;
-            editTrip(a,&p,-1,a->prefs.mode);
+            int action=a->adding;
+            a->adding=0;
+            if (action==2) { a->customStart=1; a->origin=p; }
+            else if (action==3) {
+                if (!a->draftCount) a->draftCount=1;
+                a->original[a->draftCount-1]=-1;
+                a->draft[a->draftCount-1]=p;
+            } else {
+                if (action==1) {
+                    for (i=a->draftCount;i>a->insert;i--) {
+                        a->draft[i]=a->draft[i-1];
+                        a->original[i]=a->original[i-1];
+                    }
+                    a->draftCount++;
+                }
+                a->original[a->insert]=-1;
+                a->draft[a->insert]=p;
+                openList(a,Stops);
+                a->selected=a->insert;
+                return;
+            }
+            a->screen=Trip;
         } else plan(a,&p);
     }
     if (key==Key2) show(a,p.x,p.y);
@@ -604,6 +692,58 @@ static void home(UI *a) {
         follow(a,a->fixX,a->fixY);
     }
     a->paused=0;
+}
+
+/* Preview leaves the current trip and its progress alone. Start checks the latest fix. */
+static void calculate(UI *a,int start) {
+    int i,err;
+    long x=a->customStart ? a->origin.x : a->valid ? a->fixX : a->x;
+    long y=a->customStart ? a->origin.y : a->valid ? a->fixY : a->y;
+    /* Stops may have been passed while editing or looking at the preview.
+     * A replacement or a new visit to the same point has its own identity. */
+    if (a->route) {
+        int n=0,first=npNextStop(a->engine);
+        for (i=0;i<a->draftCount;i++) {
+            if (i<a->draftCount-1 && a->original[i]>=0 && a->original[i]<first) continue;
+            a->original[n]=a->original[i];
+            a->draft[n++]=a->draft[i];
+        }
+        a->draftCount=n;
+    }
+    a->rerouting=1;
+    if (a->busy) a->busy(a->owner);
+    if (!start && a->route)
+        err=npPreview(a->engine,x,y,a->draft,a->draftCount,a->draftMode,&a->previewMetres,&a->previewSeconds);
+    else if (a->route)
+        err=npReroute(a->engine,x,y,a->draft,a->draftCount,a->draftMode);
+    else {
+        err=npItinerary(a->engine,x,y,a->draft,a->draftCount,a->draftMode);
+        if (!err && npGuide(a->engine,x,y,0,&a->previewMetres,&a->previewSeconds)<0) err=31;
+        if (!start || err) {
+            npClear(a->engine);
+            npMode(a->engine,a->prefs.mode);
+        }
+    }
+    a->rerouting=0;
+    if (err) {
+        a->tooLarge=err==32;
+        a->screen=Failed;
+        return;
+    }
+    if (!start) { a->screen=Preview; return; }
+    a->startX=x; a->startY=y;
+    a->pinned=a->customStart;
+    a->prefs.mode=a->draftMode;
+    a->stopCount=a->draftCount;
+    for (i=0;i<a->stopCount;i++) a->stops[i]=a->draft[i];
+    a->destination=a->stops[a->stopCount-1];
+    a->route=1;
+    a->planning=0;
+    routed(a,SOON);
+    follow(a,x,y);
+    remember(&a->prefs.recent,&a->destination);
+    show(a,x,y);
+    a->paused=a->pinned;
 }
 
 int uiKey(UI *a,int key) {
@@ -646,11 +786,17 @@ int uiKey(UI *a,int key) {
         if (key==Up || key==Down) a->tile=(a->tile+4)%8;
         if (key==13 || key==Key1) openList(a,Search+a->tile);
     } else if (key==27 || key==Key4) {
+        a->pendingSearch=0;
         if (a->screen==About || a->screen==Shortcuts) a->screen=Settings;
         else if (a->screen==More) a->screen=Search;
-        else if (a->adding) { a->adding=0; a->screen=AddStop; }
-        else if (a->screen==AddStop) openList(a,Stops);
-        else if (a->screen==Stops) a->screen=Trip;
+        else if (a->screen==AddStop) {
+            if (a->adding==1 || a->adding==4) openList(a,Stops);
+            else a->screen=a->adding==2 ? Origin : Trip;
+            a->adding=0;
+        } else if (a->adding) a->screen=AddStop;
+        else if (a->screen==Stops || a->screen==Origin || a->screen==Preview ||
+                 (a->screen==Failed && a->planning)) a->screen=Trip;
+        else if (a->screen==Trip) { a->planning=0; a->screen=a->route ? MapView : MainMenu; }
         else a->screen=a->screen==PointMenu || a->screen==Failed ? MapView : MainMenu;
     } else if (a->screen==More) {
         if (key==Key3 && a->count && !a->adding) {
@@ -658,14 +804,13 @@ int uiKey(UI *a,int key) {
             listKey(a,SaveResult);
         } else if (key==Key1 || key==Key2 || key==13) {
             a->screen=Search;
-            a->scope=key==Key2 ? 3 : 2;
+            a->scope=key==Key2 ? npTowns : npWider;
             a->selected=0;
             if (a->busy) a->busy(a->owner);
             a->count=npSearch(a->engine,a->query,a->scope);
         }
     } else if (a->screen==AddStop) {
         if (key==Key1 || key==Key2 || key==Key3 || key==13) {
-            a->adding=1;
             openList(a,key==Key3 ? Saved : key==Key2 ? Nearby : Search);
         }
     } else if (a->screen==Settings) {
@@ -683,18 +828,28 @@ int uiKey(UI *a,int key) {
             } else if (a->selected==1) a->prefs.night=!a->prefs.night;
             else a->prefs.french=!a->prefs.french;
         }
+    } else if (a->screen==Origin) {
+        if ((key==Key1 || key==13) && a->valid) { a->customStart=0; a->screen=Trip; }
+        if (key==Key2) {
+            a->customStart=1;
+            a->origin.x=a->x; a->origin.y=a->y;
+            a->origin.name[0]=0;
+            a->screen=Trip;
+        }
+        if (key==Key3) { a->adding=2; openList(a,Search); }
+    } else if (a->screen==Preview) {
+        if (key==Key1 || key==13) calculate(a,1);
+        if (key==Key2) a->screen=Trip;
     } else if (a->screen==Trip) {
-        if (a->route) {
-            if (key==Key1 || key==13) openList(a,Stops);
-            if (key==Key2) show(a,a->destination.x,a->destination.y);
-            if (key==Key3) { clearRoute(a); a->screen=MapView; }
-        } else {
-            if (key==Key1 || key==13) openList(a,Search);
-            if (key==Key2) openList(a,Nearby);
-            if (key==Key3) {
-                if (a->pinned) { clearRoute(a); a->screen=MapView; }
-                else pin(a);
-            }
+        if (key==Up || key==Down) a->field=(a->field+(key==Up ? 3 : 1))%4;
+        else if (key==Key3 && a->route) { clearRoute(a); a->screen=MapView; }
+        else if (key==Key2 && a->draftCount) calculate(a,0);
+        else if (key==Key1 || key==13 || key==Key3 || key==Left || key==Right) {
+            int field=key==Key1 ? 3 : a->field;
+            if (field==0) a->screen=Origin;
+            else if (field==2) a->draftMode=(a->draftMode+(key==Left ? 2 : 1))%3;
+            else if (field==3 && a->draftCount) openList(a,Stops);
+            else { a->adding=3; a->screen=AddStop; }
         }
     } else if (a->screen==PointMenu) {
         static const UIPlace point={0,0,"Map point"};
@@ -703,13 +858,25 @@ int uiKey(UI *a,int key) {
         p.x=a->x;
         p.y=a->y;
         if (key==Key1 || key==13) pin(a);
-        if (key==Key2 && a->pinned) plan(a,&p);
+        if (key==Key2 && (a->pinned || a->valid)) plan(a,&p);
         if (key==Key3) {
             remember(&a->prefs.saved,&p);
             openList(a,Saved);
         }
     } else if (a->screen==Failed) {
-        if (key==Key1 || key==13) a->screen=MapView;
+        if (key==Key1 || key==13) { a->planning=0; a->screen=MapView; }
+        else if (key==Key2 || key==Key3) {
+            if (!a->planning) {
+                openList(a,Trip);
+                if (!a->route && a->destination.name[0]) {
+                    a->original[0]=-1;
+                    a->draft[0]=a->destination;
+                    a->draftCount=1;
+                }
+            }
+            a->screen=Trip;
+            if (key==Key3) { a->adding=3; openList(a,Search); }
+        }
     } else if (a->screen!=About && a->screen!=Shortcuts) listKey(a,key);
     return 0;
 }

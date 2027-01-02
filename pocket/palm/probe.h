@@ -61,7 +61,7 @@ typedef struct {
     Point points[8], fix;
     unsigned long legEnd[8], legLimit, progress, instruction, ahead;
     unsigned long nearby, resultCount, results[RESULTS], metres[RESULTS];
-    char query[32];
+    char query[96];
     /* Once decoding finishes, the renderer can reuse the name index. */
     union {
         unsigned short placeHash[8192];

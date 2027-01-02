@@ -1,4 +1,4 @@
-enum pocket_pin_kind { PIN_STOP, PIN_BEFORE, PIN_COMPASS, PIN_BOOKMARK, PIN_SEARCH, PIN_ALL_RESULTS };
+enum pocket_pin_kind { PIN_STOP, PIN_BEFORE, PIN_PLAN, PIN_COMPASS, PIN_BOOKMARK, PIN_SEARCH, PIN_ALL_RESULTS };
 
 static int pocket_near_pin(struct gui_priv *this, struct pcoord *tap, struct pcoord *pin) {
     struct transformation *tr = navit_get_trans(this->nav);
@@ -77,12 +77,12 @@ static void pocket_remove_pin(struct gui_priv *this, struct widget *button, void
 
 static struct widget *pocket_pin_row(struct gui_priv *this, struct widget *table, int kind, const char *name) {
     struct widget *row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill);
-    struct widget *button = gui_internal_button_new_with_callback(this, NULL, image_new_xs(this, kind == PIN_BEFORE ? "gui_nearby" : "gui_stop"),
+    struct widget *button = gui_internal_button_new_with_callback(this, NULL, kind == PIN_PLAN ? NULL : image_new_xs(this, kind == PIN_BEFORE ? "gui_nearby" : "gui_stop"),
         gravity_left_center | orientation_horizontal | flags_fill, pocket_remove_pin, NULL);
     struct widget *label;
     int width = this->root.w - this->icon_xs - 36;
     const char *line = strchr(name, '\n');
-    if (line && (kind == PIN_STOP || kind == PIN_BEFORE)) {
+    if (line && (kind == PIN_STOP || kind == PIN_BEFORE || kind == PIN_PLAN)) {
         char *title = g_strndup(name, line - name);
         label = gui_internal_box_new(this, gravity_left_center | orientation_vertical);
         label->spy = 3;
@@ -122,7 +122,7 @@ static int pocket_map_pins(struct gui_priv *this, struct widget *table, struct p
             continue;
         if (!(kind == PIN_BOOKMARK && item_attr_get(item, attr_path, &a)) && !item_attr_get(item, attr_label, &a))
             continue;
-        name = g_strdup_printf("%s  %s", kind == PIN_BOOKMARK ? _("Bookmark") : _("Search"), a.u.str);
+        name = g_strdup_printf("%s  %s", kind == PIN_BOOKMARK ? _("Favourite") : _("Search"), a.u.str);
         button = pocket_pin_row(this, table, kind, name);
         button->item = *item;
         button->prefix = g_strdup(a.u.str);
@@ -236,9 +236,99 @@ static void pocket_edit_stop(struct gui_priv *this, struct widget *row, void *da
     gui_internal_menu_render(this);
 }
 
+void pocket_start_guidance(struct gui_priv *this, struct widget *button, void *data) {
+    struct attr follow = {.type = attr_follow, .u.num = 1};
+    if (this->paused_receiver) {
+        struct attr v = {.type = attr_vehicle, .u.vehicle = this->paused_receiver};
+        struct attr profile = {.type = attr_profilename};
+        struct vehicleprofile *mode = navit_get_vehicleprofile(this->nav);
+        if (mode && vehicleprofile_get_attr(mode, attr_name, &profile, NULL)) {
+            profile.type = attr_profilename;
+            vehicle_set_attr(v.u.vehicle, &profile);
+        }
+        navit_set_attr(this->nav, &v);
+        this->paused_receiver = NULL;
+    }
+    this->manual_start.pro = projection_none;
+    navit_set_attr(this->nav, &follow);
+    gui_internal_evaluate(this, "navit.set_center_cursor()");
+    if (this->root.children) {
+        this->redraw = 1;
+        gui_internal_prune_menu(this, NULL);
+    }
+}
+
+static void pocket_plan_action(struct gui_priv *this, struct widget *button, void *data);
+
+static struct widget *pocket_plan_row(struct gui_priv *this, struct widget *table, const char *text,
+                                      const char *action) {
+    struct widget *button = pocket_pin_row(this, table, PIN_PLAN, text);
+    button->func = pocket_plan_action;
+    button->data = (void *)action;
+    return button;
+}
+
+static void pocket_plan_action(struct gui_priv *this, struct widget *button, void *data) {
+    const char *action = data;
+    if (*action == '#') {
+        gui_internal_html_load_href(this, (char *)action, 0);
+    } else if (!strcmp(action, "from") || !strcmp(action, "mode")) {
+        int from = !strcmp(action, "from");
+        struct widget *menu = gui_internal_menu(this, from ? _("From") : _("Travel mode"));
+        struct widget *table = gui_internal_widget_table_new(this, gravity_left_top | flags_fill | flags_expand
+                                                             | orientation_vertical, 1);
+        ((struct table_data *)table->data)->min_row_height = 42;
+        if (from) {
+            gui_internal_menu_data(this)->picking_start = 1;
+            pocket_plan_row(this, table, _("Use GPS"), "gps");
+            pocket_plan_row(this, table, _("Search"), "town()");
+            pocket_plan_row(this, table, _("Favourites"), "bookmarks()");
+            pocket_plan_row(this, table, _("History"), "formerdests()");
+            pocket_plan_row(this, table, _("Pick on map"), "back_to_map()");
+        } else {
+            pocket_plan_row(this, table, _("Driving"), "car");
+            pocket_plan_row(this, table, _("Cycling"), "bike");
+            pocket_plan_row(this, table, _("Walking"), "pedestrian");
+        }
+        gui_internal_widget_append(menu, table);
+        gui_internal_menu_render(this);
+    } else if (!strcmp(action, "gps")) {
+        pocket_start_guidance(this, button, NULL);
+    } else if (!strchr(action, '(')) {
+        if (this->paused_receiver)
+            navit_set_vehicleprofile_name(this->nav, (char *)action);
+        else {
+            char *cmd = g_strdup_printf("navit.pocket_mode(\"%s\")", action);
+            gui_internal_evaluate(this, cmd);
+            g_free(cmd);
+        }
+        this->redraw = 1;
+        gui_internal_prune_menu_count(this, 2, 0);
+        pocket_stop_list(this, NULL);
+    } else
+        gui_internal_evaluate(this, action);
+}
+
+static void pocket_plan_header(struct gui_priv *this, struct widget *table) {
+    struct vehicleprofile *profile = navit_get_vehicleprofile(this->nav);
+    struct attr a;
+    const char *mode = _("Driving");
+    char coord[64], *label;
+    if (profile && vehicleprofile_get_attr(profile, attr_name, &a, NULL)) {
+        if (!strcmp(a.u.str, "bike")) mode = _("Cycling");
+        if (!strcmp(a.u.str, "pedestrian")) mode = _("Walking");
+    }
+    if (this->manual_start.pro)
+        pcoord_format_degree_short(&this->manual_start, coord, sizeof(coord), " ");
+    label = g_strdup_printf("%s\n%s", _("From"), this->manual_start.pro ? coord : _("GPS"));
+    pocket_plan_row(this, table, label, "from");
+    g_free(label);
+    pocket_plan_row(this, table, mode, "mode");
+}
+
 /* Use the destination list even while the receiver is waiting for a fix. */
 static void pocket_stop_list(struct gui_priv *this, struct widget *insert) {
-    struct widget *menu = gui_internal_menu(this, insert ? _("Visit before...") : _("Stops"));
+    struct widget *menu = gui_internal_menu(this, insert ? _("Add stop") : _("Route"));
     struct widget *table = gui_internal_widget_table_new(this, gravity_left_top | flags_fill | flags_expand
                                                          | orientation_vertical, 1);
     int i, count = navit_get_destination_count(this->nav);
@@ -248,7 +338,10 @@ static void pocket_stop_list(struct gui_priv *this, struct widget *insert) {
     struct item *item;
     char **names = g_new0(char *, count);
     ((struct table_data *)table->data)->min_row_height = 42;
-    count = navit_get_destinations(this->nav, stops, count);
+    if (!insert)
+        pocket_plan_header(this, table);
+    if (count)
+        count = navit_get_destinations(this->nav, stops, count);
     if (navit_get_attr(this->nav, attr_former_destination_map, &history, NULL) && history.u.map)
         mr = map_rect_new(history.u.map, NULL);
     while (mr && (item = map_rect_get_item(mr))) {
@@ -284,18 +377,28 @@ static void pocket_stop_list(struct gui_priv *this, struct widget *insert) {
     }
     for (i = 0; i < count; i++) {
         char coord[64];
-        char *title = i == count - 1 ? g_strdup(_("Destination")) : g_strdup_printf(_("Stop %d"), i + 1);
+        char *title = i == count - 1 ? g_strdup(_("To")) : g_strdup_printf(_("Stop %d"), i + 1);
         char *name;
         struct widget *button;
         pcoord_format_degree_short(&stops[i], coord, sizeof(coord), " ");
         name = g_strdup_printf("%s\n%s", title, names[i] ? names[i] : coord);
-        button = pocket_pin_row(this, table, insert || (count > 2 && i < count - 1) ? PIN_BEFORE : PIN_STOP, name);
+        if (insert) {
+            button = pocket_pin_row(this, table, PIN_BEFORE, _("+ Insert here"));
+            button->selection_id = i + 1;
+            button->c = stops[i];
+            button->func = pocket_insert_before;
+            button->data = insert;
+        }
+        button = pocket_pin_row(this, table, PIN_PLAN, name);
         button->selection_id = i + 1;
         button->c = stops[i];
         if (insert) {
-            button->func = pocket_insert_before;
-            button->data = insert;
-        } else if (count > 2 && i < count - 1) {
+            button->state &= ~STATE_SENSITIVE;
+            button->func = NULL;
+        } else if (i == count - 1) {
+            button->func = pocket_plan_action;
+            button->data = "#Destination";
+        } else if (i < count - 1) {
             button->func = pocket_edit_stop;
             button->data = GINT_TO_POINTER(count);
         }
@@ -305,12 +408,26 @@ static void pocket_stop_list(struct gui_priv *this, struct widget *insert) {
     }
     g_free(names);
     g_free(stops);
-    if (count)
-        gui_internal_widget_append(menu, table);
-    else {
-        gui_internal_widget_destroy(this, table);
-        gui_internal_widget_append(menu, gui_internal_label_new(this, _("No points here")));
+    if (!insert) {
+        struct attr destination, status;
+        struct route *route = navit_get_route(this->nav);
+        int set = count || navit_get_attr(this->nav, attr_destination, &destination, NULL);
+        if (!count)
+            pocket_plan_row(this, table, _("To"), "#Destination");
+        else
+            pocket_plan_row(this, table, _("Add stop"), "#Add stop");
+        if (set) {
+            if (route && route_get_attr(route, attr_route_status, &status, NULL)
+                && (status.u.num & 48)) {
+                pocket_plan_row(this, table, _("Preview"), "preview_route()");
+                pocket_plan_row(this, table, _("Start guidance"), "gps");
+            } else if (!count || (route && route_get_attr(route, attr_route_status, &status, NULL)
+                                  && status.u.num == route_status_not_found))
+                pocket_plan_row(this, table, _("No route. Change destination"), "#Destination");
+            pocket_plan_row(this, table, _("Clear route"), "clear_route()");
+        }
     }
+    gui_internal_widget_append(menu, table);
     gui_internal_menu_render(this);
 }
 

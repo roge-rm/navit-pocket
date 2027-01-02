@@ -44,6 +44,9 @@ static void pocket_preview(struct gui_priv *this, const char *message) {
         g_free(length);
         if (message)
             gui_internal_widget_append(box, gui_internal_label_new(this, message));
+        button = gui_internal_button_new_with_callback(this, _("Start guidance"), NULL,
+            gravity_center | orientation_horizontal | flags_fill | flags_expand, pocket_start_guidance, NULL);
+        gui_internal_widget_append(box, button);
         button = gui_internal_button_new_with_callback(this, _("Show map"), image_new_s(this, "gui_zoom_route"),
             gravity_center | orientation_horizontal | flags_fill | flags_expand, pocket_preview_click, NULL);
         button->datai = -1;

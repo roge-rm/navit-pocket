@@ -127,6 +127,60 @@ static int internal_port(int port) {
 }
 
 
+static int gps_registry_string(HKEY key, const WCHAR *name, WCHAR *value, DWORD capacity) {
+    DWORD type, bytes = capacity * sizeof(WCHAR);
+    if (RegQueryValueEx(key, name, NULL, &type, (LPBYTE)value, &bytes) != ERROR_SUCCESS
+        || type != REG_SZ || bytes < sizeof(WCHAR) || bytes > capacity * sizeof(WCHAR)
+        || bytes % sizeof(WCHAR) || value[bytes / sizeof(WCHAR) - 1])
+        return 0;
+    for (; *value; value++)
+        if (*value >= L'a' && *value <= L'z')
+            *value -= L'a' - L'A';
+    return 1;
+}
+
+static int gps_registry_port(const WCHAR *name) {
+    int port;
+    if (wcsncmp(name, L"COM", 3) || name[3] < L'0' || name[3] > L'9')
+        return -1;
+    port = name[3] - L'0';
+    name += 4;
+    if (*name >= L'0' && *name <= L'9')
+        port = port * 10 + *name++ - L'0';
+    return !*name || (*name == L':' && !name[1]) ? port : -1;
+}
+
+/* Prefer the GPS program port. Opening unrelated COM ports can launch a Bluetooth picker. */
+int vehicle_detect_gps_port(void) {
+    HKEY key, driver;
+    WCHAR name[32], path[256];
+    DWORD i, length;
+    int port = -1;
+    if (internal_port(7))
+        return 7;
+    if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, L"System\\CurrentControlSet\\GPS Intermediate Driver\\Multiplexer",
+                     0, 0, &key) == ERROR_SUCCESS) {
+        if (gps_registry_string(key, L"DriverInterface", name, 32))
+            port = gps_registry_port(name);
+        RegCloseKey(key);
+    }
+    if (port >= 0 || RegOpenKeyEx(HKEY_LOCAL_MACHINE, L"Drivers\\Active", 0, 0, &key) != ERROR_SUCCESS)
+        return port;
+    for (i = 0; port < 0; i++) {
+        length = 32;
+        if (RegEnumKeyEx(key, i, name, &length, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            break;
+        if (RegOpenKeyEx(key, name, 0, 0, &driver) != ERROR_SUCCESS)
+            continue;
+        if (gps_registry_string(driver, L"Key", path, 256) && wcsstr(path, L"GPS")
+            && gps_registry_string(driver, L"Name", name, 32))
+            port = gps_registry_port(name);
+        RegCloseKey(driver);
+    }
+    RegCloseKey(key);
+    return port;
+}
+
 /* Only serial GPS sources accept the per-installation override. */
 int vehicle_gps_port(const char *source) {
     if (!source || strncmp(source, "wince:COM", 9))
@@ -238,6 +292,8 @@ struct vehicle *vehicle_new(struct attr *parent, struct attr **attrs) {
 #ifdef HAVE_API_WIN32_CE
     if (vehicle_gps_port(source->u.str) >= 0) {
         int port = vehicle_saved_gps_port();
+        if (port < 0 && vehicle_gps_port(source->u.str) == 7)
+            port = vehicle_detect_gps_port();
         if (port >= 0) {
             this_->attrs = attr_list_dup(attrs);
             attrs = this_->attrs;

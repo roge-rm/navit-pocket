@@ -6,6 +6,10 @@
 
 For other regions or newer data, build a map from OpenStreetMap.
 
+Map Builder puts the search index inside `map.bin`. You can search offline across the region. House numbers, business names and postal codes depend on what people have mapped. A postal code takes you to one mapped point for that code in the town.
+
+Older maps still work. Searches can take longer and miss places farther away. Rebuild the map to add the index.
+
 1. Under **Advanced** → **Build map**, search for a **Geofabrik region**. Select it and click **Check download** for the date and download size. If you already have an OpenStreetMap extract, choose **Local PBF file** and enter its source date.
 2. Choose a **Map profile**. If you need a **Default country**, use a two-letter code such as `CA` or `NO`.
 3. Pick a **New map folder** and click **Build map**. Keep this folder for [updates](#update-a-map).

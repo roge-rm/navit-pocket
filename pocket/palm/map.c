@@ -299,7 +299,9 @@ Word entry(void *emulator, Request *r, void *callback) {
     PHASE_START();
     for (i=0; i<view.width*view.height; i++) view.bits[i] = r->night ? 0x4719 : 0xbdf7;
     PHASE_END(r,spentClear);
-    if (r->areas && r->areaUsed) drawAreas(r,&view);
+    /* Preview can still show the whole path after the overview roads were released. */
+    if (!r->regional && view.shift>5) n=0;
+    else if (r->areas && r->areaUsed) drawAreas(r,&view);
     PHASE_END(r,spentAreas);
     if (r->regional) {
         /* Downshift only for display. Keep full coordinates in the graph. */
@@ -330,7 +332,7 @@ Word entry(void *emulator, Request *r, void *callback) {
         int bottom=-view.dy+((view.height/2+4)<<view.shift);
         struct RoadBox *boxes=r->scratch.draw.boxes;
         /* Groups of 128 consecutive segments stay within one line block. */
-        if (!r->indexed) {
+        if (n && !r->indexed) {
             for (i=0;i<n;i+=128) {
                 struct RoadBox *box=boxes+(i>>7);
                 Line *l=lineAt(r,i);

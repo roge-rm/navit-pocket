@@ -100,11 +100,9 @@ void gui_internal_html_load_href(struct gui_priv *this, char *href, int replace)
     if (replace)
         gui_internal_prune_menu_count(this, 1, 0);
 #ifdef HAVE_API_WIN32_CE
-    if (href && !strcmp(href, "#Route") && !navit_get_destination_count(this->nav)
-        && strstr(this->html_text, "name='Unmatched'")) {
-        struct attr destination;
-        /* A destination can still be set when no routable road is close enough. */
-        href = navit_get_attr(this->nav, attr_destination, &destination, NULL) ? "#Unmatched" : "#Destination";
+    if (href && !strcmp(href, "#Route") && strstr(this->html_text, "name='Unmatched'")) {
+        pocket_remove_stop_menu(this);
+        return;
     }
 #endif
     if (href && href[0] == '#') {

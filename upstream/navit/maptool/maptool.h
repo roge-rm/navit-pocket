@@ -402,6 +402,11 @@ int file_writer_finish(struct item_bin_sink_func *file_writer);
 int tile_collector_process(struct item_bin_sink_func *tile_collector, struct item_bin *ib, struct tile_data *tile_data);
 struct item_bin_sink_func *tile_collector_new(struct item_bin_sink *out);
 
+/* pocket_index.c */
+extern int pocket_index_enabled;
+void pocket_index_add(struct item_bin *item);
+unsigned pocket_index_write(FILE *output);
+
 /* tempfile.c */
 
 char *tempfile_name(char *suffix, char *name);

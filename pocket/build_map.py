@@ -67,7 +67,7 @@ def build_map(source: Path, output: Path, maptool: Path, scratch: Path,
     source_digest = sha256(source)
     if expected_sha256 and source_digest != expected_sha256.lower():
         raise ValueError("The source does not match the expected SHA-256")
-    options = ["--protobuf", "--ignore-unknown", "--unknown-country", "--threads", "1",
+    options = ["--protobuf", "--ignore-unknown", "--unknown-country", "--pocket-search", "--threads", "1",
                "--timestamp", f"{source_date.isoformat()}T00:00:00"]
     if default_country:
         options += ["--default-country", default_country]

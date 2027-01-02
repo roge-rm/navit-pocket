@@ -205,7 +205,11 @@ static int gui_internal_cmd_enter_coord(struct gui_priv *this, char *function, s
 static int gui_internal_cmd2_town(struct gui_priv *this, char *function, struct attr **in, struct attr ***out) {
     if (this->sl)
         search_list_select(this->sl, attr_country_all, 0, 0);
+#ifdef HAVE_API_WIN32_CE
+    gui_internal_search(this, _("Search"), "Address", 0);
+#else
     gui_internal_search(this, _("Town"), "Town", 1);
+#endif
     return 0;
 }
 
@@ -308,38 +312,47 @@ static void gps_details(struct gui_priv *this, struct widget *button, void *data
 }
 
 struct gps_picker {
-    int active, selected, saved;
+    int selected;
     struct widget *value, *status;
 };
 
-static void gps_picker_update(struct gui_priv *this, struct gps_picker *picker, int failed) {
+static void gps_picker_update(struct gui_priv *this, struct gps_picker *picker, const char *status) {
     char *value = g_strdup_printf("COM%d", picker->selected);
-    char *status;
-    if (failed)
-        status = g_strdup(_("Could not save GPS port"));
-    else if (picker->saved != picker->active)
-        status = g_strdup_printf(_("Restart Navit for COM%d"), picker->saved);
-    else
-        status = g_strdup("");
     gui_internal_widget_children_destroy(this, picker->value);
     gui_internal_widget_children_destroy(this, picker->status);
     gui_internal_widget_append(picker->value, gui_internal_label_new(this, value));
     gui_internal_widget_append(picker->status, gui_internal_label_new(this, status));
     g_free(value);
-    g_free(status);
     gui_internal_menu_render(this);
 }
 
 static void gps_picker_click(struct gui_priv *this, struct widget *button, void *data) {
     struct gps_picker *picker = data;
-    int failed = 0;
-    if (button->datai)
-        picker->selected = (picker->selected + button->datai + 100) % 100;
-    else if (vehicle_save_gps_port(picker->selected))
-        picker->saved = picker->selected;
+    struct attr vehicle, source;
+    char name[16];
+    int port = picker->selected;
+    if (button->datai == 2) {
+        port = vehicle_detect_gps_port();
+        if (port < 0) {
+            gps_picker_update(this, picker, _("No GPS port found"));
+            return;
+        }
+    } else if (button->datai) {
+        picker->selected = (port + button->datai + 100) % 100;
+        gps_picker_update(this, picker, "");
+        return;
+    }
+    picker->selected = port;
+    g_snprintf(name, sizeof(name), "wince:COM%d:", port);
+    source.type = attr_source;
+    source.u.str = name;
+    if (!pocket_receiver(this, &vehicle)
+        || !vehicle_set_attr(vehicle.u.vehicle, &source))
+        gps_picker_update(this, picker, _("No serial GPS"));
+    else if (!vehicle_save_gps_port(port))
+        gps_picker_update(this, picker, _("Could not save GPS port"));
     else
-        failed = 1;
-    gps_picker_update(this, picker, failed);
+        gps_picker_update(this, picker, "");
 }
 
 static void gui_internal_gps_port(struct gui_priv *this) {
@@ -353,19 +366,14 @@ static void gui_internal_gps_port(struct gui_priv *this) {
     box->data_free = g_free;
     box->spy = 5;
     gui_internal_widget_append(menu, box);
-    if (!navit_get_attr(this->nav, attr_vehicle, &vehicle, NULL)
+    if (!pocket_receiver(this, &vehicle)
         || !vehicle_get_attr(vehicle.u.vehicle, attr_source, &source, NULL)
-        || (picker->active = vehicle_gps_port(source.u.str)) < 0) {
+        || (picker->selected = vehicle_gps_port(source.u.str)) < 0) {
         gui_internal_widget_append(box, gui_internal_label_new(this, _("No serial GPS")));
         gui_internal_menu_render(this);
         return;
     }
     pocket_gps_rows(this, box, 1);
-    picker->saved = vehicle_saved_gps_port();
-    if (picker->saved < 0)
-        picker->saved = picker->active;
-    picker->selected = picker->saved;
-
     row = gui_internal_box_new(this, gravity_center | orientation_horizontal);
     row->spx = 6;
     gui_internal_widget_append(box, row);
@@ -390,26 +398,23 @@ static void gui_internal_gps_port(struct gui_priv *this) {
     row = gui_internal_box_new(this, gravity_center | orientation_horizontal);
     row->spx = 6;
     gui_internal_widget_append(box, row);
-    button = gui_internal_button_new_with_callback(this, _("Save"), NULL, gravity_center | orientation_horizontal,
-                                                   gps_picker_click, picker);
-    button->background = this->background2;
-    button->on_resize = NULL;
-    button->w = 108;
-    button->h = 44;
-    gui_internal_widget_append(row, button);
-    button = gui_internal_button_new_with_callback(this, _("Details"), NULL, gravity_center | orientation_horizontal,
-                                                   gps_details, NULL);
-    button->background = this->background2;
-    button->on_resize = NULL;
-    button->w = 100;
-    button->h = 44;
-    gui_internal_widget_append(row, button);
+    for (step = 0; step < 3; step++) {
+        const char *label = step == 0 ? _("Detect") : step == 1 ? _("Connect") : _("Details");
+        button = gui_internal_button_new_with_callback(this, label, NULL, gravity_center | orientation_horizontal,
+                                                       step == 2 ? gps_details : gps_picker_click, picker);
+        button->datai = step == 0 ? 2 : 0;
+        button->background = this->background2;
+        button->on_resize = NULL;
+        button->w = 70;
+        button->h = 44;
+        gui_internal_widget_append(row, button);
+    }
     picker->status = gui_internal_box_new(this, gravity_center | orientation_horizontal);
     picker->status->on_resize = NULL;
     picker->status->w = 224;
     picker->status->h = 22;
     gui_internal_widget_append(box, picker->status);
-    gps_picker_update(this, picker, 0);
+    gps_picker_update(this, picker, "");
 }
 #endif
 
@@ -1504,6 +1509,7 @@ static struct command_table commands[] = {
     {"pocket_maps",          command_cast(gui_internal_cmd2)                 },
     {"preview_route",        command_cast(gui_internal_cmd2)                 },
     {"tracks",               command_cast(gui_internal_cmd2)                 },
+    {"follow_gps",           command_cast(pocket_follow_gps)             },
     {"gps_diagnostics",      command_cast(gui_internal_cmd2)                 },
     {"zoom_controls",        command_cast(gui_internal_cmd2)                 },
     {"pocket_language",      command_cast(gui_internal_cmd2)                 },

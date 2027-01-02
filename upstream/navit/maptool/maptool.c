@@ -308,6 +308,7 @@ static void usage(void) {
     fprintf(f, "-w (--dedupe-ways)                : ensure no duplicate ways or nodes. useful when using several input "
                "files\n");
     fprintf(f, "-W (--ways-only)                  : process only ways\n");
+    fprintf(f, "   --pocket-search                : include a Navit Pocket search index\n");
     fprintf(f, "-U (--unknown-country)            : add objects with unknown country to index\n");
     fprintf(f, "   --default-country <ISO2>       : use this country when town lookup has no match\n");
     fprintf(f, "-x (--index-size)                 : set maximum country index size in bytes\n");
@@ -362,7 +363,7 @@ static int parse_option(struct maptool_params *p, char **argv, int argc, int *op
     struct attr *attrs[10];
     int pos, c, i;
 
-    enum { OPT_DEFAULT_COUNTRY = 256 };
+    enum { OPT_DEFAULT_COUNTRY = 256, OPT_POCKET_SEARCH };
     static struct option long_options[] = {
         {"32bit",              0, 0, '3'},
         {"64bit",              0, 0, '6'},
@@ -395,6 +396,7 @@ static int parse_option(struct maptool_params *p, char **argv, int argc, int *op
         {"url",                1, 0, 'u'},
         {"ways-only",          0, 0, 'W'},
         {"slice-size",         1, 0, 'S'},
+        {"pocket-search",      0, 0, OPT_POCKET_SEARCH},
         {"unknown-country",    0, 0, 'U'},
         {"index-size",         0, 0, 'x'},
         {0,                    0, 0, 0  }
@@ -452,6 +454,9 @@ static int parse_option(struct maptool_params *p, char **argv, int argc, int *op
             fprintf(stderr, "Invalid default country %s\n", optarg);
             exit(1);
         }
+        break;
+    case OPT_POCKET_SEARCH:
+        pocket_index_enabled = 1;
         break;
     case 'U':
         unknown_country = 1;

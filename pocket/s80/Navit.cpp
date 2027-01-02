@@ -50,15 +50,17 @@ extern "C" void box(void *ctx,int x,int y,int w,int h,unsigned long rgb) {
 
 extern "C" void label(void *ctx,int x,int y,int width,const char *text,unsigned long rgb,int centred) {
     Canvas *canvas=(Canvas *)ctx;
-    TBuf<80> s;
+    TBuf<96> s;
     while (*text && s.Length()<s.MaxLength()) s.Append((TUint8)*text++);
     const CFont *font=canvas->font;
-    if (font->TextWidthInPixels(s)>width) {
+    if (centred<0) {
+        while (s.Length() && font->TextWidthInPixels(s)>width) s.Delete(0,1);
+    } else if (font->TextWidthInPixels(s)>width) {
         TInt n=font->TextCount(s,Max(0,width-font->TextWidthInPixels(_L("..."))));
         s.SetLength(n);
         s.Append(_L("..."));
     }
-    if (centred) x+=(width-font->TextWidthInPixels(s))/2;
+    if (centred>0) x+=(width-font->TextWidthInPixels(s))/2;
     canvas->gc->SetPenColor(colour(rgb));
     canvas->gc->DrawText(s,TPoint(x,y+font->AscentInPixels()-font->HeightInPixels()/2));
 }
@@ -205,7 +207,7 @@ public:
         CActiveScheduler::Start();
         iBreathed=User::TickCount();
     }
-    // A key stops an automatic route, which would otherwise hold it up.
+    // A key stops an automatic route or search, which would otherwise hold it up.
     TBool Stopping() const { return iQuit || (iAuto && iKeyCount); }
     // Long loads run inside one event. Every so often this lets the others have their turn, as the
     // system closes an app that leaves a view change unanswered for some seconds (ViewSrv 11).
@@ -362,6 +364,14 @@ public:
         CNavitView *v=(CNavitView *)ptr;
         if (v->iBusy) return 1;
         v->iPause->Cancel();
+        if (v->iUi.pendingSearch) {
+            v->iBusy=v->iAuto=ETrue;
+            uiSearchPending(&v->iUi);
+            v->iUi.pendingSearch=0;
+            v->iBusy=v->iAuto=EFalse;
+            v->Refresh();
+            return 0;
+        }
         v->iAhead->Start(TCallBack(ReadAhead,ptr));
         return 0;
     }

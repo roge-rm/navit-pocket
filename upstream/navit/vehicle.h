@@ -54,6 +54,7 @@ enum pocket_track_state vehicle_track_state(struct vehicle *v);
 int vehicle_track_start(struct vehicle *v, FILE *file, int play);
 int vehicle_track_stop(struct vehicle *v);
 int vehicle_gps_port(const char *source);
+int vehicle_detect_gps_port(void);
 int vehicle_saved_gps_port(void);
 int vehicle_save_gps_port(int port);
 int vehicle_gps_early(int port);

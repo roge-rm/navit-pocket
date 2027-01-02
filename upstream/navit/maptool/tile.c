@@ -313,6 +313,8 @@ static void write_item(char *tile, struct item_bin *ib, FILE *reference) {
             dbg_assert(fwrite(&th->zipnum, sizeof(th->zipnum), 1, reference) == 1);
             dbg_assert(fwrite(&offset, sizeof(th->total_size_used), 1, reference) == 1);
         }
+        if (th->zip_data && pocket_index_enabled)
+            pocket_index_add(ib);
         if (th->zip_data)
             memcpy(th->zip_data + th->total_size_used, ib, size);
         th->total_size_used += size;

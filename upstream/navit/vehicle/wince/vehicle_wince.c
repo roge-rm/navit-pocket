@@ -88,7 +88,7 @@ struct vehicle_priv {
     struct callback *cb_fix_timeout;
     struct event_timeout *ev_fix_timeout;
     volatile int is_running;
-    int disconnected, reconnect, early;
+    int disconnected, reconnect, early, pending_port;
     enum pocket_serial_link link;
     DWORD last_read;
     int fd;
@@ -292,7 +292,7 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
     char chunk_buffer[3 * 82];
     DWORD bytes_read, last_poll = 0, wake_tick = 0;
     int resumed = 0;
-    size_t capacity = strlen(priv->source) + 1;
+    size_t capacity = MAX(strlen(priv->source) + 1, 7);
     wchar_t *source = g_new(wchar_t, capacity);
     if (mbstowcs(source, priv->source, capacity) == (size_t)-1) {
         g_free(source);
@@ -307,7 +307,28 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
             start_gps_service();
     }
     while (priv->is_running) {
-        int notify;
+        int notify, port;
+        g_mutex_lock(&priv->lock);
+        port = priv->pending_port - 1;
+        priv->pending_port = 0;
+        if (port >= 0) {
+            priv->link = POCKET_OPENING;
+            priv->disconnected = 1;
+            priv->read_buffer_pos = 0;
+            priv->reconnect = 0;
+            notify = !priv->has_data;
+            priv->has_data = 1;
+        }
+        g_mutex_unlock(&priv->lock);
+        if (port >= 0) {
+            char device[7];
+            release_device(priv);
+            g_snprintf(device, sizeof(device), "COM%d:", port);
+            mbstowcs(source, device, capacity);
+            priv->early = vehicle_gps_early(port);
+            if (notify)
+                notify_reader_data(priv);
+        }
         if (!priv->m_hGPSDevice) {
             int opened = initDevice(priv, source);
             last_poll = resumed = 0;
@@ -392,6 +413,10 @@ static DWORD WINAPI wince_reader_thread(LPVOID lParam) {
         if (memchr(chunk_buffer, '\n', bytes_read))
             pocket_bench("gps_line", bytes_read);
         g_mutex_lock(&priv->lock);
+        if (priv->pending_port) {
+            g_mutex_unlock(&priv->lock);
+            continue;
+        }
         if (bytes_read) {
             priv->link = POCKET_RECEIVING;
             priv->last_read = GetTickCount();
@@ -1075,6 +1100,15 @@ static struct item_methods vehicle_wince_sat_methods = {
 };
 
 static int vehicle_wince_set_attr(struct vehicle_priv *priv, struct attr *attr) {
+    if (attr->type == attr_source) {
+        int port = vehicle_gps_port(attr->u.str);
+        if (port < 0 || priv->file_type != file_type_device || !priv->m_hGPSThread)
+            return 0;
+        g_mutex_lock(&priv->lock);
+        priv->pending_port = port + 1;
+        g_mutex_unlock(&priv->lock);
+        return 1;
+    }
     if (attr->type != attr_serial_reconnect)
         return 1;
     if (priv->file_type != file_type_device || !priv->m_hGPSThread)

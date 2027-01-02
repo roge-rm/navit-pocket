@@ -1,11 +1,7 @@
 static void routeFromGPS(App *a, Boolean automatic) {
-    a->pendingGPS=false;
+    a->manualStart=a->pendingGPS=false;
     if (loading(a) || a->error || !a->loaded) { a->opened=trip; a->routeError=1; return; }
-    if (a->nextStop>1 && a->nextStop<a->count) {
-        a->count-=a->nextStop-1;
-        MemMove(a->itinerary+1,a->itinerary+a->nextStop,(a->count-1)*sizeof(Place));
-    }
-    a->nextStop=1;
+    remainingTrip(a);
     a->itinerary[0].x=a->gps.pos.x;
     a->itinerary[0].y=a->gps.pos.y;
     a->itinerary[0].kind=0;

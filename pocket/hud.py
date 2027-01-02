@@ -76,7 +76,7 @@ def transform(source: bytes) -> bytes:
     button("zoom_in", "zoom_in()", -44, -132)
     button("zoom_out", "zoom_out()", -44, -88)
     add("text", 2, -112, 84, 44, "follow>1", colour="#00747aff", font_size="220",
-        label="Follow GPS", command="follow=1;set_center_cursor()", redraw_on_enable="yes")
+        label="Follow GPS", command="gui.follow_gps()", redraw_on_enable="yes")
     add("pocket_compass", 2, -66, 76, 20, colour="#102d46d0", osd_configuration="0", font_size="195")
     add("pocket_compass", 0, 0, "100%", "100%", osd_configuration="8", font_size="275")
     match = matches[0]
