@@ -1,6 +1,7 @@
 package ws.hunke.navitpocket.mapbuilder;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -16,6 +17,7 @@ final class Smoke {
                 .findFirst().orElseThrow(() -> new IOException("Monaco is missing from the catalogue"));
         Path mapFolder = work.resolve("Map output");
         Path map = builder.buildRegion(region, mapFolder, "car-with-more-detail", null, null, System.out::println);
+        checkSearchIndex(map);
         var exporter = new InstallExport(kit);
         Path install = exporter.exportInstall(mapFolder, work.resolve("SD folder"), true, false, 192, 0)
                 .resolve("navit");
@@ -53,6 +55,31 @@ final class Smoke {
             throw new IOException("The map update changed saved destinations");
         }
         System.out.println("Monaco conversion, folder exports, FAT16 readback and map updates passed");
+    }
+
+    private static void checkSearchIndex(Path map) throws IOException {
+        try (var file = new RandomAccessFile(map.toFile(), "r")) {
+            long end = file.length();
+            file.seek(end - 22);
+            if (file.readInt() != 0x504b0506) throw new IOException("Missing map directory");
+            file.seek(end - 98);
+            long directory;
+            if (file.readInt() == 0x504b0606) {
+                file.seek(end - 50);
+                directory = Long.reverseBytes(file.readLong());
+            } else {
+                file.seek(end - 6);
+                directory = Integer.toUnsignedLong(Integer.reverseBytes(file.readInt()));
+            }
+            file.seek(directory - 16);
+            if (file.readInt() != 0x4e505331) throw new IOException("Missing NPS1 search index");
+            long size = Integer.toUnsignedLong(Integer.reverseBytes(file.readInt()));
+            long records = Integer.toUnsignedLong(Integer.reverseBytes(file.readInt()));
+            long pages = Integer.toUnsignedLong(Integer.reverseBytes(file.readInt()));
+            if (pages == 0 || records == 0 || size > directory || size != records + 16 * (pages + 1))
+                throw new IOException("Invalid search index size");
+            System.out.println("Verified search index with " + pages + " pages");
+        }
     }
 
     private static void same(Path first, Path second) throws IOException {
