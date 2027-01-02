@@ -3586,11 +3586,14 @@ msgstr "Favori %s"
 msgid "Favourites as stops"
 msgstr "Favoris comme étapes"
 
-msgid "Near map centre"
-msgstr "Près du centre"
+msgid "Map centre"
+msgstr "Centre"
 
-msgid "Near this point"
-msgstr "Près de ce point"
+msgid "GPS paused"
+msgstr "GPS en pause"
+
+msgid "Map point"
+msgstr "Point choisi"
 
 msgid "Start guidance"
 msgstr "Démarrer le guidage"

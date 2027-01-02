@@ -236,7 +236,7 @@ static NP_FN void np_insert(NpSearch *w, long x, long y, int kind, int rank) {
     for (i = 0; i < w->count; i++) {
         p = w->hits + i;
         if (p->kind == kind && np_equal(p->name, w->display) &&
-            ((kind == 1 && w->locality[0]) ||
+            ((kind == 1 && (w->locality[0] || w->town[0])) ||
              (x - p->x < 60 && p->x - x < 60 && y - p->y < 60 && p->y - y < 60))) {
             if (p->score <= score) return;
             for (j = i; j+1 < w->count; j++) w->hits[j] = w->hits[j+1];
@@ -273,7 +273,9 @@ static NP_FN int np_page(NpSearch *w, int length, unsigned long *offset) {
     return 1;
 }
 
-static NP_FN int np_record(NpSearch *w, const unsigned char *p, int length, int words) {
+enum { NP_PREFIX, NP_WORDS, NP_TOWN, NP_STREET };
+
+static NP_FN int np_record(NpSearch *w, const unsigned char *p, int length, int mode) {
     const char *text[3];
     int i, j = 10, rank, cmp, kind = p[1];
     long x, y;
@@ -289,22 +291,42 @@ static NP_FN int np_record(NpSearch *w, const unsigned char *p, int length, int 
     np_key(w->label, text[0]);
     cmp = np_compare(w->label, w->key, length);
     if (cmp) return cmp < 0 ? 0 : 1;
-    np_key(w->locality, text[1]);
-    if (w->town[0] && !np_equal(w->town, w->locality)) return 0;
     rank = np_equal(w->label, w->key) ? 0 : 1;
-    if (np_digit(*text[0]) && np_digit(*w->place)) {
+    if (mode == NP_TOWN && (kind != 4 || rank)) return 0;
+    np_key(w->locality, text[1]);
+    if (mode == NP_STREET) {
+        if (kind != 1 || rank || w->locality[0]) return 0;
+    } else if (mode != NP_TOWN && w->town[0] && !np_equal(w->town, w->locality)) return 0;
+    if (mode != NP_TOWN && np_digit(*text[0]) && np_digit(*w->place)) {
         for (i = 0; np_digit(text[0][i]) && text[0][i] == w->place[i]; i++) {}
         if (w->place[i] && (np_digit(text[0][i]) || np_digit(w->place[i]))) return 0;
         if (np_digit(text[0][i])) rank = 2;
         else if (np_digit(w->key[length-1]) && np_digit(w->label[length])) return 0;
     }
-    if (words && rank) {
-        if (np_match(text[0], w->place) == 3) return 0;
+    if (mode == NP_WORDS && rank) {
+        int n = np_match(text[0], w->place);
+        if (n == 3) return 0;
         rank = 2;
+        /* Prefer Calgary International Airport over Calgary Airport Marriott. */
+        if (n == 1) {
+            for (i = 0; w->label[i]; i++) {}
+            for (j = 0; w->key[j]; j++) {}
+            while (i && j && w->label[i-1] == w->key[j-1]) { i--; j--; }
+            if (j <= length) rank = 1;
+        }
+    }
+    if (rank == 1 && mode == NP_PREFIX && kind == 2 && !w->town[0]) rank = 2;
+    if (rank && kind == 2 && w->town[0]) {
+        /* A street abbreviation must not match the start of a business name. */
+        int n = np_normalize(w->primary, sizeof(w->primary), w->place);
+        if (n >= 3 && (np_equal(w->primary+n-3, " ST") || np_equal(w->primary+n-3, " RD")))
+            return 0;
     }
     x = np_coord(p+2);
     y = np_coord(p+6);
     if (x < -20015087L || x > 20015087L || y < -20015087L || y > 20015087L) return -1;
+    if (mode == NP_STREET && (x < w->x-36000L || x > w->x+36000L || y < w->y-36000L || y > w->y+36000L))
+        return 0;
     i = np_append(w->display, 0, text[0]);
     if (*text[1] && i < 92 && !np_equal(w->label, w->locality)) {
         i = np_append(w->display, i, ", ");
@@ -314,7 +336,7 @@ static NP_FN int np_record(NpSearch *w, const unsigned char *p, int length, int 
     return 0;
 }
 
-static NP_FN int np_scan(NpSearch *w, int length, int words) {
+static NP_FN int np_scan(NpSearch *w, int length, int mode) {
     unsigned long offset, left;
     int budget = 48;
     if (!length) return 1;
@@ -331,12 +353,32 @@ static NP_FN int np_scan(NpSearch *w, int length, int words) {
                 if (left == (unsigned long)size) return 0;
                 break;
             }
-            result = np_record(w, w->page+i, length, words);
+            result = np_record(w, w->page+i, length, mode);
             if (result) return result > 0;
             i += len;
         }
         offset += i;
     }
+    return 1;
+}
+
+/* Many street segments have no city tag. Only use an exact street name near
+ * an exact town match. Leave the town off the result when it is inferred. */
+static NP_FN int np_in_town(NpSearch *w) {
+    long x = w->x, y = w->y;
+    int len = np_key(w->key, w->place);
+    if (!np_scan(w, len, NP_PREFIX)) return 0;
+    if (w->count || !w->town[0]) return 1;
+    len = np_key(w->key, w->town);
+    if (!np_scan(w, len, NP_TOWN)) return 0;
+    if (!w->count) return 1;
+    w->x = w->hits[0].x;
+    w->y = w->hits[0].y;
+    w->count = 0;
+    len = np_key(w->key, w->place);
+    if (!np_scan(w, len, NP_STREET)) return 0;
+    w->x = x;
+    w->y = y;
     return 1;
 }
 
@@ -374,14 +416,13 @@ static NP_FN int np_lookup(NpSearch *w, void *context, NpRead read, unsigned lon
     np_append(w->place, 0, query);
     if (!comma) {
         len = np_key(w->key, query);
-        if (!np_scan(w, len, 0)) return -1;
+        if (!np_scan(w, len, NP_PREFIX)) return -1;
         if (w->count && w->hits[0].score < (1UL << 27)) return w->count;
     }
     if (np_split(query, w->place, w->city) || (!comma && !w->count)) {
         np_key(w->town, w->city);
         if (w->town[0]) {
-            len = np_key(w->key, w->place);
-            if (!np_scan(w, len, 0)) return -1;
+            if (!np_in_town(w)) return -1;
         }
         /* Try earlier word boundaries for a town such as Red Deer. */
         if (!comma && !w->count) {
@@ -392,12 +433,11 @@ static NP_FN int np_lookup(NpSearch *w, void *context, NpRead read, unsigned lon
                 if (!i) break;
                 w->place[i-1] = 0;
                 np_key(w->town, query+i);
-                len = np_key(w->key, w->place);
-                if (!np_scan(w, len, 0)) return -1;
+                if (!np_in_town(w)) return -1;
             }
         }
     }
-    if (!w->count) {
+    if (!w->count || (w->count < w->limit && w->hits[0].score >= (1UL << 27))) {
         if (!comma) {
             np_append(w->place, 0, query);
             w->town[0] = 0;
@@ -406,7 +446,7 @@ static NP_FN int np_lookup(NpSearch *w, void *context, NpRead read, unsigned lon
         for (i = 0; i < len && w->primary[i] != ' '; i++) {}
         if (i >= 3 && i < len && !np_digit(w->primary[0])) {
             np_key(w->key, w->place);
-            if (!np_scan(w, i, 1)) return -1;
+            if (!np_scan(w, i, NP_WORDS)) return -1;
         }
     }
     return w->count;

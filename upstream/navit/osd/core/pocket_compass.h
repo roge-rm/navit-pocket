@@ -74,7 +74,7 @@ static void pocket_compass_draw(struct osd_priv_common *opc, struct navit *nav, 
     badge = pocket_badge(gps.track);
     if (c->badge) {
         char counts[16];
-        int lost = c->had_fix && !gps.fix && gps.track != POCKET_PLAYING;
+        int lost = v && c->had_fix && !gps.fix && gps.track != POCKET_PLAYING;
         c->had_fix |= gps.fix;
         if (navit_get_attr(nav, attr_navigation, &a, NULL))
             navigation_set_fix_lost(a.u.navigation, lost);
@@ -84,7 +84,9 @@ static void pocket_compass_draw(struct osd_priv_common *opc, struct navit *nav, 
         c->signal = gps.signal;
         c->state = gps.track;
         c->fix = gps.fix;
-        if (lost)
+        if (!v)
+            badge = _("GPS paused");
+        else if (lost)
             badge = NULL;
         else if (gps.track == POCKET_RECORDING && !gps.fix)
             badge = "REC !";
@@ -229,9 +231,10 @@ static void pocket_tick(struct osd_priv_common *opc) {
     struct pocket_compass *c = (void *)opc->data;
     struct attr a;
     if (c->badge) {
-        struct pocket_reception gps = pocket_reception_read(navit_get_attr(nav, attr_vehicle, &a, NULL)
-                                                               ? a.u.vehicle : NULL);
-        int hidden = (gps.fix && !pocket_badge(gps.track)) || (c->had_fix && !gps.fix && gps.track != POCKET_PLAYING);
+        struct vehicle *v = navit_get_attr(nav, attr_vehicle, &a, NULL) ? a.u.vehicle : NULL;
+        struct pocket_reception gps = pocket_reception_read(v);
+        int hidden = (gps.fix && !pocket_badge(gps.track))
+                     || (v && c->had_fix && !gps.fix && gps.track != POCKET_PLAYING);
         if (gps.track == c->state && gps.fix == c->fix && graphics_is_disabled(opc->osd_item.gr) == hidden
             && (hidden || (gps.link == c->link && gps.visible == c->visible && gps.signal == c->signal)))
             return;

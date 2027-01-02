@@ -378,7 +378,7 @@ static void pocket_reset_categories(struct gui_priv *this, struct widget *button
 
 static const char *pocket_near_origin(struct gui_priv *this, struct pcoord centre) {
     struct coord *map = transform_get_center(navit_get_trans(this->nav));
-    return centre.x == map->x && centre.y == map->y ? _("Near map centre") : _("Near this point");
+    return centre.x == map->x && centre.y == map->y ? _("Map centre") : _("Map point");
 }
 
 static void pocket_place_picker(struct gui_priv *this, struct pcoord centre) {
