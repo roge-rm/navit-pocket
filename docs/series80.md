@@ -38,6 +38,8 @@ Choose **Go here** to route to a result or **Show** to see it on the map.
 3. In **Stops**, select a place and choose **Add stop** to insert a stop before it. Use left and right to move a stop. You can add up to six.
 4. Choose **Calculate** to preview the distance and time, then **Start** or **Edit**. **Clear route** ends guidance.
 
+<img src="navit-pocket-s80-route.png" alt="Route from the map centre to 1601 Airport Road NE in Calgary with Driving selected" width="640">
+
 If you leave the planned route, the app works out a new one from where you are and keeps your remaining stops.
 
 If you see **Route too large**, choose **Edit** and try a shorter trip. If Navit can’t find a route, choose **Map** or **Search** and pick a point near a road. Walking and cycling routes are for local trips.

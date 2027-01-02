@@ -21,6 +21,8 @@ To update, quit Navit and replace just `Navit.prc`. Favourites, history and sett
 
 **Nearby** orders places by straight-line distance from the map centre. A road route can be much longer. **Save favourite** adds the place to **Favourites**. Tap a favourite and choose **Remove** to delete it. **History** keeps the last 16 destinations with a successful route.
 
+<img src="navit-pocket-palm-nearby.png" alt="Nearby places listed by distance from the map centre" width="200">
+
 Drag to pan. Tap **+** or **−** to zoom or use the up and down keys. **Menu** → **Settings** → **Zoom** lets you hide the buttons after four seconds. Tap the right edge to show them again.
 
 When you zoom out in a dense city, the map may show only the main roads. Zoom in to see the smaller streets.

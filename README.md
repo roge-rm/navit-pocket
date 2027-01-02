@@ -29,7 +29,9 @@ I tested the current apps in Frond, including Bluetooth navigation on the T\|X a
 
 ## Install
 
-If your card already has `navit/maps/map.bin`, keep it. Otherwise extract the map ZIP and copy its `maps` folder into `navit` at the root of the card. Map Builder can do this for you on Windows Mobile.
+Extract the map ZIP and copy its `maps` folder into `navit` at the root of the card. Map Builder can do this for you on Windows Mobile.
+
+Older maps still work. For faster address searches across a region, [update your map](docs/maps.md#update-a-map). The search index is inside `map.bin`.
 
 ### Palm OS 5
 
@@ -98,19 +100,19 @@ Touchscreen zoom buttons stay visible by default. If you set them to hide, tap t
 
 | Nokia 9500 · Night driving in French |
 |:---:|
-| <img src="docs/navit-pocket-s80-night.png" alt="Night map with a left turn in 549 metres and 1.8 km remaining" width="640"> |
+| <img src="docs/navit-pocket-s80-night.png" alt="Night map with a right turn in 51 metres and 12.3 km remaining" width="640"> |
 
 ### Palm T\|X
 
-| Main menu | Calgary to Edmonton Airport | Turn guidance |
+| Main menu | Calgary to central Edmonton | Turn guidance |
 |:---:|:---:|:---:|
-| <img src="docs/navit-pocket-palm-menu.png" alt="Palm menu with Search, Nearby, Favourites, History, GPS and Settings" width="160"> | <img src="docs/navit-pocket-palm-preview.png" alt="Preview of a 262 km drive past Red Deer" width="160"> | <img src="docs/navit-pocket-palm-turn.png" alt="Left turn in 404 metres with 1.9 km remaining" width="160"> |
+| <img src="docs/navit-pocket-palm-menu.png" alt="Palm menu with Search, Nearby, Favourites, History, GPS and Settings" width="160"> | <img src="docs/navit-pocket-palm-preview.png" alt="Preview of a 292 km drive past Red Deer" width="160"> | <img src="docs/navit-pocket-palm-turn.png" alt="Left turn in 1.4 km with 13 km remaining" width="160"> |
 
 ### HP iPAQ rx5915 · Windows Mobile 5
 
 | Main menu | Travel modes in French | Night driving |
 |:---:|:---:|:---:|
-| <img src="docs/navit-pocket-menu.png" alt="Windows Mobile menu with map, travel, compass and quit shortcuts" width="160"> | <img src="docs/navit-pocket-fr-travel.png" alt="French controls for driving, cycling, walking, trips, compass and tracks" width="160"> | <img src="docs/navit-pocket-route.png" alt="Right turn in 100 metres near Barlow Trail with 12 km remaining" width="160"> |
+| <img src="docs/navit-pocket-menu.png" alt="Windows Mobile menu with map, travel, compass and quit shortcuts" width="160"> | <img src="docs/navit-pocket-fr-travel.png" alt="French controls for driving, cycling, walking, trips, compass and tracks" width="160"> | <img src="docs/navit-pocket-route.png" alt="Keep right in 1.6 km on a 279 km trip via Airside Link NE" width="160"> |
 
 ## Build from source
 

@@ -27,6 +27,8 @@ Tap a place to open **Map Point**. **Details** shows roads and places there. **N
 
 Tap **Menu** → **Search**. Enter an address such as `1601 Airport Rd NE, Calgary`, a street, town, postal code or business name. Tap the magnifying glass or press **Enter**.
 
+<img src="navit-pocket-search.png" alt="Search for T2E6Z8 showing the postal code and Calgary" width="200">
+
 To pick the town, street and house number separately, tap the town icon. Choose the country if asked. Tap **»** to complete the first town or street name in the list.
 
 Tap **Menu** → **Nearby** to see named places near the map centre and how far away they are. Tap **Search** to enter a name or **Categories** to narrow the list. You can leave out apostrophes. **Favourites** opens your saved places and **History** lists past destinations.
@@ -40,7 +42,9 @@ Tap a recent search in an empty field to use it again. Navit keeps up to three e
 3. Open the route again and tap **Add stop**. If you have several stops, tap **+ Insert here** where you want the new stop. Tap a stop to move or remove it.
 4. Tap **Preview** to check the trip or **Start guidance** to follow your GPS position. **Clear route** ends the trip.
 
-Navit saves the remaining stops when you change the route or close the app.
+<img src="navit-pocket-route-menu.png" alt="Route from GPS to Edmonton Airport with Driving, Add stop and Preview" width="200">
+
+Navit saves the remaining stops when you change the route or close the app. **Replace route** clears the stops. Choose **Add stop** to keep the rest of the trip.
 
 While calculating a route, Navit shows elapsed time and the number of points in the road network it has loaded.
 
