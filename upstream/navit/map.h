@@ -155,11 +155,8 @@ struct map_methods {
                         struct attr *attr);                        /**< Function to get a map attribute, can be NULL */
     int (*map_set_attr)(struct map_priv *priv, struct attr *attr); /**< Function to set a map attribute, can be NULL */
     struct item *(*map_rect_get_record)(struct map_rect_priv *mr, const unsigned char *wanted, enum item_type other,
-                                        struct map_record *record); /**< Function to return the next item whose type
-                                                                         is set in `wanted` or is `other`, can be NULL */
-    struct item *(*map_rect_get_item_near)(
-        struct map_rect_priv *mr); /**< Like `map_rect_get_item` but may leave out items whose bounding box doesn't
-                                      touch the selection, can be NULL */
+                                        struct map_record *record); /**< Optional. Read the next wanted type or other. */
+    struct item *(*map_rect_get_item_near)(struct map_rect_priv *mr); /**< Optional. May skip items outside the selection. */
 #ifdef HAVE_API_WIN32_CE
     struct file *(*pocket_file)(struct map_priv *priv);
 #endif

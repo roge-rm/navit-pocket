@@ -72,11 +72,6 @@ struct map {
 };
 
 #ifdef HAVE_API_WIN32_CE
-/* Borrow the active map handle for the duration of a synchronous index lookup. */
-struct file *map_pocket_file(struct map *map) {
-    return map->meth.pocket_file ? map->meth.pocket_file(map->priv) : NULL;
-}
-
 /* A mounted card can deny a second open. Match the file validated before the map was opened. */
 int map_pocket_matches(struct map *map, const char *source, unsigned long bytes, unsigned long low, unsigned long high) {
     struct attr *data = attr_search(map->attrs, attr_data);
@@ -793,3 +788,10 @@ struct object_func map_func = {
     (object_func_ref)navit_object_ref,
     (object_func_unref)navit_object_unref,
 };
+
+#ifdef HAVE_API_WIN32_CE
+/* Borrow the active map handle for the duration of a synchronous index lookup. */
+struct file *map_pocket_file(struct map *map) {
+    return map->meth.pocket_file ? map->meth.pocket_file(map->priv) : NULL;
+}
+#endif
