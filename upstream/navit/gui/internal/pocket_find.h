@@ -1,4 +1,5 @@
 /* Single-field search on the active Windows Mobile map. */
+#include "file.h"
 #include "map.h"
 #include "mapset.h"
 #include "pocket_search.h"
@@ -83,40 +84,34 @@ static char *pocket_utf8(const char *text) {
 }
 
 static int pocket_index_read(void *ctx, unsigned long at, void *buf, unsigned long size) {
-    FILE *f = ctx;
-    return !fseek(f, at, SEEK_SET) && fread(buf, 1, size, f) == size;
+    unsigned char *bytes = file_data_read(ctx, at, size);
+    if (!bytes)
+        return 0;
+    memcpy(buf, bytes, size);
+    file_data_free(ctx, bytes);
+    return 1;
 }
 
 static int pocket_index(struct gui_priv *this) {
     struct pocket_find *s = this->find;
-    struct attr data;
-    char *path;
-    FILE *f;
-    int count = -1;
-    long size;
-    if (!map_get_attr(s->map, attr_data, &data, NULL))
+    struct file *f = map_pocket_file(s->map);
+    long long size = f ? file_size(f) : 0;
+    NpSearch *work;
+    int count, i;
+    if (size <= 0 || size > 0xffffffffLL)
         return -1;
-    path = !strncmp(data.u.str, "$NAVIT_SHAREDIR/", sizeof("$NAVIT_SHAREDIR/") - 1) ?
-        g_strconcat(getenv("NAVIT_SHAREDIR"), data.u.str + strlen("$NAVIT_SHAREDIR"), NULL) : g_strdup(data.u.str);
-    g_strdelimit(path, "/", '\\');
-    f = fopen(path, "rb");
-    g_free(path);
-    if (!f)
+    work = g_try_malloc(sizeof(*work));
+    if (!work)
         return -1;
-    if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) > 0) {
-        NpSearch *work = g_new0(NpSearch, 1);
-        int i;
-        count = np_lookup(work, f, pocket_index_read, size, s->query, s->centre.x, s->centre.y, POCKET_HITS);
-        if (count > 0)
-            gui_internal_widget_table_clear(this, s->table);
-        for (i = 0; i < count; i++) {
-            char *text = pocket_utf8(work->hits[i].name);
-            pocket_find_row(this, text, work->hits[i].x, work->hits[i].y);
-            g_free(text);
-        }
-        g_free(work);
+    count = np_lookup(work, f, pocket_index_read, size, s->query, s->centre.x, s->centre.y, POCKET_HITS);
+    if (count > 0)
+        gui_internal_widget_table_clear(this, s->table);
+    for (i = 0; i < count; i++) {
+        char *text = pocket_utf8(work->hits[i].name);
+        pocket_find_row(this, text, work->hits[i].x, work->hits[i].y);
+        g_free(text);
     }
-    fclose(f);
+    g_free(work);
     return count;
 }
 
@@ -248,8 +243,10 @@ static void pocket_find_idle(struct gui_priv *this) {
             s->count = count;
             goto done;
         }
-        /* Streets without a town tag can still be found near the town centre. */
+        /* Keep local substring matches on a miss. Only older maps need a full scan. */
         pocket_legacy_start(this);
+        if (!count)
+            s->local = 0;
     }
     /* Yield to the keyboard, Back and the GPS between batches of map items. */
     for (i = 0; s->rect && i < 256; i++) {

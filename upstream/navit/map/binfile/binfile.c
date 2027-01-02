@@ -1809,6 +1809,12 @@ static int binmap_set_attr(struct map_priv *map, struct attr *attr) {
     }
 }
 
+#ifdef HAVE_API_WIN32_CE
+static struct file *binmap_pocket_file(struct map_priv *m) {
+    return m->fi;
+}
+#endif
+
 static struct map_methods map_methods_binfile = {
     projection_mg,
     "utf-8",
@@ -1828,6 +1834,9 @@ static struct map_methods map_methods_binfile = {
 #endif
 #ifdef TILE_INDEX
     map_rect_get_item_near_binfile,
+#endif
+#ifdef HAVE_API_WIN32_CE
+    .pocket_file = binmap_pocket_file,
 #endif
 };
 

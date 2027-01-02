@@ -160,6 +160,9 @@ struct map_methods {
     struct item *(*map_rect_get_item_near)(
         struct map_rect_priv *mr); /**< Like `map_rect_get_item` but may leave out items whose bounding box doesn't
                                       touch the selection, can be NULL */
+#ifdef HAVE_API_WIN32_CE
+    struct file *(*pocket_file)(struct map_priv *priv);
+#endif
 };
 
 /* Line types that map_rect_get_record() can be asked for, counted from type_line. */
@@ -304,6 +307,7 @@ struct map *map_new(struct attr *parent, struct attr **attrs);
 struct map *map_ref(struct map *m);
 void map_unref(struct map *m);
 #ifdef HAVE_API_WIN32_CE
+struct file *map_pocket_file(struct map *map);
 int map_pocket_matches(struct map *map, const char *source, unsigned long bytes, unsigned long low, unsigned long high);
 #endif
 int map_get_attr(struct map *this_, enum attr_type type, struct attr *attr, struct attr_iter *iter);

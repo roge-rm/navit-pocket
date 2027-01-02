@@ -231,13 +231,20 @@ static NP_FN void np_insert(NpSearch *w, long x, long y, int kind, int rank) {
     unsigned long dy = y > w->y ? y - w->y : w->y - y;
     unsigned long score = ((unsigned long)rank << 27) + (dx > dy ? dx + (dy>>1) : dy + (dx>>1));
     int i, j, at = 0;
+    /* Group nearby segments when there is no town tag. Keep distant namesakes. */
+    long radius = kind == 1 ? 6000L : 60L;
     NpHit *p;
     if (w->count == w->limit && score >= w->hits[w->limit-1].score) return;
     for (i = 0; i < w->count; i++) {
         p = w->hits + i;
-        if (p->kind == kind && np_equal(p->name, w->display) &&
-            ((kind == 1 && (w->locality[0] || w->town[0])) ||
-             (x - p->x < 60 && p->x - x < 60 && y - p->y < 60 && p->y - y < 60))) {
+        if (p->kind != kind) continue;
+        if ((kind == 1 && (w->locality[0] || w->town[0])) ||
+            (x - p->x < radius && p->x - x < radius && y - p->y < radius && p->y - y < radius)) {
+            if (!np_equal(p->name, w->display)) {
+                if (kind != 1 || w->locality[0]) continue;
+                np_key(w->primary, p->name);
+                if (!np_equal(w->primary, w->label)) continue;
+            }
             if (p->score <= score) return;
             for (j = i; j+1 < w->count; j++) w->hits[j] = w->hits[j+1];
             w->count--;

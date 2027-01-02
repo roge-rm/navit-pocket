@@ -266,7 +266,7 @@ void plugin_init(void);
 #endif
 
 #ifdef HAVE_API_WIN32_CE
-#define POCKET_LABEL(original, mobile) _(mobile)
+#define POCKET_LABEL(original, mobile) mobile
 #else
-#define POCKET_LABEL(original, mobile) _(original)
+#define POCKET_LABEL(original, mobile) original
 #endif

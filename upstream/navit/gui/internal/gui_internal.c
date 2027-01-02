@@ -1245,7 +1245,7 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
         gui_internal_widget_append(row, wbc = gui_internal_button_new_with_callback(
-                                            this, POCKET_LABEL("Add as bookmark", "Save favourite"), image_new_xs(this, "gui_active"),
+                                            this, POCKET_LABEL(_("Add as bookmark"), _("Save favourite")), image_new_xs(this, "gui_active"),
                                             gravity_left_center | orientation_horizontal | flags_fill,
                                             gui_internal_cmd_add_bookmark2, g_strdup(name)));
         wbc->data_free = g_free_func;
@@ -1410,34 +1410,34 @@ void gui_internal_cmd_position_do(struct gui_priv *this, const struct pcoord *pc
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
         gui_internal_widget_append(
-            row, wbc = gui_internal_button_new_with_callback(this, POCKET_LABEL("Cut Bookmark", "Cut favourite"), image_new_xs(this, "gui_active"),
+            row, wbc = gui_internal_button_new_with_callback(this, POCKET_LABEL(_("Cut Bookmark"), _("Cut favourite")), image_new_xs(this, "gui_active"),
                                                              gravity_left_center | orientation_horizontal | flags_fill,
                                                              gui_internal_cmd_cut_bookmark, NULL));
         wbc->text = g_strdup(wm->text);
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
         gui_internal_widget_append(
-            row, wbc = gui_internal_button_new_with_callback(this, POCKET_LABEL("Copy Bookmark", "Copy favourite"), image_new_xs(this, "gui_active"),
+            row, wbc = gui_internal_button_new_with_callback(this, POCKET_LABEL(_("Copy Bookmark"), _("Copy favourite")), image_new_xs(this, "gui_active"),
                                                              gravity_left_center | orientation_horizontal | flags_fill,
                                                              gui_internal_cmd_copy_bookmark, NULL));
         wbc->text = g_strdup(wm->text);
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
         gui_internal_widget_append(row, wbc = gui_internal_button_new_with_callback(
-                                            this, POCKET_LABEL("Rename Bookmark", "Rename favourite"), image_new_xs(this, "gui_active"),
+                                            this, POCKET_LABEL(_("Rename Bookmark"), _("Rename favourite")), image_new_xs(this, "gui_active"),
                                             gravity_left_center | orientation_horizontal | flags_fill,
                                             gui_internal_cmd_rename_bookmark, NULL));
         wbc->text = g_strdup(wm->text);
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
         gui_internal_widget_append(row, wbc = gui_internal_button_new_with_callback(
-                                            this, POCKET_LABEL("Paste Bookmark", "Paste favourite"), image_new_xs(this, "gui_active"),
+                                            this, POCKET_LABEL(_("Paste Bookmark"), _("Paste favourite")), image_new_xs(this, "gui_active"),
                                             gravity_left_center | orientation_horizontal | flags_fill,
                                             gui_internal_cmd_paste_bookmark, NULL));
         gui_internal_widget_append(
             wtable, row = gui_internal_widget_table_row_new(this, gravity_left | orientation_horizontal | flags_fill));
         gui_internal_widget_append(row, wbc = gui_internal_button_new_with_callback(
-                                            this, POCKET_LABEL("Delete Bookmark", "Delete favourite"), image_new_xs(this, "gui_active"),
+                                            this, POCKET_LABEL(_("Delete Bookmark"), _("Delete favourite")), image_new_xs(this, "gui_active"),
                                             gravity_left_center | orientation_horizontal | flags_fill,
                                             gui_internal_cmd_delete_bookmark, NULL));
         wbc->text = g_strdup(wm->text);
@@ -1594,7 +1594,7 @@ void gui_internal_cmd_bookmarks(struct gui_priv *this, struct widget *wm, void *
                 // load bookmark folder as Waypoints, if any
                 if (bookmarks_get_bookmark_count(mattr.u.bookmarks) > 0) {
                     wbm = gui_internal_button_new_with_callback(
-                        this, POCKET_LABEL("Bookmarks as waypoints", "Favourites as stops"), image_new_xs(this, "gui_active"),
+                        this, POCKET_LABEL(_("Bookmarks as waypoints"), _("Favourites as stops")), image_new_xs(this, "gui_active"),
                         gravity_left_center | orientation_horizontal | flags_fill,
                         gui_internal_cmd_load_bookmarks_as_waypoints, NULL);
                     wbm->prefix = g_strdup(prefix);
@@ -1630,13 +1630,13 @@ void gui_internal_cmd_bookmarks(struct gui_priv *this, struct widget *wm, void *
         }
 
         // Adds the Bookmark folders
-        wbm = gui_internal_button_new_with_callback(this, POCKET_LABEL("Add Bookmark folder", "New folder"), image_new_xs(this, "gui_active"),
+        wbm = gui_internal_button_new_with_callback(this, POCKET_LABEL(_("Add Bookmark folder"), _("New folder")), image_new_xs(this, "gui_active"),
                                                     gravity_left_center | orientation_horizontal | flags_fill,
                                                     gui_internal_cmd_add_bookmark_folder2, NULL);
         gui_internal_widget_append(w, wbm);
 
         // Pastes the Bookmark
-        wbm = gui_internal_button_new_with_callback(this, POCKET_LABEL("Paste bookmark", "Paste favourite"), image_new_xs(this, "gui_active"),
+        wbm = gui_internal_button_new_with_callback(this, POCKET_LABEL(_("Paste bookmark"), _("Paste favourite")), image_new_xs(this, "gui_active"),
                                                     gravity_left_center | orientation_horizontal | flags_fill,
                                                     gui_internal_cmd_paste_bookmark, NULL);
         gui_internal_widget_append(w, wbm);
@@ -1675,7 +1675,7 @@ void gui_internal_cmd_bookmarks(struct gui_priv *this, struct widget *wm, void *
                 wbm->c.x = c.x;
                 wbm->c.y = c.y;
                 wbm->c.pro = bookmarks_get_projection(mattr.u.bookmarks);
-                wbm->name = g_strdup_printf(POCKET_LABEL("Bookmark %s", "Favourite %s"), label_full);
+                wbm->name = g_strdup_printf(POCKET_LABEL(_("Bookmark %s"), _("Favourite %s")), label_full);
                 wbm->text = g_strdup(label_full);
                 if (!hassub) {
                     wbm->data = (void *)7;  // Mark us as a bookmark

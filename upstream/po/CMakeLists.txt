@@ -25,6 +25,8 @@ set(POTFILES
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/gui_internal_widget.c
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_compass.h
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_gps.h
+	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_find.h
+	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_points.h
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_tracks.h
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_preview.h
 	${PROJECT_SOURCE_DIR}/navit/gui/internal/pocket_maps.h

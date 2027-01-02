@@ -74,7 +74,7 @@ static void gui_internal_cmd_rename_bookmark_clicked(struct gui_priv *this, stru
 void gui_internal_cmd_add_bookmark2(struct gui_priv *this, struct widget *wm, void *data) {
     struct widget *w, *wb, *wk, *wl, *we, *wnext;
     char *name = data;
-    wb = gui_internal_menu(this, POCKET_LABEL("Add Bookmark", "Save favourite"));
+    wb = gui_internal_menu(this, POCKET_LABEL(_("Add Bookmark"), _("Save favourite")));
     w = gui_internal_box_new(this, gravity_left_top | orientation_vertical | flags_expand | flags_fill);
     gui_internal_widget_append(wb, w);
     we = gui_internal_box_new(this, gravity_left_center | orientation_horizontal | flags_fill);
@@ -104,7 +104,7 @@ void gui_internal_cmd_add_bookmark2(struct gui_priv *this, struct widget *wm, vo
 void gui_internal_cmd_add_bookmark_folder2(struct gui_priv *this, struct widget *wm, void *data) {
     struct widget *w, *wb, *wk, *wl, *we, *wnext;
     char *name = data;
-    wb = gui_internal_menu(this, POCKET_LABEL("Add Bookmark folder", "New folder"));
+    wb = gui_internal_menu(this, POCKET_LABEL(_("Add Bookmark folder"), _("New folder")));
     w = gui_internal_box_new(this, gravity_left_top | orientation_vertical | flags_expand | flags_fill);
     gui_internal_widget_append(wb, w);
     we = gui_internal_box_new(this, gravity_left_center | orientation_horizontal | flags_fill);
